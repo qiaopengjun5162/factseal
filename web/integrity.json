@@ -1,0 +1,5 @@
+{
+  "path": "web/pkg/factseal_web_wasm_bg.wasm",
+  "sha256": "ba18ea2450fed9a98d77f266302a7a3bd141bf5c62211b92d092da171d68c716",
+  "note": "部署层用此哈希做 SRI/CSP 或加载前校验；前端不重算业务逻辑"
+}

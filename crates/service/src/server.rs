@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use factseal_core::gate::{canonical_op, decide, Decision, OpKind, OperationRequest};
+use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
 use factseal_core::receipt::{decision_tag, receipt_json};
 use factseal_evidence::{seal, SEAL_ALGO_V1};
 use serde::{Deserialize, Serialize};
