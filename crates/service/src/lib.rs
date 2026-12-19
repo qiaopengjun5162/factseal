@@ -4,5 +4,6 @@ pub mod auth;
 pub mod install;
 pub mod observe;
 pub mod sdk;
+pub mod signing;
 pub mod server;
 pub mod store;
