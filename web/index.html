@@ -112,6 +112,7 @@ allowed_ops = refund,export,db_delete,device_cmd
 [cmdguard]
 cmd_enabled = true
 cmd_extra_deny = production-db, drop-all</textarea>
+            <input type="text" id="policyProof" value="lean+kani+parity" placeholder="proof_ref（发布必填）" style="margin-top:6px">
             <button class="mini" id="policyBtn">解析策略</button> <button class="mini" id="policySave">保存到服务端</button></div>
           <div><label class="f">解析结果（WASM）</label><div id="policyOut" class="gout">—</div></div>
         </div>
@@ -312,7 +313,7 @@ $("policyVersionsBtn").onclick = async () => {
 $("policySave").onclick = async () => {
   const el = $("policyOut");
   try {
-    const r = await fetch(SRV + "/policy", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ toml: $("policyIn").value }) });
+    const r = await fetch(SRV + "/policy", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ toml: $("policyIn").value, proof_ref: $("policyProof").value }) });
     if (!r.ok) { el.className="gout block"; el.textContent="保存失败 HTTP "+r.status; return; }
     const j = await r.json();
     el.className="gout allow"; el.textContent="已保存到服务端：上限 "+j.refund_cap_cents+" 分 · 白名单 ["+j.allowed_ops.join(", ")+"]";
