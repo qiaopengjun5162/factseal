@@ -1,9 +1,9 @@
 {
-  "done": 114,
+  "done": 115,
   "total": 145,
-  "pct": 78.6,
-  "commit": "c5fdcb9",
-  "updated_at": "2026-12-19 23:53",
+  "pct": 79.3,
+  "commit": "91d6111",
+  "updated_at": "2026-12-19 23:54",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -127,9 +127,9 @@
     },
     {
       "name": "20. 最终验收与需求覆盖对照",
-      "done": 3,
+      "done": 4,
       "total": 4,
-      "pct": 75.0
+      "pct": 100.0
     },
     {
       "name": "21. P1 MVP · A0：引入 `Storage` 抽象，消除「每请求 open Connection」（最高优先 · P1 首个落地）",
