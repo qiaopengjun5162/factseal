@@ -3,6 +3,10 @@
 //! 这一层只认「声明」，不碰 IO、网络、文件系统。
 //! 同样的输入必须给同样的结论 —— 方便被单测、被穷举、被第三方复核。
 
+#![forbid(unsafe_code)]
+
+#![forbid(unsafe_code)]
+
 pub mod gate;
 pub mod cmdguard;
 pub mod policy;

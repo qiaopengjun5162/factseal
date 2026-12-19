@@ -1,6 +1,10 @@
 //! Web(WASM) 判定内核导出：把纯判定 decide_code 以 C ABI 暴露给浏览器。
 //! 零依赖（只用 factseal-core），与 CLI/MCP 共用同一份 Rust 核心，保证三端同判定。
 
+#![forbid(unsafe_code)]
+
+#![forbid(unsafe_code)]
+
 use factseal_core::gate::{decide_code, OpKind, DEFAULT_REFUND_CAP_CENTS};
 
 fn kind_of(k: u8) -> OpKind {

@@ -8,5 +8,11 @@ description = "纯判定层：把「声明 vs 实际」变成可核验的结论�
 
 [dependencies]
 
+[lints]
+workspace = true
+
+[lints]
+workspace = true
+
 [lints.rust]
 unexpected_cfgs = "allow"

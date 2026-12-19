@@ -1,6 +1,10 @@
 //! factseal-cli · 编排层
 //! 只做参数解析和调用，业务逻辑都在 core / evidence。
 
+#![forbid(unsafe_code)]
+
+#![forbid(unsafe_code)]
+
 use std::process::ExitCode;
 
 use factseal_core::{Claim, Verdict};

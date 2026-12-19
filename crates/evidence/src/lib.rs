@@ -5,6 +5,10 @@
 //! 纯 Rust、零依赖实现 SHA-256：确定性、可复现，浏览器端用 WebCrypto 的
 //! SHA-256 能算出同样的封签，第三方无需装 Rust 也能独立重算。
 
+#![forbid(unsafe_code)]
+
+#![forbid(unsafe_code)]
+
 pub mod chain;
 
 /// 一个封签（64 位小写十六进制字符串）。

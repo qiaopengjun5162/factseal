@@ -19,15 +19,4 @@ unsafe_code = "forbid"
 missing_docs = "warn"
 missing_debug_implementations = "warn"
 
-# Rust 级安全与文档约束（借鉴 tyrchen/tensa 的 workspace lints）：
-# 安全内核禁 unsafe；公共项缺文档 / 缺 Debug 只告警不阻断。
-[workspace.lints.rust]
-unsafe_code = "forbid"
-missing_docs = "warn"
-missing_debug_implementations = "warn"
 
-# 严格 clippy（借鉴 chime）：安全闸门应避免 panic/unwrap/expect
-[workspace.lints.clippy]
-unwrap_used = "warn"
-expect_used = "warn"
-panic = "warn"
