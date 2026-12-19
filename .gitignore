@@ -31,3 +31,11 @@ id_ed25519*
 !.codeartsdoer/specs/**
 # Lean 穷举对账表为生成产物（just parity-table 重生成）
 lean/parity_table.csv
+
+# 内部讨论/交接文档：本地私有，不入公开仓（后续再决定）
+/HANDOFF.md
+/START_HERE.md
+/docs/HACKATHON_PLAN.md
+/docs/DISCUSSION_LOG.md
+/docs/PRODUCT.md
+/docs/ARCHITECTURE.md
