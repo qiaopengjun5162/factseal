@@ -14,6 +14,7 @@ fn usage() -> String {
         "",
         "用法:",
         "  factseal decide <op> <金额元> [--pii] [--channel cli|mcp|web]  操作执行前合规判定",
+        "  factseal receipt <op> <金额元> [--pii]   输出判定收据（证明/假设/不覆盖 + 封签）",
         "  factseal demo                    一拦一放 + 审计链 演示（可直接录屏）",
         "  factseal check  <file.csv>        按规则体检：声明字段数 vs 实际列数",
         "  factseal audit  <answer> <source> 审计 AI 回答：数字必须能在原始材料里找到",
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("decide") => cmd_decide(&args[1..]),
+        Some("receipt") => cmd_receipt(&args[1..]),
         Some("demo") => cmd_demo(),
         Some("mcp") => {
             mcp::serve();
@@ -167,6 +169,75 @@ fn cmd_demo() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// 判定收据（借鉴 google/anneal 的 receipt：把"已证明 / 依赖假设 / 不覆盖"分栏摊开）。
+fn cmd_receipt(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
+
+    let mut op_type: Option<String> = None;
+    let mut amount_yuan: i64 = 0;
+    let mut pii = false;
+    let mut channel = String::from("cli");
+    let mut pos = 0usize;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--pii" => pii = true,
+            "--channel" => {
+                if let Some(v) = it.next() {
+                    channel = v.clone();
+                }
+            }
+            other => {
+                if pos == 0 {
+                    op_type = Some(other.to_string());
+                    pos = 1;
+                } else if pos == 1 {
+                    if let Ok(v) = other.parse::<i64>() {
+                        amount_yuan = v;
+                        pos = 2;
+                    }
+                }
+            }
+        }
+    }
+    let Some(op_type) = op_type else {
+        eprintln!("receipt 需要 <op_type> <金额元> [--pii]");
+        return ExitCode::from(2);
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: amount_yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel,
+    };
+    let canon = canonical_op(&op);
+    let seal = factseal_evidence::seal(canon.as_bytes()).0;
+    let d = decide(&op);
+
+    println!("================ 判定收据 (Receipt) ================");
+    println!(
+        "操作: {}  {} 分  PII={}  渠道 {}",
+        op.kind.as_str(), op.amount_cents, op.contains_pii, op.channel
+    );
+    println!("判定: {d}");
+    println!("封签: {}:{}  (任何人可重算复核)", factseal_evidence::SEAL_ALGO_V1, seal);
+    println!();
+    println!("[已机械验证 · Proven]");
+    println!("  - 判定由 Rust 纯函数内核算出，同输入必同结论（确定性）");
+    println!("  - 内核经 Kani 证明：任意输入不 panic、结论必属 allow/block/review");
+    println!("  - 规则经 Lean 独立规格 + 穷举对账：实现忠实于独立规格（非同一份代码自证）");
+    println!("  - 封签输入格式唯一权威、SHA-256 公开算法，任何人可复算");
+    println!();
+    println!("[依赖假设 · Assumed]");
+    println!("  - 规则本身（退款上限 / PII 导出必拦等）由合规官/法务正确给出");
+    println!("  - 部署方已将闸门挂在 AI 执行前钩子，AI 未绕过");
+    println!();
+    println!("[不覆盖 · Not covered]");
+    println!("  - 规则是否符合现实业务/法律（形式化不证，归人）");
+    println!("  - 工具链(rustc / lean / kani / CBMC)自身缺陷");
+    ExitCode::SUCCESS
 }
 
 fn cmd_seal(args: &[String]) -> ExitCode {
