@@ -10,8 +10,11 @@
   h1{font-size:1.4rem}
   .muted{color:#666;font-size:.9rem}
   #bar{display:flex;gap:.5rem;align-items:center;margin:.6rem 0;flex-wrap:wrap}
-  #bar input{flex:1;min-width:220px;padding:.35rem;box-sizing:border-box}
+  #bar input{flex:1;min-width:200px;padding:.35rem;box-sizing:border-box}
   #bar button{padding:.35rem .8rem;cursor:pointer}
+  #status{font-size:.85rem;margin:.4rem 0;color:#374151}
+  #status b{color:#111}
+  #status.warn{color:#b45309}
   #tl{border-left:2px solid #e5e7eb;margin-top:1rem;padding-left:1rem}
   .row{margin:.5rem 0;display:flex;align-items:center;gap:.6rem}
   .badge{color:#fff;border-radius:4px;padding:.1rem .5rem;font-size:.8rem;min-width:4.5rem;text-align:center}
@@ -19,23 +22,24 @@
 </head>
 <body>
   <h1>判定 / 审计活动时间线（只读）</h1>
-  <p class="muted">纯渲染：从服务端 <code>/audit</code> 只读拉取并按时间线展示；不判定、不算封签、不改数据。不可达时回退到静态样例。</p>
+  <p class="muted">纯渲染：从 <code>/audit</code> 只读拉取并按时间线展示；不判定、不算封签、不改数据；不可达回退样例。</p>
   <div id="bar">
     <input id="src" value="http://127.0.0.1:8099/audit" aria-label="审计接口地址">
-    <input id="tenant" value="default" aria-label="租户" style="max-width:160px">
+    <input id="tenant" value="default" aria-label="租户" style="max-width:150px">
+    <label><input id="auto" type="checkbox"> 自动刷新</label>
     <button id="go">拉取</button>
   </div>
+  <div id="status"></div>
   <div id="tl"></div>
   <script>
     var SAMPLE = [
       { t: "09:12:03", tenant: "default", op: "refund 100", verdict: "allow" },
       { t: "09:15:40", tenant: "default", op: "refund 5000000", verdict: "block" },
-      { t: "09:18:11", tenant: "other", op: "export 0", verdict: "review" },
-      { t: "09:21:57", tenant: "default", op: "device_cmd 0", verdict: "block" },
-      { t: "09:24:02", tenant: "default", op: "export 0", verdict: "allow" }
+      { t: "09:18:11", tenant: "other", op: "export 0", verdict: "review" }
     ];
     var color = { allow: "#16a34a", block: "#dc2626", review: "#d97706" };
     var root = document.getElementById("tl");
+    var status = document.getElementById("status");
 
     function tagOf(action) {
       var i = action.lastIndexOf("->");
@@ -60,28 +64,38 @@
       }
     }
 
+    function setStatus(text, warn) {
+      status.textContent = text;
+      status.className = warn ? "warn" : "";
+    }
+
     function load() {
       var base = document.getElementById("src").value.trim();
       var tenant = document.getElementById("tenant").value.trim() || "default";
-      fetch(base, { headers: { "x-tenant": tenant } })
+      return fetch(base, { headers: { "x-tenant": tenant } })
         .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
         .then(function (j) {
-          var entries = j.entries || [];
-          var evs = entries.map(function (e) {
-            return {
-              t: "#" + e.seq,
-              tenant: j.tenant || tenant,
-              op: (e.action || "").split("->")[0].trim(),
-              verdict: tagOf(e.action || "")
-            };
+          var verified = j.verified === true;
+          var anchorLen = (j.anchor && j.anchor.len) || 0;
+          setStatus("租户 " + (j.tenant || tenant) + " · 条目 " + (j.count || 0) + " · 链校验 " + (verified ? "通过" : "失败") + " · 锚点 " + anchorLen, !verified);
+          var evs = (j.entries || []).map(function (e) {
+            return { t: "#" + e.seq, tenant: j.tenant || tenant, op: (e.action || "").split("->")[0].trim(), verdict: tagOf(e.action || "") };
           });
           render(evs.length ? evs : SAMPLE);
         })
-        .catch(function () { render(SAMPLE); });
+        .catch(function () { setStatus("不可达或非服务端模式 —— 显示静态样例", true); render(SAMPLE); });
+    }
+
+    var timer = null;
+    function syncAuto() {
+      if (document.getElementById("auto").checked) {
+        if (!timer) timer = setInterval(load, 5000);
+      } else if (timer) { clearInterval(timer); timer = null; }
     }
 
     document.getElementById("go").addEventListener("click", load);
-    load();
+    document.getElementById("auto").addEventListener("change", syncAuto);
+    load().then(syncAuto);
   </script>
 </body>
 </html>
