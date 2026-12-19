@@ -195,7 +195,7 @@ fn id_json(id: &Option<J>) -> String {
     }
 }
 
-fn handle_call(req: &J, id: &Option<J>) -> String {
+fn handle_gate_call(req: &J, id: &Option<J>) -> String {
     let args = get(req, "params").and_then(|p| get(p, "arguments"));
     let (op_type, amount, pii) = if let Some(a) = args {
         let t = get(a, "op_type")
@@ -233,6 +233,85 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
     )
 }
 
+
+fn tools_json() -> &'static str {
+    r#"[{"name":"gate_decide","description":"执行前合规判定：放行/拦截/待复核","inputSchema":{"type":"object","properties":{"op_type":{"type":"string"},"amount_cents":{"type":"integer"},"contains_pii":{"type":"boolean"}}}},{"name":"guard_cmd","description":"危险 shell 命令检测（命令链拆分/语义解析）","inputSchema":{"type":"object","properties":{"command":{"type":"string"}}}},{"name":"guard_flow","description":"跨工具数据流检测（读敏感->外发拦截）","inputSchema":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"}}}}},{"name":"guard_file","description":"敏感文件路径保护（.env/.ssh/.git/hooks）","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"path":{"type":"string"}}}}]"#
+}
+
+fn arg_str(o: &J, key: &str) -> String {
+    get(o, key)
+        .and_then(|v| if let J::Str(s) = v { Some(s.clone()) } else { None })
+        .unwrap_or_default()
+}
+fn arg_strs(o: &J, key: &str) -> Vec<String> {
+    match get(o, key) {
+        Some(J::Arr(a)) => a
+            .iter()
+            .filter_map(|v| if let J::Str(s) = v { Some(s.clone()) } else { None })
+            .collect(),
+        _ => vec![],
+    }
+}
+
+fn mk_result(id: &Option<J>, text: &str, is_error: bool) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":{}}}],\"isError\":{}}}}}",
+        id_json(id),
+        jstr(text),
+        is_error
+    )
+}
+
+fn cmd_text(v: &factseal_core::cmdguard::CmdVerdict) -> String {
+    use factseal_core::cmdguard::CmdVerdict::*;
+    match v {
+        Allow => "ALLOW".into(),
+        Review(r) => format!("REVIEW: {r}"),
+        Block(r) => format!("BLOCK: {r}"),
+    }
+}
+fn flow_text(v: &factseal_core::flowguard::FlowVerdict) -> String {
+    match v {
+        factseal_core::flowguard::FlowVerdict::Allow => "ALLOW".into(),
+        factseal_core::flowguard::FlowVerdict::Block(r) => format!("BLOCK: {r}"),
+    }
+}
+
+/// 工具分发：gate_decide / guard_cmd / guard_flow / guard_file。
+fn handle_call(req: &J, id: &Option<J>) -> String {
+    let params = get(req, "params");
+    let name = params
+        .and_then(|p| get(p, "name"))
+        .and_then(|n| if let J::Str(s) = n { Some(s.clone()) } else { None })
+        .unwrap_or_default();
+    let args = params.and_then(|p| get(p, "arguments"));
+    match name.as_str() {
+        "gate_decide" => handle_gate_call(req, id),
+        "guard_cmd" => {
+            let cmd = args.map(|a| arg_str(a, "command")).unwrap_or_default();
+            let v = factseal_core::cmdguard::check(&cmd);
+            mk_result(id, &format!("CMD: {cmd}\n{}", cmd_text(&v)), v.is_block())
+        }
+        "guard_flow" => {
+            let steps: Vec<factseal_core::flowguard::Step> = args
+                .map(|a| arg_strs(a, "steps"))
+                .unwrap_or_default()
+                .iter()
+                .map(|s| factseal_core::flowguard::Step::parse(s))
+                .collect();
+            let v = factseal_core::flowguard::check(&steps);
+            mk_result(id, &flow_text(&v), matches!(v, factseal_core::flowguard::FlowVerdict::Block(_)))
+        }
+        "guard_file" => {
+            let action = args.map(|a| arg_str(a, "action")).unwrap_or_default();
+            let path = args.map(|a| arg_str(a, "path")).unwrap_or_default();
+            let v = factseal_core::cmdguard::check_file(&action, &path);
+            mk_result(id, &format!("FILE {action} {path}\n{}", cmd_text(&v)), v.is_block())
+        }
+        _ => mk_result(id, &format!("未知工具: {name}"), true),
+    }
+}
+
 /// 启动 MCP stdio server：逐行读 JSON-RPC，逐行回。
 pub fn serve() {
     let stdin = io::stdin();
@@ -255,8 +334,9 @@ pub fn serve() {
                 id_json(&id)
             ),
             "tools/list" => format!(
-                "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"tools\":[{{\"name\":\"gate_decide\",\"description\":\"执行前合规判定：放行/拦截/待复核\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{\"op_type\":{{\"type\":\"string\"}},\"amount_cents\":{{\"type\":\"integer\"}},\"contains_pii\":{{\"type\":\"boolean\"}}}}}}}}]}}}}",
-                id_json(&id)
+                "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"tools\":{}}}}}",
+                id_json(&id),
+                tools_json()
             ),
             "tools/call" => handle_call(&req, &id),
             "notifications/initialized" => continue,
