@@ -104,7 +104,13 @@ def cmd_verify():
         return 1
     old = json.loads(RECEIPT.read_text(encoding="utf-8"))
     new = build()
-    keys = ["source_hash", "rule_set_hash", "manifest_hash", "proof_tool_version"]
+    keys = [
+        "policy_version",
+        "source_hash",
+        "rule_set_hash",
+        "manifest_hash",
+        "proof_tool_version",
+    ]
     stale = [k for k in keys if old.get(k) != new.get(k)]
     if stale:
         print(f"[receipt][FAIL] stale（绑定已变化，需重生成）：{stale}")
