@@ -1050,6 +1050,100 @@ CODEARTS --> GATE : 交付已证明策略/机器可读证明 receipt
 
 ---
 
+## 5.17 借鉴 rattle 的构建信任与诚实边界增补（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `anthropics/rattle`（Anthropic 研究预览：Rust 式依赖类型语言 + AnTT 证明助手（立方类型论）+ x86/Linux 形式模型；函数带 `requires/ensures` 契约、MIR 形式语义、Bazel monorepo，**官方明示"不可用于生产/未审计、有已知 hole"**）的候选**诚实/工程纪律**逐条评估后的取舍结论。与 §5.12–§5.16 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（19.x / 20.3 / 12.10 / §4）内「新增 / 补强 / 无需采纳」，不另起平行体系。
+> **重要边界（务必贯穿）**：rattle 用 **AnTT/Rattle（Haskell 证明检查器 + 立方类型论）+ x86/Linux 形式模型 + Bazel**；factseal 用 **Lean + Kani（本地、零外部服务）+ cargo/Justfile**。**只借其"构建来源可信性、产物↔证明绑定、诚实边界声明"的方法论，绝不引入 AnTT/Rattle 语言与证明助手、x86 模型、Bazel monorepo、"Lean→MIR→x86"编译验证链**——引入外部工具链（多为构建期/联网获取）会破坏红线①「断网可 build / 零依赖」，一律**拒绝**（见 §5.17.3）。
+> **已迁移 / 已覆盖的事实（避免重复造轮子，务必回指）**：factseal 的证明链/量化范围/简化清单/无洞无公理门禁/ProofReceipt 版本绑定已从 svm-antt（§5.13）、percolator（§5.14）、percolator-lean（§5.16）移植落地（`docs/PROOF_CHAIN.md`+`proof_chain[]` 12.7、`proof_honesty.sh`+`proof-manifest.json` 12.8、`gaps.json` 12.10、`promises/ledger/kani_results.tsv` 12.x）；产物 sha256 与 certify 严格模式已由 §5.15 **R-PCLI-5**（映射 19.6 补强）要求。**rattle 的威胁模型/已知 hole/环境假设（R3）、model↔real 只测不证（R4）、每函数契约+total（R6）、effects 分类（R7）已被现有产物覆盖或部分覆盖**（见 §5.17.4，一律回指）。本节只增补"构建输入 provenance 与受保证产物绑定、脚本-产品输入信任非对称、constant-time/liveness 未证 gap"三项**真增补**的诚实/工程边界。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12–§5.16 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳（业务逻辑全在 Rust/WASM）；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；AnTT/Rattle **语言与证明助手、x86 模型、Bazel、Lean→MIR→x86 链路**一律判"拒绝"；**构建来源可信性 / 产物绑定 / 输入信任边界**方法论层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.17.1 判定总表（来源 → 纪律 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移纪律 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| R1 | rattle | **"check 不防御恶意 build 文件或伪造缓存"**（构建输入/缓存信任边界）→ 产物来源可信性 | **适配后采纳（真增补，与 R2 合并为 R-RATTLE-1）** | `release.sh`（19.6）仅算产物 sha256 + demo 冒烟，**不记录构建输入 provenance、不声明缓存/build 文件信任边界**；R-PCLI-5 已要求"产物 sha256↔proof receipt 绑定 + certify 严格"，但缺**"构建输入（源码 tree/lock/工具链/依赖）provenance + 缓存/build 文件视为可信"的显式诚实边界**。补 provenance 与信任边界声明是真增补 | 19.6（补强）、建议新增 **19.9**（构建输入 provenance）、§5.15 R-PCLI-5（衔接） |
+| R2 | rattle | **"未带证明构建的程序不提供保证"**（build-with-proofs 才是受保证产物）→ 构建来源 ↔ 证明绑定 | **适配后采纳（真增补，与 R1 合并为 R-RATTLE-1）** | 现无"受保证产物 = 带与 provenance+proof receipt 绑定一致的构建产物"的**定义与门禁**；无 receipt/来源不明的产物未被显式标"不提供保证"并被拒绝作为受保证产物发布。与 R-PCLI-5 的"绑定+严格拒绝"互补：R-PCLI-5 管产物↔证明，本项管**构建输入↔产物↔证明三方 + 受保证产物定义** | 19.6（补强）、新增 **19.9**、§5.15 R-PCLI-5（衔接） |
+| R3 | rattle | **threat model 枚举可信基 + 已知 hole + 环境假设（运行时无检查）** | **已覆盖（回指）** | `docs/THREAT_MODEL.md`（条件式承诺/TCB/假设/覆盖与不覆盖/四类边界处置）+ §4 TCB + §4.3 明确不覆盖 + `gaps.json` 已把"可信基/已知 hole/环境假设（AI 是否真遵守钩子）"摊开；与 rattle threat model 语义等价 | §4、docs/THREAT_MODEL.md、12.10（回指，勿重造） |
+| R4 | rattle | **"与真实模型的一致性是被测试而非被证明"**（model↔real 只测不证） | **已覆盖（回指）** | `HONESTY_MATRIX.md` 已标 L4 三端一致=样例(sampled)、L5 双后端=样例(sampled)；`PROOF_CHAIN.md` `quantification.scope=sampled`；`gaps.json` G-L4-SAMPLED/G-L5-PG/G-KANI-BOUNDED 显式登记"样例/有界非全称"。model↔real 只测不证已被如实分栏 | §4.3、20.3、12.7、12.10、docs/PROOF_CHAIN.md（回指，勿重造） |
+| R5 | rattle | **"tools/tests 脚本仅服务可信输入；产品面向不可信输入"**（脚本-产品非对称） | **适配后采纳（真增补 → R-RATTLE-2）** | `THREAT_MODEL.md` 有"环境假设/不覆盖"，但**未显式声明"开发/CI 脚本面向可信仓库输入、不防御恶意 build 文件/伪造缓存/投毒 CI；产品运行时面向不可信外部输入须防御性判定"这一非对称**；照搬易被误用为"CI 绿=产品防恶意输入"。补一条信任边界声明是真增补 | 20.3（补强·信任边界分节）、§4.2/§4.3（补强） |
+| R6 | rattle | **每函数 requires/ensures + total（panic/终止）契约** | **部分已覆盖（回指）+ 语言级强制拒绝** | 11.5 Kani function contracts（R-PERC-5）已对内核纯函数做前置/后置契约证明、11.8 PO 覆盖 panic/溢出、11.x Kani total 覆盖"不 panic/确定返回"；**rattle 的"语言级每函数强制契约"是 AnTT 语言特性**，引入即破红线①（X-RATTLE-1）；factseal 在 Lean/Kani 内以 11.5/11.8 达成等价保证，不引语言 | 11.5、11.8、11.x（回指，勿重造） |
+| R7 | rattle | **effects：syscalls / panic / termination 分类** | **部分已覆盖（回指）+ syscall 不适用** | panic/溢出由 11.8 PO 覆盖、termination 由 `gaps.json` G-TERMINATION（Kani total + P99 兜底）如实登记；**syscall effects 对 factseal 纯判定函数不适用**（无系统调用/无 IO），无需专门分类 | 11.8、12.10 G-TERMINATION（回指）+ syscall 不适用声明 |
+| R8 | rattle | **constant-time / liveness 未证（诚实 gap）** | **适配后采纳（真增补 → R-RATTLE-3）** | `gaps.json` 现仅有 G-L4/G-L5/G-KANI/G-TERMINATION，**无 constant-time 与 liveness 项**；涉及 PII 比较/Ed25519 签名的时序侧信道、服务端活性/终止上界确未形式化证明，须如实登记两条 gap（与 `simplifications[]` 分栏） | 12.10（补强·gaps.json 增两条）、20.3 |
+| R9 | rattle | **引入 AnTT/Rattle 语言与证明助手、x86/Linux 形式模型、Bazel monorepo、"Lean→MIR→x86"编译验证链** | **拒绝（一律）** | 均需外部工具链（多为构建期/联网获取），**破坏红线①「断网可 build / 零依赖」**；且 factseal 判定为目标无关纯函数、不做 Lean→code 编译，x86 模型/Bazel/编译验证链**领域不符 + 过度设计**；factseal 已用 Lean+Kani 达同等"无公理机器可复核"。只借方法论不引工具 | —（拒绝，见 X-RATTLE-1/2/3/4） |
+
+> 统计：**适配后采纳 4 项**（R1、R2→合并 R-RATTLE-1；R5→R-RATTLE-2；R8→R-RATTLE-3）、**已覆盖 2 项**（R3、R4）、**部分已覆盖 2 项**（R6、R7）、**拒绝 1 组**（R9，拆 X-RATTLE-1/2/3/4）。
+
+### 5.17.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**证据期清单 / 文档 / 门禁脚本层**产物，不进 `core`/`evidence` 运行时依赖。
+
+**R-RATTLE-1 构建输入 provenance 与「受保证产物=带证明构建」绑定（R1+R2 · 真增补）** `[适配 · 来自 R1 构建输入/缓存信任边界 + R2 build-with-proofs]` → 映射 19.6（补强）、建议新增 19.9、与 §5.15 R-PCLI-5 衔接
+- **构建输入 provenance（R1）**：发布/构建流程**必须**产出**构建输入清单**，至少覆盖四元组：①源码指纹（git commit + 关键 crate 源码树摘要）、②锁文件指纹（`Cargo.lock`、`lean-toolchain`）、③构建工具链版本（rustc/cargo/lean/kani/cbmc）、④依赖来源指纹（registry/镜像摘要）。该清单须与发布产物 `sha256` 及 `ProofReceipt`（`source_hash`/`manifest_hash`/`proof_tool_version`）**三方绑定**，任一不一致即判「来源不明产物」。
+- **受保证产物定义（R2）**：只有**附带与本产物 provenance + proof receipt 绑定一致**的构建产物，**才可**被对外宣称"受证明保证"；**无 proof receipt / receipt 已 stale / 来源不明**的产物，系统**必须**显式标注「不提供保证」并**拒绝**将其作为受保证产物发布（fail-closed）。
+- **诚实边界（R1 缓存/build 信任）**：构建与缓存输入**视为可信**——校验与闸门**不防御恶意构建脚本（`build.rs`/构建配置）、也不防御被伪造的编译缓存/被投毒的 CI 环境**；该信任边界须在文档中与 R-RATTLE-2 一并显式声明，**禁止**把"能构建出受保证产物"表述为"构建链路本身已受防篡改保护"。
+- a. 验收条件：篡改任一发布产物 / `Cargo.lock` / toolchain / proof receipt → provenance 三方绑定不一致、拒绝发布（非零退出）；无 proof receipt 的产物被标「不提供保证」且不可作为受保证产物发布；provenance 清单可由第三方按 `sha256` 独立重算；对外材料无「产物 sha256 一致 = 业务合规」表述。
+
+**R-RATTLE-2 开发期脚本与产品运行时的输入信任边界声明（R5 · 真增补）** `[适配 · 来自 R5 tools/tests 仅服务可信输入]` → 映射 20.3（补强·信任边界分节）、§4.2/§4.3（补强）
+- 系统**必须**在诚实边界文档（`HONESTY_MATRIX.md` 增"输入信任边界"分节，并与 §4 TCB / `THREAT_MODEL.md` 交叉引用）显式声明**两类信任边界的非对称**：
+  1. **开发 / CI 脚本**（`release.sh`、`proof_check.py`、`kani.sh`、`proof_honesty.sh`、`gaps_check.py`、`proof_roadmap.py` 等）**面向可信仓库输入**：假设源码、构建文件、缓存、台账均为可信/已审；**不防御**恶意 `build.rs`/恶意构建缓存/被投毒的 CI 环境，也**不**对不可信外部输入做安全判定——其"通过/绿"仅在上述可信前提下有意义。
+  2. **产品运行时**（`core::decide`/`evidence`/服务端闸门）**面向不可信外部输入**：须对来自 AI 工具/Agent/客户端的任意输入做**确定性、fail-closed 的防御性判定**（未知/异常/越权一律 `block`/`review`，绝不默认放行）。
+- 该声明须与 `THREAT_MODEL.md`（"被证 / 被假设 / 不覆盖"）**分栏并列、不混用**：前者=「脚本 vs 产品的输入信任假设」，后者=「证明覆盖与假设」，二者共同构成完整可信边界。
+- a. 验收条件：文档含该非对称声明的两栏；当以"CI 脚本绿了"推断"产品能防恶意输入"时，文档明确其为**误用**（两者信任前提不同）；声明不把脚本产出夸大为"对不可信输入的保证"；`core`/`evidence` 依赖不因本文档变更而新增。
+
+**R-RATTLE-3 constant-time / liveness 未证 gap 机读登记（R8 · 真增补）** `[适配 · 来自 R8 constant-time/liveness unproven]` → 映射 12.10（补强·`gaps.json` 增两条）、20.3
+- 系统**必须**在 `proofs/gaps.json`（gapped-not-proved）**增补**至少两条如实 gap，遵循既有 schema（`id/area/reason/impact/owner/fallback` + `status=gapped-not-proved`）：
+  1. **G-CONSTANT-TIME**：判定/脱敏/签名相关操作**未做恒定时间（constant-time）证明**；涉及密钥/口令/敏感比较的**时序侧信道**，当前仅依赖所用库（如 Ed25519 实现）的既有努力与假设，**未形式化保证无时序泄漏**；影响=侧信道无证明；兜底=库级假设 + 敏感数据本地处理/不外发。
+  2. **G-LIVENESS**：服务端**活性 / 终止上界**（任意请求在有限时间内必响应）**无形式化证明**；`core::decide` 的 total（不 panic/确定返回）由 Kani 有界覆盖、服务端可用性由就绪探针 + P99 基准覆盖，但**"活性"本身属 gapped-not-proved**。
+- 两条 gap 须与 `simplifications[]`（主动简化）**分栏并列、不混用**；受其影响的承诺（如签名/加密相关）`status` **不得**为 `PROVED` 冒充，须相应降级或标注假设。
+- a. 验收条件：`gaps.json` 含上述两条且四要素齐、`fallback` 指向真实库假设/证据；`gaps_check.py` 通过；对外无"恒定时间已证""活性已证"表述；受影响承诺状态已相应降级/标注。
+
+### 5.17.3 拒绝项与理由（含红线依据）
+
+**X-RATTLE-1 拒绝：引入 AnTT/Rattle 语言与证明助手（立方类型论 + 语言级 `requires/ensures` 契约强制）**（来自 rattle / AnTT）
+- 理由：①AnTT/Rattle 为**外部 Haskell 证明检查器 + 专用依赖类型语言**，引入需额外工具链（多为构建期/联网获取），**破坏红线①「断网可 build / 零依赖 / 可编 WASM」**；②factseal 已用 **Lean + Kani（本地）** 达成"无公理机器可复核"，rattle 的"每函数契约"由 **11.5 Kani function contracts + 11.8 PO** 在既有工具内等价覆盖（R6 部分已覆盖）。**只借"构建来源/诚实边界"方法论，不引其语言与证明助手**。
+
+**X-RATTLE-2 拒绝：x86 / Linux 形式模型**（来自 rattle ISA/runtime 模型）
+- 理由：factseal 判定内核是**目标无关的纯函数**（有限事实域、无指令语义、无系统调用），不涉及 x86/Linux 执行模型；引入硬件/OS 形式模型需外部工具、**领域不符 + 破坏红线①**。其关心的"执行正确性"由 Rust 类型系统 + Kani 有界 + 三端逐字节 golden 以**工程手段**覆盖，无需 ISA 形式模型。
+
+**X-RATTLE-3 拒绝：Bazel monorepo**（来自 rattle monorepo 工程）
+- 理由：Bazel 引入**构建期外部工具链（Bazel/JDK/Starlark 生态）与联网拉取**，**破坏红线①断网可 build**；factseal 以 **cargo workspace + Justfile + `gates.toml` 单一门禁事实源**已满足可复现构建与门禁统一（19.8），迁移 Bazel 只增构建面与可信基、无对应收益。
+
+**X-RATTLE-4 拒绝：Lean→MIR→x86 编译验证链**（来自 rattle 编译验证）
+- 理由：与 §5.16 **X-LEAN-1** 同源——factseal **不做 Lean→code 编译**，无 MIR/x86 后端；"编译产物一致性"由 **WASM 产物 `sha256`（16.2 `integrity.json`）+ 三端逐字节 golden（20.2）** 的**产物比对**覆盖。引入 Lean→MIR→x86 编译验证链需外部编译/桥接工具链、**破坏红线①**，且与 factseal 证明形态（Lean 独立规格 + Kani 有界）领域不符。**只借"编译码强度须显式标注"的诚实纪律（§5.16 R-LEAN-1 的 `compiled` 标签），不引编译验证链**。
+
+### 5.17.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| rattle 纪律 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| 产物 sha256 + smoke（R1/R2 基础） | `scripts/release.sh`（产物 sha256 + release-smoke demo）、`web/integrity.json`（wasm sha256） | 19.6、P4-完整性.1 | **基础已覆盖**（provenance + 受保证绑定由 R-RATTLE-1 补齐，勿把基础当完整） |
+| threat model 枚举 TCB + 已知 hole + 环境假设（R3） | `docs/THREAT_MODEL.md`（TCB/假设/覆盖与不覆盖/四类边界处置）+ §4 TCB + §4.3 明确不覆盖 + `gaps.json` | §4、docs/THREAT_MODEL.md、12.10 | **已覆盖，勿重造** |
+| model↔real 一致性只测不证（R4） | `HONESTY_MATRIX.md`（L4/L5=sampled）+ `PROOF_CHAIN.md` `quantification.scope=sampled` + `gaps.json` G-L4/G-L5/G-KANI | §4.3、20.3、12.7、12.10 | **已覆盖，勿重造** |
+| 每函数 requires/ensures + total（R6） | 11.5 Kani function contracts（R-PERC-5）+ 11.8 PO + 11.x Kani total（语言级强制 → X-RATTLE-1 拒绝） | 11.5、11.8、11.x | **部分已覆盖**（回指现有工具内达成） |
+| effects：panic/termination（R7） | 11.8 PO（panic/overflow）+ `gaps.json` G-TERMINATION（Kani total + P99 兜底） | 11.8、12.10 | **部分已覆盖**（syscall 不适用，纯函数无 IO） |
+| 构建输入 / 缓存信任边界（R1 声明部分） | `THREAT_MODEL.md` 有环境假设，但缺"脚本可信输入 vs 产品不可信输入"非对称明示 | §4、20.3 | **部分已覆盖**（由 R-RATTLE-2 补齐声明） |
+
+### 5.17.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build / 可编 WASM）：R-RATTLE-1/2/3 全部落在**证据期清单 / 文档 / 门禁脚本层**，不进 `core`/`evidence` 运行时依赖；**拒绝** AnTT/Rattle 语言与证明助手、x86 模型、Bazel、Lean→MIR→x86 链（X-RATTLE-1/2/3/4，外部工具链）。→ 不破。
+- 红线②（三端同判定同封签）：本组只强化"构建来源/受保证产物/输入信任边界/未证 gap"的**声明与核对**，不改 `core::decide`/`canonical_op`/`evidence` 语义。→ 不破且增强（受保证产物须绑同一 proof receipt）。
+- 红线③（封签唯一权威 / 零 panic）：R-RATTLE-1 的产物↔provenance↔proof receipt 三方绑定**强化**完整性与防篡改；脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：本组不涉前端业务逻辑；产物来源声明涵盖 WASM 但不改其纯壳。→ 不破。
+- 红线⑤（fail-closed）：来源不明/无 receipt/stale 产物 → **拒绝发布**（非零退出）；无"默认放行/默认受保证"路径；R-RATTLE-3 的 gap 均如实标 gapped，不冒充通过。→ 增强。
+- 红线⑥（诚实边界）：**本组核心即强化红线⑥**——受保证产物定义杜绝"未带证明构建=受保证"夸大、脚本-产品信任非对称杜绝"CI 绿=防恶意输入"误用、constant-time/liveness gap 如实登记。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **provenance 载体**：并入 `ProofReceipt`/`proof-receipt.json` 增字段，还是**独立 `provenance.json` + 引用 receipt**？**推荐独立 provenance 清单并引用 receipt**（避免污染 receipt 的绑定哈希，语义清晰）。
+2. **构建输入采集粒度**：git commit 级 / crate 源码树摘要级 / 依赖 lock 摘要级，取哪几元组？**推荐"commit + `Cargo.lock` + toolchain + registry 摘要"四元组，先粗后细**。
+3. **无 proof receipt 产物的处理口径**：硬拒绝（发布默认严格）还是标"不提供保证"仍可发（debug 放宽）？**推荐发布默认硬拒绝、debug 显式标注"不提供保证"**（与 §5.15 拍板点⑤一致）。
+4. **R5 信任边界声明载体**：并入 `HONESTY_MATRIX.md` 分节，还是独立 `docs/TRUST_BOUNDARY.md`？**推荐并入 `HONESTY_MATRIX.md` + 与 `THREAT_MODEL.md` 交叉引用**（不新增文档碎片）。
+5. **G-CONSTANT-TIME 是否需实测**：仅登记 gap，还是引入恒时实测（如 dudect 类，需额外工具）？**推荐先仅登记 gap（不引重依赖工具、守红线①），后续按需实测**。
+6. **R6/R7 复核**：确认"不引 AnTT 语言级每函数契约、以 11.5/11.8 在 Lean/Kani 内达成；syscall effects 不适用"满足预期（若未来判定内核引入 IO/syscall 形态，需重新评估）。
+
+---
+
 # 6. 核心能力
 
 > 本章按业务功能模块组织。每模块标题后标状态：`[P0 已实现]` 为基线；`[P1]`…`[P5]` 为增量。业务规则用规范用语 + 验收条件（触发场景 → 预期行为）。
