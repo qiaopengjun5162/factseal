@@ -329,7 +329,7 @@ P0（已完成基线，守护零退步）
 
 > **阶段 Done**：`spec.md` 第 7 章每阶段 EARS Done 逐条核对通过；三端（+HTTP）一致；诚实边界与能力矩阵成文；需求 100% 映射到任务。
 
-- [ ] **20.1 各阶段 Done（P1–P5 EARS）逐项核对**（P5）｜依赖：2.x–19.x｜来源：`spec §7.2`。验收：每阶段 Done 清单逐条有证据。
+- [x] **20.1 各阶段 Done（P1–P5 EARS）逐项核对**（P5）｜依赖：2.x–19.x｜来源：`spec §7.2`。验收：每阶段 Done 清单逐条有证据。
 - [ ] **20.2 三端 + HTTP 一致性并入 e2e**（P2/P5）｜依赖：1A.9、9.5、10.3｜来源：**chime** golden 两段式 + P0 `e2e_parity`。含 Web 端经 WASM 导出的 canonical/seal/收据逐字节比对（1A.9）。验收：同笔 5 万退款经 CLI/MCP/Web/HTTP 结论 + 封签 **逐字节一致**。**【§2.17.8 补强 · 跨端 Rust 单源 fixture（R-PERC-8 · 可选）】**：把三态判定/错误码/封签规范字节固化为**由 Rust 判定核心单一源导出**的共享 fixture（不预设多语言 ABI、拒绝 TS 生成链、前端纯壳只消费/渲染不自生成），供 CLI/MCP/Web(WASM)/HTTP 逐字节对账，作为跨端 ABI 一致性固件；本项**不新增独立门禁**（已由现有 `three-way-e2e`/`golden`/`storage_parity` 覆盖）。补充验收：各端对同一 Rust 单源 fixture 的判定/错误码/封签逐字节一致；fixture 与核心不同步→现有 e2e/golden 门禁红；页内无业务算法、不生成 fixture。
 - [x] **20.3 诚实边界声明与能力 honesty 矩阵文档**（P5）｜依赖：12.1｜来源：**google/anneal** trust-review/boundary-audit + `design §3`。所有证明处标注「形式化只保证实现忠实与代码健壮，不保证规则本身合法」。验收：无「证明通过=合规无疑」表述。**【§2.16.1/2 补强 · 指向 R-SVMA】**：能力矩阵/诚实边界新增 `proof_chain`/`quantification`/`simplifications` 三列/小节，明确 L2 有界、L5 样例，并将 spec §5.13 采纳项（R-SVMA-1/2/3/4）逐条回指 12.1/12.7/12.8/5.3/5.7/19.8；无「证明通过=合规无疑」表述。**【§2.17.1/2/3/4/6 补强 · gap/进度回指（R-PERC-1~6）】**：能力矩阵/诚实边界文档新增「证明进度（12.9 ROADMAP）/Expected Kani + `UNVERIFIED`（11.6）/可达性覆盖 gap map（11.7）/intractable gap 登记（12.10）/panic·溢出 PO 合取（11.8）」小节并与四层证据对齐；诚实口径——`UNVERIFIED` 非 PASS、`gapped-not-proved` 非 PROVED、PO 未证的条件结论标 `conditional`、进度不把待证/有界/样例计入已证；R-PERC-1~6 逐条回指 11.5–11.8、12.9、12.10。补充验收：文档含上述五节；无「gap 冒充已证/UNVERIFIED 冒充 PASS/条件当无条件」表述。
 - [x] **20.4 需求覆盖对照表固化**（P5）｜依赖：全部｜来源：——。见下「需求覆盖对照」小节。验收：spec 第 6/8 章各条均能回指任务编号。

@@ -1,8 +1,8 @@
 {
-  "done": 113,
+  "done": 114,
   "total": 145,
-  "pct": 77.9,
-  "commit": "9ee8e47",
+  "pct": 78.6,
+  "commit": "c5fdcb9",
   "updated_at": "2026-12-19 23:53",
   "groups": [
     {
@@ -127,9 +127,9 @@
     },
     {
       "name": "20. 最终验收与需求覆盖对照",
-      "done": 2,
+      "done": 3,
       "total": 4,
-      "pct": 50.0
+      "pct": 75.0
     },
     {
       "name": "21. P1 MVP · A0：引入 `Storage` 抽象，消除「每请求 open Connection」（最高优先 · P1 首个落地）",
