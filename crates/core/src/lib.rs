@@ -5,6 +5,8 @@
 
 pub mod gate;
 pub mod cmdguard;
+pub mod policy;
+pub mod flowguard;
 
 
 // 一、数据集体检：声明字段数 vs 实际列数（原有能力）

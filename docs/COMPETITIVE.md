@@ -24,9 +24,9 @@
 
 ## 路线（继续逼近"最好"）
 - [x] 危险命令护栏（命令链拆分、最坏胜出、fail-closed）
-- [ ] 声明式策略文件（policy.toml，规则可配置）——借鉴 avakill
-- [ ] 一键集成（Claude Code / Cursor / 码道 hooks 安装）——借鉴 avakill setup / laya-guard install
-- [ ] 跨工具数据流规则（收信→外发）——借鉴 invariant
+- [x] 声明式策略文件（`policy.toml` / `decide-policy`）——借鉴 avakill
+- [x] 一键集成（`integrate claude|cursor|codearts` 打印 MCP 配置）——借鉴 avakill setup / laya-guard install
+- [x] 跨工具数据流规则（`guard-flow`：读敏感→外发拦截）——借鉴 invariant
 - [x] 收据 / evidence / 三端一致 / 形式化（我们独有，已具备）
 
 > 一句话定位：**别人拦得住靠规则，我们拦得住靠"证明过的规则"，而且每一步都开得出可复核的发票。**

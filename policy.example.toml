@@ -1,0 +1,15 @@
+# 鉴真·合规闸门 · 策略示例（借鉴 avakill 的声明式 policy）
+# 用法：factseal decide-policy policy.example.toml refund 20000
+#      （把本文件复制为 policy.toml 后按需改）
+
+[gate]
+# 单笔退款上限（分）。1_000_000 分 = 1 万元
+refund_cap_cents = 1000000
+# 允许的操作类型（不在其中 -> 转人工复核）
+allowed_ops = refund,export,db_delete,device_cmd
+
+[cmdguard]
+# 是否启用危险命令护栏
+cmd_enabled = true
+# 额外要拦的危险命令关键词（在默认规则之外追加）
+cmd_extra_deny = production-db, drop-all

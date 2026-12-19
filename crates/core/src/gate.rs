@@ -273,3 +273,13 @@ mod canon_tests {
         assert_ne!(canonical_op(&base), canonical_op(&m));
     }
 }
+
+
+/// 按策略判定（门面层）：白名单外->REVIEW；否则用策略的退款上限走 decide_with_cap。
+/// 形式化内核 decide_code 不变；策略只调参数/白名单。
+pub fn decide_with_policy(op: &OperationRequest, policy: &crate::policy::Policy) -> Decision {
+    if !policy.allowed_ops.iter().any(|a| a == op.kind.as_str()) {
+        return Decision::Review(format!("操作「{}」不在策略白名单，转人工复核", op.kind.as_str()));
+    }
+    decide_with_cap(op, policy.refund_cap_cents)
+}
