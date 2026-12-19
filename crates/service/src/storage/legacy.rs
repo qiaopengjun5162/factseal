@@ -61,6 +61,35 @@ pub fn import_legacy(legacy_path: &str, target: &AuditStore) -> Result<ImportRep
     })
 }
 
+/// 从**文本留痕**导入（4.5 的 P0 文本路径）：每行 `action`，或 `tenant<TAB>action`；
+/// 复用 `append` 重建每租户链并逐租户 `verify` 复校。
+pub fn import_text_log(text: &str, target: &AuditStore) -> Result<ImportReport, StoreError> {
+    let mut order: Vec<String> = Vec::new();
+    let mut records = 0usize;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (tenant, action) = match line.split_once('\t') {
+            Some((t, a)) => (t.trim(), a.trim()),
+            None => ("default", line),
+        };
+        if order.last().map(|t| t != tenant).unwrap_or(true) {
+            order.push(tenant.to_string());
+        }
+        target.append(action, tenant)?;
+        records += 1;
+    }
+    for t in &order {
+        target.verify(t)?;
+    }
+    Ok(ImportReport {
+        tenants: order.len(),
+        records,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -145,5 +174,23 @@ mod tests {
         assert_eq!(rep.tenants, 1);
         assert!(target.verify("default").is_ok());
         let _ = std::fs::remove_file(p);
+    }
+}
+
+#[cfg(test)]
+mod text_import_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn import_text_two_tenants_and_verify() {
+        let t = AuditStore::open_in_memory().unwrap();
+        let text = "# audit log\nA\ta1\nA\ta2\nB\tb1\nplain_action\n";
+        let rep = import_text_log(text, &t).unwrap();
+        assert_eq!(rep.records, 4);
+        assert_eq!(rep.tenants, 3);
+        assert!(t.verify("A").is_ok());
+        assert!(t.verify("B").is_ok());
+        assert!(t.verify("default").is_ok());
     }
 }
