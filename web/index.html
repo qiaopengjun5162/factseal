@@ -176,6 +176,23 @@
       <table><thead><tr><th>#</th><th>操作</th><th>结论</th><th>封签 v1（前12）</th></tr></thead>
         <tbody id="log"><tr><td colspan="4" class="empty">（尚无记录）</td></tr></tbody></table>
     </section>
+    <section class="card policy" style="grid-column:span 12"><div class="sh"></div>
+      <p class="eyebrow">策略台 · Policy（policy.toml → WASM 解析）</p>
+      <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px">
+        <div>
+          <label class="f">policy.toml</label>
+          <textarea id="policyIn" rows="7" style="width:100%;background:#0a0a0d;color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace">[gate]
+refund_cap_cents = 1000000
+allowed_ops = refund,export,db_delete,device_cmd
+
+[cmdguard]
+cmd_enabled = true
+cmd_extra_deny = production-db, drop-all</textarea>
+          <button class="mini" id="policyBtn">解析策略</button>
+        </div>
+        <div><label class="f">解析结果（WASM）</label><div id="policyOut" class="gout">—</div></div>
+      </div>
+    </section>
     <section class="card guard" style="grid-column:span 12"><div class="sh"></div>
       <p class="eyebrow">守卫台 · Guard（命令 / 数据流 / 文件，均调 WASM 判定）</p>
       <div class="grid3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
@@ -192,7 +209,7 @@
 <footer>判定 / canonical 封签 / 收据 JSON / 审计链 全部由同一份 Rust 编成的 WASM 计算；前端仅调用与渲染，无业务算法。</footer>
 
 <script type="module">
-import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file } from "./pkg/factseal_web_wasm.js";
+import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file, policy_parse } from "./pkg/factseal_web_wasm.js";
 const $ = id => document.getElementById(id);
 let ready = false, cnt = { allow: 0, block: 0, review: 0 };
 const tagOf = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
@@ -259,6 +276,17 @@ function gOut(id, code, extra) { const el = $(id); el.className = "gout " + gCls
 $("gCmdBtn").addEventListener("click", () => { if (!ready) return; const c = $("gCmd").value; gOut("gCmdOut", guard_cmd(c), guard_cmd_reason(c)); });
 $("gFlowBtn").addEventListener("click", () => { if (!ready) return; const steps = $("gFlow1").value + "\n" + $("gFlow2").value; gOut("gFlowOut", guard_flow(steps)); });
 $("gFileBtn").addEventListener("click", () => { if (!ready) return; gOut("gFileOut", guard_file($("gAct").value, $("gPath").value)); });
+
+$("policyBtn").addEventListener("click", () => {
+  if (!ready) return;
+  const el = $("policyOut");
+  try {
+    const j = JSON.parse(policy_parse($("policyIn").value));
+    if (j.error) { el.className = "gout block"; el.textContent = "解析失败: " + j.error; return; }
+    el.className = "gout allow";
+    el.textContent = "退款上限 " + j.refund_cap_cents + " 分 · 命令护栏 " + (j.cmd_enabled ? "启用" : "关闭") + " · 白名单 [" + j.allowed_ops.join(", ") + "]";
+  } catch (e) { el.className = "gout block"; el.textContent = "解析失败: " + e; }
+});
 
 async function loadEvidence() {
   const el = $("evChip");
