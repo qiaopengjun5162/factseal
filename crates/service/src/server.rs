@@ -74,13 +74,16 @@ pub async fn decide_handler(
     Ok(Json(DecideResp { verdict: tag.to_string(), decision: d.to_string(), seal: format!("{SEAL_ALGO_V1}:{s}"), receipt }))
 }
 
-pub async fn audit_handler(State(st): State<AppState>) -> Result<Json<serde_json::Value>, StatusCode> {
+pub async fn audit_handler(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<serde_json::Value>, StatusCode> {
+    let (tenant, _) = tenant_user(&headers);
+    let prefix = format!("[{tenant}]");
     let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let entries = store.all().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let all = store.all().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let entries: Vec<_> = all.iter().filter(|e| e.action.starts_with(&prefix)).cloned().collect();
     let verified = store.verify().is_ok();
     let items: Vec<serde_json::Value> = entries.iter().map(|e| serde_json::json!({"seq":e.seq,"seal":e.seal,"action":e.action})).collect();
     let head = store.head().ok();
-    Ok(Json(serde_json::json!({"verified":verified,"count":entries.len(),
+    Ok(Json(serde_json::json!({"tenant":tenant,"verified":verified,"count":entries.len(),
         "anchor": head.map(|(len,seal)| serde_json::json!({"len":len,"head_seal":seal})), "entries": items})))
 }
 
@@ -123,6 +126,7 @@ pub fn build(db_path: &str) -> Result<Router, String> {
     let mut auth = Auth::new_default()?;
     auth.grant("tenant:default#member@user:alice")?;
     auth.grant("tenant:default#member@user:bob")?;
+    auth.grant("tenant:other#member@user:bob")?;
     // 启动从库加载最新策略
     let store = AuditStore::open(db_path).map_err(|e| e.to_string())?;
     let policy = match store.current_policy().map_err(|e| e.to_string())? {
@@ -161,6 +165,7 @@ mod tests {
     fn state(db: &str) -> AppState {
         let mut a = Auth::new_default().unwrap();
         a.grant("tenant:default#member@user:alice").unwrap();
+        a.grant("tenant:other#member@user:bob").unwrap();
         AppState { db_path: Arc::new(db.to_string()), auth: Arc::new(a), policy: Arc::new(Mutex::new(Policy::default())) }
     }
     fn headers(u: &str) -> HeaderMap {
@@ -207,4 +212,27 @@ mod tests {
         assert_eq!(cv, 3);
         let _ = std::fs::remove_file(db);
     }
+    #[tokio::test]
+    async fn audit_filters_by_tenant() {
+        let db = temp_db();
+        let st = state(&db);
+        decide_handler(State(st.clone()), headers("alice"),
+            Json(DecideReq { op_type: "refund".into(), amount_cents: 5000, contains_pii: false })).await.ok();
+        let mut hb = HeaderMap::new();
+        hb.insert("x-tenant", HeaderValue::from_static("other"));
+        hb.insert("x-user", HeaderValue::from_str("bob").unwrap());
+        decide_handler(State(st.clone()), hb, Json(DecideReq { op_type: "refund".into(), amount_cents: 100, contains_pii: false })).await.ok();
+        let a = audit_handler(State(st.clone()), headers("alice")).await.unwrap();
+        assert_eq!(a.0["count"], 1);
+        assert!(a.0["entries"][0]["action"].as_str().unwrap().starts_with("[default]"));
+        let mut ho = HeaderMap::new();
+        ho.insert("x-tenant", HeaderValue::from_static("other"));
+        ho.insert("x-user", HeaderValue::from_str("bob").unwrap());
+        let b = audit_handler(State(st), ho).await.unwrap();
+        assert_eq!(b.0["count"], 1);
+        assert!(b.0["entries"][0]["action"].as_str().unwrap().starts_with("[other]"));
+        let _ = std::fs::remove_file(db);
+    }
+
+
 }

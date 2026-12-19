@@ -65,7 +65,9 @@ mod tests {
     use std::path::PathBuf;
 
     fn temp_path() -> PathBuf {
-        std::env::temp_dir().join(format!("factseal_install_{}_{}.json", std::process::id(), unique_ts()))
+        let p = std::env::temp_dir().join(format!("factseal_install_{}_{}.json", std::process::id(), unique_ts()));
+        let _ = std::fs::remove_file(&p); // 防御：清掉可能残留的同名文件
+        p
     }
 
     #[test]
