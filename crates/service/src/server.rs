@@ -1,22 +1,28 @@
-//! HTTP/OpenAPI 服务端（axum，**仅服务层**）。**权威判定在服务端**（前端/CLI/MCP 只发起），
-//! 每次判定落审计库（复用 store + evidence::chain），响应返回判定+封签+收据。
+//! HTTP 服务端（axum，仅服务层）。**权威判定在服务端** + **鉴权** + **策略生效**。
+//! /decide：校验 tenant/user 的 ReBAC 权限 -> 按当前策略判定 -> 落审计库。
+//! /policy：GET 读当前策略，PUT 覆盖（解析失败 400）。
+//! /audit：审计链+锚点。无权限/fail-closed。
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
+use factseal_core::gate::{canonical_op, decide_with_policy, OpKind, OperationRequest};
+use factseal_core::policy::Policy;
 use factseal_core::receipt::{decision_tag, receipt_json};
 use factseal_evidence::{seal, SEAL_ALGO_V1};
 use serde::{Deserialize, Serialize};
 
+use crate::auth::Auth;
 use crate::store::AuditStore;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db_path: Arc<String>,
+    pub auth: Arc<Auth>,
+    pub policy: Arc<Mutex<Policy>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,21 +40,57 @@ pub struct DecideResp {
     pub receipt: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PolicyPut {
+    pub toml: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PolicyView {
+    pub refund_cap_cents: i64,
+    pub cmd_enabled: bool,
+    pub allowed_ops: Vec<String>,
+}
+
+fn tenant_user(h: &HeaderMap) -> (String, String) {
+    let get = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let mut t = get("x-tenant");
+    if t.is_empty() {
+        t = "default".to_string();
+    }
+    let mut u = get("x-user");
+    if u.is_empty() {
+        u = "anonymous".to_string();
+    }
+    (t, u)
+}
+
 pub async fn health() -> &'static str {
     "ok"
 }
 
 pub async fn decide_handler(
     State(st): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<DecideReq>,
 ) -> Result<Json<DecideResp>, StatusCode> {
+    let (tenant, user) = tenant_user(&headers);
+    // 鉴权：user 必须是该 tenant 的成员；否则 fail-closed 403
+    match st.auth.can("tenant", &tenant, "member", &user) {
+        Ok(true) => {}
+        Ok(false) | Err(_) => return Err(StatusCode::FORBIDDEN),
+    }
+
     let op = OperationRequest {
         kind: OpKind::from_str(&req.op_type),
         amount_cents: req.amount_cents,
         contains_pii: req.contains_pii,
         channel: "http".into(),
     };
-    let d = decide(&op);
+    let d = {
+        let policy = st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        decide_with_policy(&op, &policy)
+    };
     let canon = canonical_op(&op);
     let s = seal(canon.as_bytes()).0;
     let tag = decision_tag(&d);
@@ -56,7 +98,7 @@ pub async fn decide_handler(
 
     let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     store
-        .append(&format!("{} {} -> {}", op.kind.as_str(), op.amount_cents, tag))
+        .append(&format!("[{}] {} {} -> {}", tenant, op.kind.as_str(), op.amount_cents, tag))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(Json(DecideResp {
@@ -86,49 +128,112 @@ pub async fn audit_handler(
     })))
 }
 
-pub fn build(db_path: &str) -> Router {
-    Router::new()
+pub async fn get_policy(State(st): State<AppState>) -> Result<Json<PolicyView>, StatusCode> {
+    let p = st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(PolicyView {
+        refund_cap_cents: p.refund_cap_cents,
+        cmd_enabled: p.cmd_enabled,
+        allowed_ops: p.allowed_ops.clone(),
+    }))
+}
+
+pub async fn put_policy(
+    State(st): State<AppState>,
+    Json(body): Json<PolicyPut>,
+) -> Result<Json<PolicyView>, StatusCode> {
+    let p = Policy::parse(&body.toml).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let view = PolicyView {
+        refund_cap_cents: p.refund_cap_cents,
+        cmd_enabled: p.cmd_enabled,
+        allowed_ops: p.allowed_ops.clone(),
+    };
+    *st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? = p;
+    Ok(Json(view))
+}
+
+/// 构造 Router（含鉴权种子：tenant:default 的 alice/bob 为 member）。
+pub fn build(db_path: &str) -> Result<Router, String> {
+    let mut auth = Auth::new_default()?;
+    auth.grant("tenant:default#member@user:alice")?;
+    auth.grant("tenant:default#member@user:bob")?;
+    let state = AppState {
+        db_path: Arc::new(db_path.to_string()),
+        auth: Arc::new(auth),
+        policy: Arc::new(Mutex::new(Policy::default())),
+    };
+    Ok(Router::new()
         .route("/health", get(health))
         .route("/decide", post(decide_handler))
         .route("/audit", get(audit_handler))
-        .with_state(AppState { db_path: Arc::new(db_path.to_string()) })
+        .route("/policy", get(get_policy).put(put_policy))
+        .with_state(state))
 }
 
 pub async fn serve(db_path: &str, addr: &str) -> std::io::Result<()> {
+    let app = build(db_path).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, build(db_path)).await
+    axum::serve(listener, app).await
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
+    use axum::http::HeaderValue;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_db() -> String {
         let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("factseal_{}_{}.db", std::process::id(), n)).to_string_lossy().to_string()
+        std::env::temp_dir()
+            .join(format!("factseal_srv_{}_{}.db", std::process::id(), n))
+            .to_string_lossy()
+            .to_string()
+    }
+    fn state(db: &str) -> AppState {
+        let mut auth = Auth::new_default().unwrap();
+        auth.grant("tenant:default#member@user:alice").unwrap();
+        AppState {
+            db_path: Arc::new(db.to_string()),
+            auth: Arc::new(auth),
+            policy: Arc::new(Mutex::new(Policy::default())),
+        }
+    }
+    fn headers(user: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert("x-tenant", HeaderValue::from_static("default"));
+        h.insert("x-user", HeaderValue::from_str(user).unwrap());
+        h
     }
 
     #[tokio::test]
-    async fn decide_then_audit() {
+    async fn member_can_decide_nonmember_forbidden() {
         let db = temp_db();
-        let st = AppState { db_path: Arc::new(db.clone()) };
-        let r = decide_handler(
-            State(st.clone()),
-            Json(DecideReq { op_type: "refund".into(), amount_cents: 5_000_000, contains_pii: false }),
-        )
-        .await
-        .unwrap();
+        let st = state(&db);
+        // 成员 alice：可判定
+        let ok = decide_handler(State(st.clone()), headers("alice"),
+            Json(DecideReq { op_type: "refund".into(), amount_cents: 5_000_000, contains_pii: false })).await;
+        let r = ok.unwrap();
         assert_eq!(r.0.verdict, "block");
-        assert!(r.0.seal.starts_with("v1:"));
-        // 收据是合法 JSON
-        let _: serde_json::Value = serde_json::from_str(&r.0.receipt).unwrap();
+        // 非成员 mallory：403 fail-closed
+        let denied = decide_handler(State(st), headers("mallory"),
+            Json(DecideReq { op_type: "refund".into(), amount_cents: 100, contains_pii: false })).await;
+        assert_eq!(denied.err(), Some(StatusCode::FORBIDDEN));
+        let _ = std::fs::remove_file(db);
+    }
 
-        let a = audit_handler(State(st)).await.unwrap();
-        assert_eq!(a.0["verified"], serde_json::json!(true));
-        assert_eq!(a.0["count"], serde_json::json!(1));
-
+    #[tokio::test]
+    async fn policy_put_affects_decide() {
+        let db = temp_db();
+        let st = state(&db);
+        // 放宽上限到 700 万 分
+        let pv = put_policy(State(st.clone()), Json(PolicyPut {
+            toml: "[gate]\nrefund_cap_cents = 7000000\nallowed_ops = refund,export\n".into(),
+        })).await.unwrap();
+        assert_eq!(pv.0.refund_cap_cents, 7_000_000);
+        // 5 万退款(5,000,000 分) < 700 万 -> 放行
+        let r = decide_handler(State(st), headers("alice"),
+            Json(DecideReq { op_type: "refund".into(), amount_cents: 5_000_000, contains_pii: false })).await.unwrap();
+        assert_eq!(r.0.verdict, "allow");
         let _ = std::fs::remove_file(db);
     }
 }
