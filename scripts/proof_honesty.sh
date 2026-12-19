@@ -47,19 +47,19 @@ if [ "${1:-}" = "--selftest" ]; then
   exit 0
 fi
 
-echo "== [1/9] Lean 无 sorry/admit + axiom 白名单 =="
+echo "== [1/10] Lean 无 sorry/admit + axiom 白名单 =="
 light_check || fail=1
-echo "== [2/9] 证据反注水 proof_check =="
+echo "== [2/10] 证据反注水 proof_check =="
 python3 scripts/proof_check.py || fail=1
-echo "== [3/9] 证据门禁自测（变异体必红） =="
+echo "== [3/10] 证据门禁自测（变异体必红） =="
 python3 scripts/proof_check.py --selftest || fail=1
-echo "== [4/9] Lean 编译 =="
+echo "== [4/10] Lean 编译 =="
 if command -v lake >/dev/null 2>&1; then
   (cd lean && lake build) || fail=1
 else
   echo "  [skip] lake 未安装"
 fi
-echo "== [5/9] Kani 证明清单存在 =="
+echo "== [5/10] Kani 证明清单存在 =="
 if [ -f crates/core/kani-list.json ]; then
   echo "  ok: crates/core/kani-list.json"
 else
@@ -67,16 +67,19 @@ else
   fail=1
 fi
 
-echo "== [6/9] 证明↔版本绑定（receipt 新鲜度） =="
+echo "== [6/10] 证明↔版本绑定（receipt 新鲜度） =="
 python3 scripts/proof_receipt.py verify || fail=1
 
-echo "== [7/9] gaps 登记一致（INTRACTABLE ⊆ gaps） =="
+echo "== [7/10] gaps 登记一致（INTRACTABLE ⊆ gaps） =="
 python3 scripts/gaps_check.py || fail=1
 
-echo "== [8/9] Expected Kani 一致性（UNVERIFIED 非通过） =="
+echo "== [8/10] Expected Kani 一致性（UNVERIFIED 非通过） =="
 python3 scripts/expected_check.py || fail=1
-echo "== [9/9] 证明进度路线图新鲜度 =="
+echo "== [9/10] 证明进度路线图新鲜度 =="
 python3 scripts/proof_roadmap.py --check || fail=1
+
+echo "== [10/10] Kani 可达性/覆盖报告新鲜度 =="
+python3 scripts/kani_reach.py --check || fail=1
 
 echo "== 汇总：fail=$fail（期望 0；任何失败即 fail-closed） =="
 [ "$fail" -eq 0 ]

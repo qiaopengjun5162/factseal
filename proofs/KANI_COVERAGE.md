@@ -1,0 +1,49 @@
+# Kani 覆盖 / 可达性 gap map
+
+| 指标 | 值 |
+|---|---|
+| 源码 pub fn 总数 | 21 |
+| 在证据中出现的 | 9 |
+| 未出现的（可达性待审候选） | 12 |
+
+> 启发式线索，非精确调用图。未出现者需人工判断是否有 harness/测试覆盖。
+
+待审候选（前 30）：
+
+- `check_file`
+- `decide_with_policy`
+- `decision_tag`
+- `default_audit_rules`
+- `default_rules`
+- `is_allow`
+- `is_block`
+- `is_review`
+- `parse`
+- `receipt_json`
+- `redact`
+- `run_audit`
+
+<!-- reachability:begin -->
+```json
+{
+  "public_fns": 21,
+  "referenced": 9,
+  "unreferenced_count": 12,
+  "unreferenced": [
+    "check_file",
+    "decide_with_policy",
+    "decision_tag",
+    "default_audit_rules",
+    "default_rules",
+    "is_allow",
+    "is_block",
+    "is_review",
+    "parse",
+    "receipt_json",
+    "redact",
+    "run_audit"
+  ],
+  "note": "启发式：源码 pub fn 名是否出现在 harness 名或 ledger 文本中；仅作可达性线索，非精确调用图"
+}
+```
+<!-- reachability:end -->
