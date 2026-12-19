@@ -5,6 +5,7 @@
 pub const MAX_DEPTH: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 解码失败原因（fail-closed）。
 pub enum DecodeError {
     /// 超过 `MAX_DEPTH` 层仍可继续解码（疑似深度混淆）。
     TooDeep,

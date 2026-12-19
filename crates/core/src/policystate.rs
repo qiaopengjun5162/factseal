@@ -15,6 +15,7 @@ pub enum PolicyStatus {
 }
 
 impl PolicyStatus {
+    /// 状态字符串（与策略版本协议一致）。
     pub fn as_str(self) -> &'static str {
         match self {
             PolicyStatus::Draft => "draft",
