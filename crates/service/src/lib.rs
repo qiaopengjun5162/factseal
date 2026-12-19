@@ -2,6 +2,7 @@
 //! 由 `just check-arch` 机器守护这条边界。各模块在 P1 逐步填充。
 pub mod alerts;
 pub mod auth;
+pub mod credentials;
 pub mod export;
 pub mod flow_session;
 pub mod install;
