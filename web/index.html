@@ -184,6 +184,26 @@ async function decideAndLog(op, yuan, pii){
     '<div class="rc-row proven"><span>已机械验证</span><em>纯函数内核确定 · Kani 证 total · Lean 独立规格+对账 · 封签 SHA-256 可复算</em></div>'+
     '<div class="rc-row assumed"><span>依赖假设</span><em>规则由合规官/法务给出 · 执行前钩子确被调用、AI 未绕过</em></div>'+
     '<div class="rc-row notcov"><span>不覆盖</span><em>规则是否符合现实/法律 · 工具链自身 bug</em></div>';
+  if (!rc.querySelector(".rc-copy")) {
+    const cpBtn = document.createElement("button");
+    cpBtn.className = "quick rc-copy";
+    cpBtn.textContent = "复制收据 JSON";
+    cpBtn.style.margin = "10px 14px";
+    cpBtn.onclick = () => {
+      const j = {
+        operation: { op: op, amount_cents: Number(cents), contains_pii: pii === 1, channel: "web" },
+        verdict: tag.toLowerCase(),
+        seal: { algo: "v1", sha256: seal },
+        proven: ["纯函数内核确定", "Kani 证内核 total", "Lean 独立规格+穷举对账", "封签 SHA-256 可复算"],
+        assumed: ["规则由合规官/法务给出", "执行前钩子被调用、AI 未绕过"],
+        not_covered: ["规则现实正确性", "工具链自身缺陷"]
+      };
+      navigator.clipboard.writeText(JSON.stringify(j, null, 2))
+        .then(() => { cpBtn.textContent = "已复制收据 ✓"; })
+        .catch(() => { cpBtn.textContent = "复制失败（手动全选）"; });
+    };
+    rc.appendChild(cpBtn);
+  }
   const tb = document.getElementById("log");
   if(tb.dataset.empty !== "0"){ tb.innerHTML=""; tb.dataset.empty="0"; }
   const tr = document.createElement("tr");
