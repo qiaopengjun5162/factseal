@@ -141,3 +141,11 @@ stage = "ci"
 scope = "all-files"
 required = true
 slow = true
+
+[[gate]]
+name = "registry"
+desc = "组件 registry 与包契约一致性（25.1/25.2）：字段/路径/依赖/id 唯一"
+cmd = "python3 scripts/registry_check.py"
+stage = "both"
+scope = "all-files"
+required = true

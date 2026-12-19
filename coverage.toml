@@ -86,3 +86,8 @@ enforced_by = "lean + scripts/proof_check.py"
 gate = "proof"
 negative = "注入 sorry / 未登记公理 / Expected 无 PASS / gap 漏登 → proof_honesty 应失败"
 enforced_by = "scripts/proof_honesty.sh"
+
+[[coverage]]
+gate = "registry"
+negative = "删除某组件 manifest 字段或指向不存在路径/未知依赖 → registry_check 失败"
+enforced_by = "scripts/registry_check.py"
