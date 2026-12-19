@@ -7,8 +7,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -19,7 +20,6 @@ use factseal_evidence::{seal, SEAL_ALGO_V1};
 use serde::{Deserialize, Serialize};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::CorsLayer;
-use tower_http::timeout::TimeoutLayer;
 
 use crate::auth::Auth;
 use crate::observe::{Metrics, RateLimiter};
@@ -212,6 +212,53 @@ pub async fn metrics_handler(State(st): State<AppState>) -> String {
     st.metrics.to_prometheus()
 }
 
+/// 请求级超时中间件（18.2）：超时返回 504（fail-closed，绝不落到 allow）。
+async fn timeout_504(req: Request, next: Next) -> Response {
+    match tokio::time::timeout(REQUEST_TIMEOUT, next.run(req)).await {
+        Ok(resp) => resp,
+        Err(_) => {
+            let body = serde_json::json!({ "error": "gateway_timeout" });
+            (StatusCode::GATEWAY_TIMEOUT, Json(body)).into_response()
+        }
+    }
+}
+
+/// 结构化访问日志中间件（6.2）：trace/tenant/verdict/latency，脱敏（不记录请求体）。
+static REQ_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+async fn access_log(req: Request, next: Next) -> Response {
+    let start = Instant::now();
+    let trace = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| format!("req-{}", REQ_ID.fetch_add(1, Ordering::Relaxed)));
+    let tenant = req
+        .headers()
+        .get("x-tenant")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("default")
+        .to_string();
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let mut resp = next.run(req).await;
+    let status = resp.status().as_u16();
+    let verdict = resp
+        .headers()
+        .get("x-factseal-verdict")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("-")
+        .to_string();
+    if let Ok(hv) = axum::http::HeaderValue::from_str(&trace) {
+        resp.headers_mut().insert("x-request-id", hv);
+    }
+    let ms = start.elapsed().as_millis();
+    eprintln!(
+        "{{\"trace\":\"{trace}\",\"tenant\":\"{tenant}\",\"method\":\"{method}\",\"path\":\"{path}\",\"status\":{status},\"verdict\":\"{verdict}\",\"latency_ms\":{ms}}}"
+    );
+    resp
+}
+
 /// 就绪探针：store 连通性 + active 策略可加载；未就绪返回 503（fail-closed，不进入判定）。
 pub async fn readyz(State(st): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
     let store_ok = st.storage.head("__readiness__").await.is_ok();
@@ -237,7 +284,7 @@ pub async fn decide_handler(
     State(st): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<DecideReq>,
-) -> Result<Json<DecideResp>, ApiError> {
+) -> Result<(HeaderMap, Json<DecideResp>), ApiError> {
     if !st.limiter.check() {
         return Err(ApiError::TooManyRequests);
     }
@@ -276,12 +323,19 @@ pub async fn decide_handler(
             return Err(ApiError::from(e));
         }
     }
-    Ok(Json(DecideResp {
-        verdict: tag.to_string(),
-        decision: d.to_string(),
-        seal: format!("{SEAL_ALGO_V1}:{s}"),
-        receipt,
-    }))
+    let mut hdrs = HeaderMap::new();
+    if let Ok(hv) = axum::http::HeaderValue::from_str(tag) {
+        hdrs.insert("x-factseal-verdict", hv);
+    }
+    Ok((
+        hdrs,
+        Json(DecideResp {
+            verdict: tag.to_string(),
+            decision: d.to_string(),
+            seal: format!("{SEAL_ALGO_V1}:{s}"),
+            receipt,
+        }),
+    ))
 }
 
 pub async fn audit_handler(
@@ -491,7 +545,8 @@ pub fn build_with_storage(storage: Arc<dyn Storage>, backend: &str) -> Result<Ro
         .route("/workflow/check", post(workflow_check))
         .with_state(state)
         .layer(CorsLayer::permissive())
-        .layer(TimeoutLayer::new(REQUEST_TIMEOUT))
+        .layer(middleware::from_fn(timeout_504))
+        .layer(middleware::from_fn(access_log))
         .layer(CatchPanicLayer::new()))
 }
 
@@ -590,7 +645,8 @@ mod tests {
             Json(decide_req(5_000_000)),
         )
         .await;
-        assert_eq!(ok.unwrap().0.verdict, "block");
+        let (_, Json(resp)) = ok.unwrap();
+        assert_eq!(resp.verdict, "block");
         let denied = decide_handler(State(st), headers("mallory"), Json(decide_req(100))).await;
         assert!(matches!(denied, Err(ApiError::Forbidden)));
         let _ = std::fs::remove_file(db);

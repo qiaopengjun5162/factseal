@@ -22,7 +22,7 @@ required = true
 [[gate]]
 name = "golden"
 desc = "判定 + 封签零退步"
-cmd = "cargo test -p factseal-cli --offline --test golden_decisions"
+cmd = "cargo test -p factseal-cli --locked --test golden_decisions"
 stage = "both"
 scope = "all-files"
 required = true
