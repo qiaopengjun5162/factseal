@@ -3,6 +3,7 @@
 
 use crate::gate::{Decision, OperationRequest};
 
+/// 取判定的稳定标签（allow/block/review），供收据与三端共用。
 pub fn decision_tag(d: &Decision) -> &'static str {
     match d {
         Decision::Allow => "allow",
@@ -11,6 +12,7 @@ pub fn decision_tag(d: &Decision) -> &'static str {
     }
 }
 
+/// 生成结构化判定收据 JSON（CLI 与 MCP 共用，保证跨端结构一致、可复核）。
 pub fn receipt_json(
     op: &OperationRequest,
     algo: &str,

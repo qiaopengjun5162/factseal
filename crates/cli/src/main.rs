@@ -23,6 +23,7 @@ fn usage() -> String {
         "  factseal guard-file <read|write|edit|delete> <path>   敏感路径保护（.env/.ssh/.git/hooks）",
         "  factseal integrate <claude|cursor|codearts>  打印 MCP 集成配置",
         "  factseal demo                    一拦一放 + 审计链 演示（可直接录屏）",
+        "  factseal proof  展示离线证明结论（Lean 对账 + Kani 存档，不实时运行）",
         "  factseal check  <file.csv>        按规则体检：声明字段数 vs 实际列数",
         "  factseal audit  <answer> <source> 审计 AI 回答：数字必须能在原始材料里找到",
         "  factseal seal   <file>            给文件算一个封签（十六进制）",
@@ -46,6 +47,7 @@ fn main() -> ExitCode {
         Some("guard-file") => cmd_guard_file(&args[1..]),
         Some("integrate") => cmd_integrate(&args[1..]),
         Some("demo") => cmd_demo(),
+        Some("proof") => cmd_proof(),
         Some("mcp") => {
             mcp::serve();
             ExitCode::SUCCESS
@@ -190,6 +192,93 @@ fn cmd_demo() -> ExitCode {
             println!("\n审计链校验失败: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// 展示离线证明结论（Lean 独立规格对账 + Kani 离线存档），不实时运行 Lean/Kani。
+fn cmd_proof() -> ExitCode {
+    use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
+
+    fn tag(d: &Decision) -> &'static str {
+        match d {
+            Decision::Allow => "allow",
+            Decision::Block(_) => "block",
+            Decision::Review(_) => "review",
+        }
+    }
+
+    println!("=== 鉴真·合规闸门 · 证明结论（离线存档）===\n");
+
+    // 1) Lean 独立规格 ↔ Rust 实现：穷举对账（读 lean/parity_table.csv，用 Rust 现算比对）
+    let parity_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lean/parity_table.csv");
+    let mut parity_ok = false;
+    match std::fs::read_to_string(parity_path) {
+        Ok(text) => {
+            let mut checked = 0usize;
+            let mut bad = 0usize;
+            for line in text.lines().skip(1) {
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                let parts: Vec<&str> = line.split(',').collect();
+                if parts.len() != 4 {
+                    bad += 1;
+                    continue;
+                }
+                let op = OperationRequest {
+                    kind: OpKind::from_str(parts[0]),
+                    amount_cents: parts[1].parse::<i64>().unwrap_or(0),
+                    contains_pii: parts[2].parse::<bool>().unwrap_or(false),
+                    channel: "parity".to_string(),
+                };
+                if tag(&decide(&op)) != parts[3] {
+                    bad += 1;
+                }
+                checked += 1;
+            }
+            if bad == 0 && checked > 0 {
+                parity_ok = true;
+                println!("[Lean 对账] PASS  {checked} 组组合，Lean 独立规格 == Rust 实现");
+            } else {
+                println!("[Lean 对账] FAIL  {checked} 组中 {bad} 组不一致");
+            }
+        }
+        Err(_) => {
+            println!("[Lean 对账] 缺 lean/parity_table.csv（先 cd lean && lake exe parity > parity_table.csv）");
+        }
+    }
+
+    // 2) Kani 有界模型检查：读离线存档（本机未装 Kani 时按离线预跑方案）
+    let kani_ok = match std::fs::read_to_string("out/kani-report.txt") {
+        Ok(r)
+            if r.contains("no counterexample")
+                || r.contains("Proof passed")
+                || r.contains("VERIFICATION SUCCESSFUL") =>
+        {
+            println!("[Kani 证明] PASS  离线存档确认：Proof passed, no counterexample");
+            true
+        }
+        Ok(_) => {
+            println!("[Kani 证明] 存档存在但未含通过结论（见 out/kani-report.txt）");
+            false
+        }
+        Err(_) => {
+            println!("[Kani 证明] 离线存档缺失（out/kani-report.txt）—— 需有网机器 cargo kani 预跑后存档（tasks 8.3）");
+            false
+        }
+    };
+
+    println!();
+    if parity_ok && kani_ok {
+        println!("证明结论: Proof passed, no counterexample");
+        ExitCode::SUCCESS
+    } else if parity_ok {
+        println!("证明结论: Lean 对账已通过；Kani 离线存档缺失 → 未完全证明（诚实标注，不谎报）");
+        ExitCode::from(3)
+    } else {
+        println!("证明结论: 未通过（详见上）");
+        ExitCode::FAILURE
     }
 }
 

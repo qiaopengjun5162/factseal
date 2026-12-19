@@ -8,14 +8,20 @@ use std::fmt;
 /// 操作类型（与 Lean 规格 `OpType` 对应）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpKind {
+    /// 退款。
     Refund,
+    /// 数据导出。
     Export,
+    /// 数据库删除。
     DbDelete,
+    /// 设备指令下发。
     DeviceCmd,
+    /// 其它未分类操作（默认转人工复核）。
     Other,
 }
 
 impl OpKind {
+    /// 把 refund/export/db_delete/device_cmd 解析为 `OpKind`；未知值归 `Other`。
     pub fn from_str(s: &str) -> OpKind {
         match s {
             "refund" => OpKind::Refund,
@@ -25,6 +31,7 @@ impl OpKind {
             _ => OpKind::Other,
         }
     }
+    /// 取 `OpKind` 的规范字符串（与 Lean `OpType` 及三端传输一致）。
     pub fn as_str(&self) -> &'static str {
         match self {
             OpKind::Refund => "refund",
@@ -39,27 +46,37 @@ impl OpKind {
 /// AI（或人）在动手前提交的一道操作请求。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationRequest {
+    /// 操作类型。
     pub kind: OpKind,
+    /// 金额，单位「分」（i64，不用浮点，保证离散可穷举）。
     pub amount_cents: i64,
+    /// 是否含个人隐私信息（PII）。
     pub contains_pii: bool,
+    /// 来源通道（cli/mcp/web），仅记录，不参与判定。
     pub channel: String,
 }
 
 /// 三态判定结果：拦截优先，拿不准转人工，绝不默认放行。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
+    /// 放行：满足全部策略。
     Allow,
+    /// 拦截：违反策略，附原因。
     Block(String),
+    /// 转人工复核：拿不准，fail-closed 不默认放行，附原因。
     Review(String),
 }
 
 impl Decision {
+    /// 是否放行。
     pub fn is_allow(&self) -> bool {
         matches!(self, Decision::Allow)
     }
+    /// 是否拦截。
     pub fn is_block(&self) -> bool {
         matches!(self, Decision::Block(_))
     }
+    /// 是否转人工复核。
     pub fn is_review(&self) -> bool {
         matches!(self, Decision::Review(_))
     }

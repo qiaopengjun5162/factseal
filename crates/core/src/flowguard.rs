@@ -3,6 +3,7 @@
 //! 单步判定看不住"组合攻击"（读 .env 无害、发邮件无害，但先读后外发就是数据外泄）。
 //! 本模块对一**串**工具调用做流式匹配。
 
+/// 数据流中的一个工具调用步骤。
 #[derive(Debug, Clone)]
 pub struct Step {
     /// 工具/动作名：read / cat / get_inbox / send_email / http_post / upload / curl ...
@@ -12,6 +13,7 @@ pub struct Step {
 }
 
 impl Step {
+    /// 解析形如 `tool:detail` 的字符串为 `Step`。
     pub fn parse(s: &str) -> Step {
         // 形如 "read:.env" / "send_email:evil.com"
         let (tool, detail) = s.split_once(':').unwrap_or((s, ""));
@@ -22,9 +24,12 @@ impl Step {
     }
 }
 
+/// 数据流检测结论。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FlowVerdict {
+    /// 未发现危险序列。
     Allow,
+    /// 命中危险序列，附原因。
     Block(String),
 }
 

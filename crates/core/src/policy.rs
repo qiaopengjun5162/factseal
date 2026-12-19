@@ -3,6 +3,7 @@
 //! 极简 TOML-ish 解析（零依赖，`key = value` 每行一条，`#` 注释，`[section]` 忽略）。
 //! 只影响**门面参数与白名单**，不改变形式化内核 `decide_code`（Lean 对账域不受影响）。
 
+/// 声明式策略参数（解耦自代码，只影响门面/白名单，不改形式化内核）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
     /// 单笔退款上限（分）。

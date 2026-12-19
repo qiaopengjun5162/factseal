@@ -4,14 +4,19 @@
 //! 注意分层：本模块是「规则/模式」层（快速确定性匹配），与 `gate` 的 Lean/Kani **形式化层**区分；
 //! 收据里如实标注哪些是"机械验证"、哪些是"规则命中"。
 
+/// 命令护栏的三态结论（最坏胜出：block > review > allow）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CmdVerdict {
+    /// 放行。
     Allow,
+    /// 转人工复核，附原因。
     Review(String),
+    /// 拦截，附原因。
     Block(String),
 }
 
 impl CmdVerdict {
+    /// 是否为拦截结论。
     pub fn is_block(&self) -> bool {
         matches!(self, CmdVerdict::Block(_))
     }

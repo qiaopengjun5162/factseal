@@ -102,13 +102,13 @@ P2 外延：9.3/9.4(策略台/审计台) · 3.3(发布门禁自动化)
 
 ## 5. CLI 形态（`cli` 改造）
 
-- [ ] **5.1 实现 `decide` 子命令**（P0）：`factseal decide --policy <personal|enterprise> --request <json/文件>` 解析请求 → 加载 active 策略 → `core::decide` → 输出三态结论 + 命中规则 + 原因 + `policy_version` + `seal`。**验收**：删库请求打 `block`、项目内写入打 `allow`，均附 seal；5 万退款 block、5 千 allow（`design.md §2.10.2` 0–8h）。
+- [x] **5.1 实现 `decide` 子命令**（P0）：`factseal decide --policy <personal|enterprise> --request <json/文件>` 解析请求 → 加载 active 策略 → `core::decide` → 输出三态结论 + 命中规则 + 原因 + `policy_version` + `seal`。**验收**：删库请求打 `block`、项目内写入打 `allow`，均附 seal；5 万退款 block、5 千 allow（`design.md §2.10.2` 0–8h）。
 
-- [ ] **5.2 实现 `seal` / `verify` 子命令**（P0）：`factseal seal <evidence.json>` 输出封签；`factseal verify <evidence.json> <seal>` 复核并返回是否一致。**验收**：seal 后再 verify 通过；篡改后 verify 失败并指出不一致。
+- [x] **5.2 实现 `seal` / `verify` 子命令**（P0）：`factseal seal <evidence.json>` 输出封签；`factseal verify <evidence.json> <seal>` 复核并返回是否一致。**验收**：seal 后再 verify 通过；篡改后 verify 失败并指出不一致。
 
-- [ ] **5.3 实现 `demo` 一键复现子命令**（P0）：`factseal demo` 串起「加载 personal 策略 → 删库请求（期待 block）→ 写入请求（期待 allow）→ 校验封签」，输出固定预期结果。**验收**：`just demo` 一次跑出固定预期（block/allow + seal 校验通过），可重复（`spec.md §5.5.1-7`）。
+- [x] **5.3 实现 `demo` 一键复现子命令**（P0）：`factseal demo` 串起「加载 personal 策略 → 删库请求（期待 block）→ 写入请求（期待 allow）→ 校验封签」，输出固定预期结果。**验收**：`just demo` 一次跑出固定预期（block/allow + seal 校验通过），可重复（`spec.md §5.5.1-7`）。
 
-- [ ] **5.4 实现 `proof` 子命令展示离线证明结论**（P1）：`factseal proof` 读取离线证明存档（Lean 对账结果 + Kani 报告），打印 `Proof passed, no counterexample` 与对账摘要，**不实时运行 Lean/Kani**。**验收**：demo 中 terminal 可打出 `Proof passed, no counterexample`（`design.md §2.9.1` 步 2）。
+- [x] **5.4 实现 `proof` 子命令展示离线证明结论**（P1）：`factseal proof` 读取离线证明存档（Lean 对账结果 + Kani 报告），打印 `Proof passed, no counterexample` 与对账摘要，**不实时运行 Lean/Kani**。**验收**：demo 中 terminal 可打出 `Proof passed, no counterexample`（`design.md §2.9.1` 步 2）。
 
 ---
 

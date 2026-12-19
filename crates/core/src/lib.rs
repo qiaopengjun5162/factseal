@@ -37,17 +37,22 @@ pub enum Verdict {
 /// 一条规则的产出。
 #[derive(Debug, Clone)]
 pub struct Finding {
+    /// 规则标识。
     pub rule: &'static str,
+    /// 该规则给出的判定。
     pub verdict: Verdict,
 }
 
 /// 判定规则：纯函数，给定 Claim 返回 Verdict，不做副作用。
 pub trait Rule {
+    /// 规则的稳定标识（用于结果归因）。
     fn id(&self) -> &'static str;
+    /// 对一条声明求值，返回判定（不得有副作用）。
     fn eval(&self, claim: &Claim) -> Verdict;
 }
 
 /// 规则一：样例不能为空（平台只给表头也算空）。
+#[derive(Debug)]
 pub struct SampleNotEmpty;
 
 impl Rule for SampleNotEmpty {
@@ -64,6 +69,7 @@ impl Rule for SampleNotEmpty {
 }
 
 /// 规则二：声明字段数必须与样例行实际的列数一致。
+#[derive(Debug)]
 pub struct FieldCountMatch;
 
 impl Rule for FieldCountMatch {
@@ -116,13 +122,17 @@ pub fn run(rules: &[Box<dyn Rule>], claim: &Claim) -> Vec<Finding> {
 /// 审计输入：AI 的一段回答 + 它声称依据的原始材料。
 #[derive(Debug, Clone)]
 pub struct Audit {
+    /// AI 的回答文本。
     pub answer: String,
+    /// 它声称依据的原始材料。
     pub source: String,
 }
 
 /// 审计规则：纯函数，给定 Audit 返回 Verdict。
 pub trait AuditRule {
+    /// 规则的稳定标识。
     fn id(&self) -> &'static str;
+    /// 对一次审计输入求值（不得有副作用）。
     fn eval(&self, audit: &Audit) -> Verdict;
 }
 
@@ -152,6 +162,7 @@ fn extract_numbers(text: &str) -> Vec<String> {
 }
 
 /// 规则三：没有原始材料，就无从核对。
+#[derive(Debug)]
 pub struct SourceNotEmpty;
 
 impl AuditRule for SourceNotEmpty {
@@ -168,6 +179,7 @@ impl AuditRule for SourceNotEmpty {
 }
 
 /// 规则四：回答里每个数字都必须能在原始材料里找到，否则判为疑似幻觉。
+#[derive(Debug)]
 pub struct NumbersGroundedInSource;
 
 impl AuditRule for NumbersGroundedInSource {
