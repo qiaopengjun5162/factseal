@@ -15,6 +15,8 @@ use factseal_core::receipt::{decision_tag, receipt_json};
 use factseal_evidence::{seal, SEAL_ALGO_V1};
 use serde::{Deserialize, Serialize};
 
+use tower_http::cors::CorsLayer;
+
 use crate::auth::Auth;
 use crate::store::AuditStore;
 
@@ -166,7 +168,8 @@ pub fn build(db_path: &str) -> Result<Router, String> {
         .route("/decide", post(decide_handler))
         .route("/audit", get(audit_handler))
         .route("/policy", get(get_policy).put(put_policy))
-        .with_state(state))
+        .with_state(state)
+        .layer(CorsLayer::permissive()))
 }
 
 pub async fn serve(db_path: &str, addr: &str) -> std::io::Result<()> {
