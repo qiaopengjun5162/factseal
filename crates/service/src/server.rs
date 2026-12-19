@@ -1,8 +1,4 @@
-//! HTTP 服务端（axum，仅服务层）。**权威判定在服务端** + **鉴权** + **策略生效**。
-//! /decide：校验 tenant/user 的 ReBAC 权限 -> 按当前策略判定 -> 落审计库。
-//! /policy：GET 读当前策略，PUT 覆盖（解析失败 400）。
-//! /audit：审计链+锚点。无权限/fail-closed。
-
+//! HTTP 服务端（axum）：服务端权威判定 + 鉴权 + **策略持久化/版本/回滚** + 审计。
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
@@ -14,7 +10,6 @@ use factseal_core::policy::Policy;
 use factseal_core::receipt::{decision_tag, receipt_json};
 use factseal_evidence::{seal, SEAL_ALGO_V1};
 use serde::{Deserialize, Serialize};
-
 use tower_http::cors::CorsLayer;
 
 use crate::auth::Auth;
@@ -28,146 +23,120 @@ pub struct AppState {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct DecideReq {
-    pub op_type: String,
-    pub amount_cents: i64,
-    pub contains_pii: bool,
-}
+pub struct DecideReq { pub op_type: String, pub amount_cents: i64, pub contains_pii: bool }
 
 #[derive(Debug, Serialize)]
-pub struct DecideResp {
-    pub verdict: String,
-    pub decision: String,
-    pub seal: String,
-    pub receipt: String,
-}
+pub struct DecideResp { pub verdict: String, pub decision: String, pub seal: String, pub receipt: String }
 
 #[derive(Debug, Deserialize)]
-pub struct PolicyPut {
-    pub toml: String,
-}
+pub struct PolicyPut { pub toml: String, #[serde(default)] pub proof_ref: String }
+
+#[derive(Debug, Deserialize)]
+pub struct RollbackReq { pub version: u32 }
 
 #[derive(Debug, Serialize)]
-pub struct PolicyView {
-    pub refund_cap_cents: i64,
-    pub cmd_enabled: bool,
-    pub allowed_ops: Vec<String>,
-}
+pub struct PolicyView { pub version: u32, pub refund_cap_cents: i64, pub cmd_enabled: bool, pub allowed_ops: Vec<String> }
+
+#[derive(Debug, Serialize)]
+pub struct VersionView { pub version: u32, pub created_at: String, pub proof_ref: String }
 
 fn tenant_user(h: &HeaderMap) -> (String, String) {
     let get = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let mut t = get("x-tenant");
-    if t.is_empty() {
-        t = "default".to_string();
-    }
-    let mut u = get("x-user");
-    if u.is_empty() {
-        u = "anonymous".to_string();
-    }
+    let mut t = get("x-tenant"); if t.is_empty() { t = "default".to_string(); }
+    let mut u = get("x-user"); if u.is_empty() { u = "anonymous".to_string(); }
     (t, u)
 }
 
-pub async fn health() -> &'static str {
-    "ok"
-}
+pub async fn health() -> &'static str { "ok" }
 
 pub async fn decide_handler(
-    State(st): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<DecideReq>,
+    State(st): State<AppState>, headers: HeaderMap, Json(req): Json<DecideReq>,
 ) -> Result<Json<DecideResp>, StatusCode> {
     let (tenant, user) = tenant_user(&headers);
-    // 鉴权：user 必须是该 tenant 的成员；否则 fail-closed 403
     match st.auth.can("tenant", &tenant, "member", &user) {
         Ok(true) => {}
         Ok(false) | Err(_) => return Err(StatusCode::FORBIDDEN),
     }
-
     let op = OperationRequest {
         kind: OpKind::from_str(&req.op_type),
         amount_cents: req.amount_cents,
         contains_pii: req.contains_pii,
         channel: "http".into(),
     };
-    let d = {
-        let policy = st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        decide_with_policy(&op, &policy)
-    };
+    let d = { let p = st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?; decide_with_policy(&op, &p) };
     let canon = canonical_op(&op);
     let s = seal(canon.as_bytes()).0;
     let tag = decision_tag(&d);
     let receipt = receipt_json(&op, SEAL_ALGO_V1, &s, tag, &d.to_string());
-
     let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    store
-        .append(&format!("[{}] {} {} -> {}", tenant, op.kind.as_str(), op.amount_cents, tag))
+    store.append(&format!("[{}] {} {} -> {}", tenant, op.kind.as_str(), op.amount_cents, tag))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    Ok(Json(DecideResp {
-        verdict: tag.to_string(),
-        decision: d.to_string(),
-        seal: format!("{SEAL_ALGO_V1}:{s}"),
-        receipt,
-    }))
+    Ok(Json(DecideResp { verdict: tag.to_string(), decision: d.to_string(), seal: format!("{SEAL_ALGO_V1}:{s}"), receipt }))
 }
 
-pub async fn audit_handler(
-    State(st): State<AppState>,
-) -> Result<Json<serde_json::Value>, StatusCode> {
+pub async fn audit_handler(State(st): State<AppState>) -> Result<Json<serde_json::Value>, StatusCode> {
     let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let entries = store.all().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let verified = store.verify().is_ok();
-    let items: Vec<serde_json::Value> = entries
-        .iter()
-        .map(|e| serde_json::json!({"seq": e.seq, "seal": e.seal, "action": e.action}))
-        .collect();
+    let items: Vec<serde_json::Value> = entries.iter().map(|e| serde_json::json!({"seq":e.seq,"seal":e.seal,"action":e.action})).collect();
     let head = store.head().ok();
-    Ok(Json(serde_json::json!({
-        "verified": verified,
-        "count": entries.len(),
-        "anchor": head.map(|(len, seal)| serde_json::json!({"len": len, "head_seal": seal})),
-        "entries": items
-    })))
+    Ok(Json(serde_json::json!({"verified":verified,"count":entries.len(),
+        "anchor": head.map(|(len,seal)| serde_json::json!({"len":len,"head_seal":seal})), "entries": items})))
+}
+
+fn view_of(version: u32, p: &Policy) -> PolicyView {
+    PolicyView { version, refund_cap_cents: p.refund_cap_cents, cmd_enabled: p.cmd_enabled, allowed_ops: p.allowed_ops.clone() }
 }
 
 pub async fn get_policy(State(st): State<AppState>) -> Result<Json<PolicyView>, StatusCode> {
+    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let ver = store.current_policy().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.map(|(v,_,_)| v).unwrap_or(0);
     let p = st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(PolicyView {
-        refund_cap_cents: p.refund_cap_cents,
-        cmd_enabled: p.cmd_enabled,
-        allowed_ops: p.allowed_ops.clone(),
-    }))
+    Ok(Json(view_of(ver, &p)))
 }
 
-pub async fn put_policy(
-    State(st): State<AppState>,
-    Json(body): Json<PolicyPut>,
-) -> Result<Json<PolicyView>, StatusCode> {
+pub async fn put_policy(State(st): State<AppState>, Json(body): Json<PolicyPut>) -> Result<Json<PolicyView>, StatusCode> {
     let p = Policy::parse(&body.toml).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let view = PolicyView {
-        refund_cap_cents: p.refund_cap_cents,
-        cmd_enabled: p.cmd_enabled,
-        allowed_ops: p.allowed_ops.clone(),
-    };
-    *st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? = p;
-    Ok(Json(view))
+    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let ver = store.save_policy(&body.toml, &body.proof_ref).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    *st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? = p.clone();
+    Ok(Json(view_of(ver, &p)))
 }
 
-/// 构造 Router（含鉴权种子：tenant:default 的 alice/bob 为 member）。
+pub async fn policy_versions(State(st): State<AppState>) -> Result<Json<serde_json::Value>, StatusCode> {
+    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let vs = store.policy_versions().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let items: Vec<VersionView> = vs.into_iter().map(|(version, created_at, proof_ref)| VersionView { version, created_at, proof_ref }).collect();
+    Ok(Json(serde_json::json!({ "versions": items })))
+}
+
+pub async fn rollback(State(st): State<AppState>, Json(body): Json<RollbackReq>) -> Result<Json<PolicyView>, StatusCode> {
+    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let toml = store.policy_toml(body.version).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.ok_or(StatusCode::NOT_FOUND)?;
+    let p = Policy::parse(&toml).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let ver = store.save_policy(&toml, &format!("rollback<-v{}", body.version)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    *st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? = p.clone();
+    Ok(Json(view_of(ver, &p)))
+}
+
 pub fn build(db_path: &str) -> Result<Router, String> {
     let mut auth = Auth::new_default()?;
     auth.grant("tenant:default#member@user:alice")?;
     auth.grant("tenant:default#member@user:bob")?;
-    let state = AppState {
-        db_path: Arc::new(db_path.to_string()),
-        auth: Arc::new(auth),
-        policy: Arc::new(Mutex::new(Policy::default())),
+    // 启动从库加载最新策略
+    let store = AuditStore::open(db_path).map_err(|e| e.to_string())?;
+    let policy = match store.current_policy().map_err(|e| e.to_string())? {
+        Some((_, toml, _)) => Policy::parse(&toml).unwrap_or_default(),
+        None => Policy::default(),
     };
+    let state = AppState { db_path: Arc::new(db_path.to_string()), auth: Arc::new(auth), policy: Arc::new(Mutex::new(policy)) };
     Ok(Router::new()
         .route("/health", get(health))
         .route("/decide", post(decide_handler))
         .route("/audit", get(audit_handler))
         .route("/policy", get(get_policy).put(put_policy))
+        .route("/policy/versions", get(policy_versions))
+        .route("/policy/rollback", post(rollback))
         .with_state(state)
         .layer(CorsLayer::permissive()))
 }
@@ -187,37 +156,27 @@ mod tests {
 
     fn temp_db() -> String {
         let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir()
-            .join(format!("factseal_srv_{}_{}.db", std::process::id(), n))
-            .to_string_lossy()
-            .to_string()
+        std::env::temp_dir().join(format!("fsv_{}_{}.db", std::process::id(), n)).to_string_lossy().to_string()
     }
     fn state(db: &str) -> AppState {
-        let mut auth = Auth::new_default().unwrap();
-        auth.grant("tenant:default#member@user:alice").unwrap();
-        AppState {
-            db_path: Arc::new(db.to_string()),
-            auth: Arc::new(auth),
-            policy: Arc::new(Mutex::new(Policy::default())),
-        }
+        let mut a = Auth::new_default().unwrap();
+        a.grant("tenant:default#member@user:alice").unwrap();
+        AppState { db_path: Arc::new(db.to_string()), auth: Arc::new(a), policy: Arc::new(Mutex::new(Policy::default())) }
     }
-    fn headers(user: &str) -> HeaderMap {
+    fn headers(u: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
         h.insert("x-tenant", HeaderValue::from_static("default"));
-        h.insert("x-user", HeaderValue::from_str(user).unwrap());
+        h.insert("x-user", HeaderValue::from_str(u).unwrap());
         h
     }
 
     #[tokio::test]
-    async fn member_can_decide_nonmember_forbidden() {
+    async fn auth_member_allowed_nonmember_403() {
         let db = temp_db();
         let st = state(&db);
-        // 成员 alice：可判定
         let ok = decide_handler(State(st.clone()), headers("alice"),
             Json(DecideReq { op_type: "refund".into(), amount_cents: 5_000_000, contains_pii: false })).await;
-        let r = ok.unwrap();
-        assert_eq!(r.0.verdict, "block");
-        // 非成员 mallory：403 fail-closed
+        assert_eq!(ok.unwrap().0.verdict, "block");
         let denied = decide_handler(State(st), headers("mallory"),
             Json(DecideReq { op_type: "refund".into(), amount_cents: 100, contains_pii: false })).await;
         assert_eq!(denied.err(), Some(StatusCode::FORBIDDEN));
@@ -225,18 +184,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn policy_put_affects_decide() {
+    async fn policy_versions_rollback_persist() {
         let db = temp_db();
         let st = state(&db);
-        // 放宽上限到 700 万 分
-        let pv = put_policy(State(st.clone()), Json(PolicyPut {
+        let v1 = put_policy(State(st.clone()), Json(PolicyPut {
             toml: "[gate]\nrefund_cap_cents = 7000000\nallowed_ops = refund,export\n".into(),
-        })).await.unwrap();
-        assert_eq!(pv.0.refund_cap_cents, 7_000_000);
-        // 5 万退款(5,000,000 分) < 700 万 -> 放行
-        let r = decide_handler(State(st), headers("alice"),
-            Json(DecideReq { op_type: "refund".into(), amount_cents: 5_000_000, contains_pii: false })).await.unwrap();
-        assert_eq!(r.0.verdict, "allow");
+            proof_ref: "p1".into() })).await.unwrap();
+        assert_eq!(v1.0.version, 1);
+        assert_eq!(v1.0.refund_cap_cents, 7_000_000);
+        let v2 = put_policy(State(st.clone()), Json(PolicyPut {
+            toml: "[gate]\nrefund_cap_cents = 2000000\nallowed_ops = refund\n".into(),
+            proof_ref: "p2".into() })).await.unwrap();
+        assert_eq!(v2.0.version, 2);
+        let vs = policy_versions(State(st.clone())).await.unwrap();
+        assert_eq!(vs.0["versions"].as_array().unwrap().len(), 2);
+        let rb = rollback(State(st.clone()), Json(RollbackReq { version: 1 })).await.unwrap();
+        assert_eq!(rb.0.version, 3);
+        assert_eq!(rb.0.refund_cap_cents, 7_000_000);
+        // 持久化：重新打开库读到 v3
+        let store = AuditStore::open(&db).unwrap();
+        let (cv, _, _) = store.current_policy().unwrap().unwrap();
+        assert_eq!(cv, 3);
         let _ = std::fs::remove_file(db);
     }
 }
