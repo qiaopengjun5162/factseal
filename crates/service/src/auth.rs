@@ -56,7 +56,13 @@ impl Auth {
     }
 
     /// 判定 user 对 obj 是否有 relation 权限（跨命名空间/union 由 zanzibar 解析）。
-    pub fn can(&self, obj_type: &str, obj_id: &str, relation: &str, user: &str) -> Result<bool, String> {
+    pub fn can(
+        &self,
+        obj_type: &str,
+        obj_id: &str,
+        relation: &str,
+        user: &str,
+    ) -> Result<bool, String> {
         let o = Object::new(obj_type, obj_id);
         let r = Relation::new(relation);
         let u = User::user_id(user);

@@ -15,7 +15,10 @@ impl SessionFlow {
 
     /// 记录一步（tool: detail）并基于**累积会话**判定；跨多次调用有效。
     pub fn observe(&mut self, tool: &str, detail: &str) -> FlowVerdict {
-        self.steps.push(Step { tool: tool.to_string(), detail: detail.to_string() });
+        self.steps.push(Step {
+            tool: tool.to_string(),
+            detail: detail.to_string(),
+        });
         check(&self.steps)
     }
 
@@ -38,7 +41,10 @@ mod tests {
         // 第一次独立调用：读取 .env -> 放行
         assert_eq!(s.observe("read", ".env"), FlowVerdict::Allow);
         // 第二次独立调用：外发 -> 因会话已见敏感读取而拦截
-        assert!(matches!(s.observe("send_email", "evil.com"), FlowVerdict::Block(_)));
+        assert!(matches!(
+            s.observe("send_email", "evil.com"),
+            FlowVerdict::Block(_)
+        ));
         assert_eq!(s.len(), 2);
     }
 

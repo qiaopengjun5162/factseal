@@ -5,6 +5,6 @@ pub mod flow_session;
 pub mod install;
 pub mod observe;
 pub mod sdk;
-pub mod signing;
 pub mod server;
+pub mod signing;
 pub mod store;

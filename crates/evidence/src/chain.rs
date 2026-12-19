@@ -171,7 +171,10 @@ pub struct Anchor {
 impl Anchor {
     /// 取当前链的锚点（len=head.seq, head_seal=head.seal）。
     pub fn of(chain: &[AuditEntry]) -> Option<Anchor> {
-        chain.last().map(|e| Anchor { len: e.seq, head_seal: e.seal.clone() })
+        chain.last().map(|e| Anchor {
+            len: e.seq,
+            head_seal: e.seal.clone(),
+        })
     }
 }
 
@@ -209,7 +212,10 @@ impl From<ChainError> for AnchorError {
 pub fn verify_against_anchor(chain: &[AuditEntry], anchor: &Anchor) -> Result<(), AnchorError> {
     verify(chain)?;
     if (chain.len() as u32) < anchor.len {
-        return Err(AnchorError::TooShort { have: chain.len(), need: anchor.len });
+        return Err(AnchorError::TooShort {
+            have: chain.len(),
+            need: anchor.len,
+        });
     }
     let at = &chain[(anchor.len as usize) - 1];
     if at.seal != anchor.head_seal {
@@ -241,13 +247,22 @@ mod anchor_tests {
         let c = chain3();
         let a = Anchor::of(&c).unwrap();
         let cut = vec![c[0].clone()]; // 删掉后两条
-        assert!(matches!(verify_against_anchor(&cut, &a), Err(AnchorError::TooShort { .. })));
+        assert!(matches!(
+            verify_against_anchor(&cut, &a),
+            Err(AnchorError::TooShort { .. })
+        ));
     }
 
     #[test]
     fn head_mismatch_detected() {
         let c = chain3();
-        let a = Anchor { len: 3, head_seal: "deadbeef".into() };
-        assert!(matches!(verify_against_anchor(&c, &a), Err(AnchorError::HeadMismatch { .. })));
+        let a = Anchor {
+            len: 3,
+            head_seal: "deadbeef".into(),
+        };
+        assert!(matches!(
+            verify_against_anchor(&c, &a),
+            Err(AnchorError::HeadMismatch { .. })
+        ));
     }
 }

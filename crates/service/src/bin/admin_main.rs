@@ -29,10 +29,16 @@ fn main() -> ExitCode {
                 eprintln!("install <path> [exe]");
                 return ExitCode::from(2);
             };
-            let exe = args.get(2).cloned().unwrap_or_else(|| "factseal".to_string());
+            let exe = args
+                .get(2)
+                .cloned()
+                .unwrap_or_else(|| "factseal".to_string());
             match install(Path::new(path), &exe) {
                 Ok(r) => {
-                    println!("installed {}  created={} added={} backup={:?}", r.path, r.created, r.added, r.backup);
+                    println!(
+                        "installed {}  created={} added={} backup={:?}",
+                        r.path, r.created, r.added, r.backup
+                    );
                     ExitCode::SUCCESS
                 }
                 Err(e) => {
@@ -63,7 +69,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("verify") => {
-            let (Some(pub_hex), Some(path), Some(sig_hex)) = (args.get(1), args.get(2), args.get(3)) else {
+            let (Some(pub_hex), Some(path), Some(sig_hex)) =
+                (args.get(1), args.get(2), args.get(3))
+            else {
                 eprintln!("verify <pub-hex64> <file> <sig-hex128>");
                 return ExitCode::from(2);
             };
@@ -83,7 +91,9 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("用法: install <path> [exe] | sign <seed> <file> | verify <pub> <file> <sig>");
+            eprintln!(
+                "用法: install <path> [exe] | sign <seed> <file> | verify <pub> <file> <sig>"
+            );
             ExitCode::from(2)
         }
     }

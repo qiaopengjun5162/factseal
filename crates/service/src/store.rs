@@ -33,12 +33,16 @@ pub struct AuditStore {
 
 impl AuditStore {
     pub fn open(path: &str) -> Result<Self, StoreError> {
-        let s = Self { conn: Connection::open(path)? };
+        let s = Self {
+            conn: Connection::open(path)?,
+        };
         s.init()?;
         Ok(s)
     }
     pub fn open_in_memory() -> Result<Self, StoreError> {
-        let s = Self { conn: Connection::open_in_memory()? };
+        let s = Self {
+            conn: Connection::open_in_memory()?,
+        };
         s.init()?;
         Ok(s)
     }
@@ -59,7 +63,10 @@ impl AuditStore {
             );",
         )?;
         // 兼容旧库：无 tenant 列则补列（已存在则忽略）
-        let _ = self.conn.execute("ALTER TABLE audit ADD COLUMN tenant TEXT NOT NULL DEFAULT 'default'", []);
+        let _ = self.conn.execute(
+            "ALTER TABLE audit ADD COLUMN tenant TEXT NOT NULL DEFAULT 'default'",
+            [],
+        );
         Ok(())
     }
 
@@ -73,12 +80,19 @@ impl AuditStore {
             "INSERT INTO audit(seq,prev_seal,action,seal,created_at,tenant) VALUES(?1,?2,?3,?4,datetime('now'),?5)",
             params![seq as i64, &prev, action, &seal, tenant],
         )?;
-        Ok(AuditEntry { seq, prev_seal: prev, action: action.to_string(), seal })
+        Ok(AuditEntry {
+            seq,
+            prev_seal: prev,
+            action: action.to_string(),
+            seal,
+        })
     }
 
     /// 链头（seq + seal）；空链返回 (0, GENESIS)。可作为"锚点"外置，防删尾。
     pub fn head(&self) -> Result<(u32, String), StoreError> {
-        let mut st = self.conn.prepare("SELECT seq,seal FROM audit ORDER BY seq DESC LIMIT 1")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT seq,seal FROM audit ORDER BY seq DESC LIMIT 1")?;
         let mut rows = st.query([])?;
         if let Some(r) = rows.next()? {
             let seq: i64 = r.get(0)?;
@@ -90,7 +104,9 @@ impl AuditStore {
     }
 
     pub fn all(&self) -> Result<Vec<AuditEntry>, StoreError> {
-        let mut st = self.conn.prepare("SELECT seq,prev_seal,action,seal FROM audit ORDER BY seq ASC")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT seq,prev_seal,action,seal FROM audit ORDER BY seq ASC")?;
         let it = st.query_map([], |r| {
             Ok(AuditEntry {
                 seq: r.get::<_, i64>(0)? as u32,
@@ -108,11 +124,22 @@ impl AuditStore {
 
     /// 按租户查询（物理隔离：WHERE tenant）。
     pub fn all_by_tenant(&self, tenant: &str) -> Result<Vec<AuditEntry>, StoreError> {
-        let mut st = self.conn.prepare("SELECT seq,prev_seal,action,seal FROM audit WHERE tenant=?1 ORDER BY seq ASC")?;
+        let mut st = self.conn.prepare(
+            "SELECT seq,prev_seal,action,seal FROM audit WHERE tenant=?1 ORDER BY seq ASC",
+        )?;
         let it = st.query_map(params![tenant], |r| {
-            Ok(AuditEntry { seq: r.get::<_, i64>(0)? as u32, prev_seal: r.get(1)?, action: r.get(2)?, seal: r.get(3)? })
+            Ok(AuditEntry {
+                seq: r.get::<_, i64>(0)? as u32,
+                prev_seal: r.get(1)?,
+                action: r.get(2)?,
+                seal: r.get(3)?,
+            })
         })?;
-        let mut v = Vec::new(); for e in it { v.push(e?); } Ok(v)
+        let mut v = Vec::new();
+        for e in it {
+            v.push(e?);
+        }
+        Ok(v)
     }
 
     /// 校验整链一致性（复用 evidence::chain::verify）。
@@ -144,8 +171,11 @@ mod tests {
 impl AuditStore {
     /// 追加一个策略版本，返回版本号。
     pub fn save_policy(&self, toml: &str, proof_ref: &str) -> Result<u32, StoreError> {
-        let next: i64 = self.conn.query_row(
-            "SELECT COALESCE(MAX(version),0)+1 FROM policy", [], |r| r.get(0))?;
+        let next: i64 =
+            self.conn
+                .query_row("SELECT COALESCE(MAX(version),0)+1 FROM policy", [], |r| {
+                    r.get(0)
+                })?;
         self.conn.execute(
             "INSERT INTO policy(version,toml,proof_ref,created_at) VALUES(?1,?2,?3,datetime('now'))",
             params![next, toml, proof_ref])?;
@@ -153,22 +183,40 @@ impl AuditStore {
     }
     /// 当前(最新)策略：version, toml, proof_ref。
     pub fn current_policy(&self) -> Result<Option<(u32, String, String)>, StoreError> {
-        let mut st = self.conn.prepare("SELECT version,toml,proof_ref FROM policy ORDER BY version DESC LIMIT 1")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT version,toml,proof_ref FROM policy ORDER BY version DESC LIMIT 1")?;
         let mut rows = st.query([])?;
         if let Some(r) = rows.next()? {
             Ok(Some((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?)))
-        } else { Ok(None) }
+        } else {
+            Ok(None)
+        }
     }
     /// 全部版本：version, created_at, proof_ref（倒序）。
     pub fn policy_versions(&self) -> Result<Vec<(u32, String, String)>, StoreError> {
-        let mut st = self.conn.prepare("SELECT version,created_at,proof_ref FROM policy ORDER BY version DESC")?;
-        let it = st.query_map([], |r| Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?)))?;
-        let mut v = Vec::new(); for e in it { v.push(e?); } Ok(v)
+        let mut st = self
+            .conn
+            .prepare("SELECT version,created_at,proof_ref FROM policy ORDER BY version DESC")?;
+        let it = st.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?))
+        })?;
+        let mut v = Vec::new();
+        for e in it {
+            v.push(e?);
+        }
+        Ok(v)
     }
     /// 取指定版本策略 toml。
     pub fn policy_toml(&self, version: u32) -> Result<Option<String>, StoreError> {
-        let mut st = self.conn.prepare("SELECT toml FROM policy WHERE version=?1")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT toml FROM policy WHERE version=?1")?;
         let mut rows = st.query(params![version as i64])?;
-        if let Some(r) = rows.next()? { Ok(Some(r.get(0)?)) } else { Ok(None) }
+        if let Some(r) = rows.next()? {
+            Ok(Some(r.get(0)?))
+        } else {
+            Ok(None)
+        }
     }
 }
