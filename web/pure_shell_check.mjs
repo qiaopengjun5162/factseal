@@ -28,6 +28,11 @@ checkPureShell("web/index.html", web);
 if (!web.includes("Content-Security-Policy")) err("web/index.html 缺 CSP");
 if (!web.includes("./pkg/factseal_web_wasm.js")) err("web/index.html 未 import WASM pkg");
 
+// timeline.html：只读时间线可视化（P1，源自 Scope），纯渲染、无业务算法。
+const tl = read("./timeline.html");
+checkPureShell("web/timeline.html", tl);
+if (!tl.includes("Content-Security-Policy")) err("web/timeline.html 缺 CSP");
+
 const wwwPath = "../www/index.html";
 const www = read(wwwPath);
 checkPureShell("www/index.html", www);
