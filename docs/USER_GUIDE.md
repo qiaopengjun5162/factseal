@@ -11,6 +11,8 @@
 | 要权威判定+审计+多租户 | 起 `factseal-server`（HTTP） | `/v1/decide` 判定+封签；`/v1/audit` 可回溯 |
 
 ## 2. 第一步：把项目跑起来（一次性）
+> 想先看端到端效果：`bash scripts/demo.sh`（CLI 判定 + 起服务 + `/v1/decide` + `/v1/audit`，自动收尾）。
+
 ```bash
 cargo build --offline
 cargo nextest run --offline      # 或 just ci（质量门禁）
