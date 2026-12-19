@@ -65,6 +65,17 @@
   td.seal{color:var(--acc2)} td.prev{color:#5f6b7a}
   .t-allow{color:var(--ok)} .t-block{color:var(--bad)} .t-review{color:var(--warn)}
   footer{max-width:1160px;margin:0 auto;padding:4px 24px 26px;color:var(--mut);font-size:12px}
+  .receipt{margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b1017;animation:rowin .25s ease}
+  .receipt.hidden{display:none}
+  .rc-head{padding:10px 14px;font-weight:700;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .rc-head span{font-family:ui-monospace,Menlo,monospace;color:var(--acc2);font-weight:500;font-size:12px}
+  .rc-meta{padding:8px 14px;font-size:13px;color:var(--mut)}
+  .rc-row{display:flex;gap:10px;padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px}
+  .rc-row span{flex:0 0 72px;font-weight:700}
+  .rc-row em{color:var(--mut);font-style:normal}
+  .rc-row.proven{border-left:3px solid var(--ok)} .rc-row.proven span{color:var(--ok)}
+  .rc-row.assumed{border-left:3px solid var(--warn)} .rc-row.assumed span{color:var(--warn)}
+  .rc-row.notcov{border-left:3px solid #5f6b7a} .rc-row.notcov span{color:#8b96a5}
 </style>
 </head>
 <body>
@@ -114,6 +125,7 @@
     </div>
     <button class="go" id="run" disabled>过闸门（引擎加载中…）</button>
     <div id="result" class="idle">等待判定…</div>
+    <div id="receipt" class="receipt hidden"></div>
   </section>
   <section class="card audit">
     <h2>③ 审计台（浏览器本地 SHA-256 封签，数据不上传，可第三方重算）</h2>
@@ -159,6 +171,14 @@ async function decideAndLog(op, yuan, pii){
   const canon = "factseal-gate/v1|op=" + op + "|amount_cents=" + cents + "|pii=" + (pii?1:0);
   const seal = await sha(canon);
   const prev = prevSeal; prevSeal = seal;
+  const rc = document.getElementById("receipt");
+  rc.classList.remove("hidden");
+  rc.innerHTML =
+    '<div class="rc-head">判定收据 <span>v1:'+seal.slice(0,12)+'</span></div>'+
+    '<div class="rc-meta">'+op+' '+yuan+'元'+(pii?' · PII':'')+' → <b class="t-'+CLS(code)+'">'+tag+'</b></div>'+
+    '<div class="rc-row proven"><span>已机械验证</span><em>纯函数内核确定 · Kani 证 total · Lean 独立规格+对账 · 封签 SHA-256 可复算</em></div>'+
+    '<div class="rc-row assumed"><span>依赖假设</span><em>规则由合规官/法务给出 · 执行前钩子确被调用、AI 未绕过</em></div>'+
+    '<div class="rc-row notcov"><span>不覆盖</span><em>规则是否符合现实/法律 · 工具链自身 bug</em></div>';
   const tb = document.getElementById("log");
   if(tb.dataset.empty !== "0"){ tb.innerHTML=""; tb.dataset.empty="0"; }
   const tr = document.createElement("tr");
