@@ -10,6 +10,7 @@ pub mod flowguard;
 pub mod gate;
 pub mod media;
 pub mod policy;
+pub mod policystate;
 pub mod receipt;
 pub mod redact;
 pub mod rules;

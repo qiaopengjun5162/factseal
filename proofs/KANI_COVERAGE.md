@@ -2,9 +2,9 @@
 
 | 指标 | 值 |
 |---|---|
-| 源码 pub fn 总数 | 28 |
+| 源码 pub fn 总数 | 29 |
 | 在证据中出现的 | 9 |
-| 未出现的（可达性待审候选） | 19 |
+| 未出现的（可达性待审候选） | 20 |
 
 > 启发式线索，非精确调用图。未出现者需人工判断是否有 harness/测试覆盖。
 
@@ -29,13 +29,14 @@
 - `redact_url`
 - `run_audit`
 - `strip_metadata`
+- `transition`
 
 <!-- reachability:begin -->
 ```json
 {
-  "public_fns": 28,
+  "public_fns": 29,
   "referenced": 9,
-  "unreferenced_count": 19,
+  "unreferenced_count": 20,
   "unreferenced": [
     "check_file",
     "check_from",
@@ -55,7 +56,8 @@
     "redact",
     "redact_url",
     "run_audit",
-    "strip_metadata"
+    "strip_metadata",
+    "transition"
   ],
   "note": "启发式：源码 pub fn 名是否出现在 harness 名或 ledger 文本中；仅作可达性线索，非精确调用图"
 }
