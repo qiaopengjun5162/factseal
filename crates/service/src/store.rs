@@ -1,32 +1,16 @@
-//! 持久化审计存储（SQLite，rusqlite）。**链结构与校验复用 `factseal_evidence::chain`**，
-//! 数据库只负责持久化，链的正确性仍由 evidence 保证（同源逻辑）。
+//! 持久化审计存储（SQLite，rusqlite，同步底层）。
+//! 链结构与校验复用 `factseal_evidence::chain`；数据库只负责持久化。
+//!
+//! **多租户**：`audit` 以 `(tenant, seq)` 复合主键，每租户一条独立链（seq 各自从 1 起）；
+//! `policy` 以 `(tenant, version)` 复合主键；`workflow_run` 以 `(tenant, workflow_run_id)` 复合主键。
 
 use factseal_core::redact::redact;
-use factseal_evidence::chain::{self, AuditEntry, ChainError};
+use factseal_evidence::chain::{self, AuditEntry};
 use rusqlite::{params, Connection};
 
-#[derive(Debug)]
-pub enum StoreError {
-    Db(rusqlite::Error),
-    Chain(ChainError),
-}
+use crate::storage::{StoreError, WorkflowRunRow};
 
-impl std::fmt::Display for StoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            StoreError::Db(e) => write!(f, "sqlite: {e}"),
-            StoreError::Chain(e) => write!(f, "chain: {e}"),
-        }
-    }
-}
-impl std::error::Error for StoreError {}
-impl From<rusqlite::Error> for StoreError {
-    fn from(e: rusqlite::Error) -> Self {
-        StoreError::Db(e)
-    }
-}
-
-/// 审计库：追加式哈希链落 SQLite。
+/// 审计库：追加式哈希链落 SQLite（底层同步实现，供 `storage::sqlite::SqliteStore` 阻塞桥接）。
 pub struct AuditStore {
     conn: Connection,
 }
@@ -49,36 +33,47 @@ impl AuditStore {
     fn init(&self) -> Result<(), StoreError> {
         self.conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS audit(
-                seq INTEGER PRIMARY KEY,
+                tenant TEXT NOT NULL,
+                seq INTEGER NOT NULL,
                 prev_seal TEXT NOT NULL,
                 action TEXT NOT NULL,
                 seal TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(tenant, seq)
             );
             CREATE TABLE IF NOT EXISTS policy(
-                version INTEGER PRIMARY KEY,
+                tenant TEXT NOT NULL,
+                version INTEGER NOT NULL,
                 toml TEXT NOT NULL,
                 proof_ref TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );",
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(tenant, version)
+            );
+            CREATE TABLE IF NOT EXISTS workflow_run(
+                tenant TEXT NOT NULL,
+                workflow_run_id TEXT NOT NULL,
+                overall_verdict TEXT NOT NULL,
+                receipt_json TEXT NOT NULL,
+                workflow_seal TEXT NOT NULL,
+                anchor_len INTEGER NOT NULL,
+                anchor_head TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(tenant, workflow_run_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_audit_tenant_created ON audit(tenant, created_at);",
         )?;
-        // 兼容旧库：无 tenant 列则补列（已存在则忽略）
-        let _ = self.conn.execute(
-            "ALTER TABLE audit ADD COLUMN tenant TEXT NOT NULL DEFAULT 'default'",
-            [],
-        );
         Ok(())
     }
 
-    /// 追加一条操作留痕，自动接上一条封签。
+    /// 追加一条操作留痕，自动接该租户链上一条封签（每租户独立 seq）。
     pub fn append(&self, action: &str, tenant: &str) -> Result<AuditEntry, StoreError> {
         let action = &redact(action); // PII 脱敏后再落库/封签
-        let (last_seq, prev) = self.head()?;
+        let (last_seq, prev) = self.head_of(tenant)?;
         let seq = last_seq + 1;
         let seal = chain::entry_seal(seq, &prev, action);
         self.conn.execute(
-            "INSERT INTO audit(seq,prev_seal,action,seal,created_at,tenant) VALUES(?1,?2,?3,?4,datetime('now'),?5)",
-            params![seq as i64, &prev, action, &seal, tenant],
+            "INSERT INTO audit(tenant,seq,prev_seal,action,seal,created_at) VALUES(?1,?2,?3,?4,?5,datetime('now'))",
+            params![tenant, seq as i64, &prev, action, &seal],
         )?;
         Ok(AuditEntry {
             seq,
@@ -88,12 +83,12 @@ impl AuditStore {
         })
     }
 
-    /// 链头（seq + seal）；空链返回 (0, GENESIS)。可作为"锚点"外置，防删尾。
-    pub fn head(&self) -> Result<(u32, String), StoreError> {
+    /// 某租户链头（seq + seal）；空链返回 (0, GENESIS)。
+    pub fn head_of(&self, tenant: &str) -> Result<(u32, String), StoreError> {
         let mut st = self
             .conn
-            .prepare("SELECT seq,seal FROM audit ORDER BY seq DESC LIMIT 1")?;
-        let mut rows = st.query([])?;
+            .prepare("SELECT seq,seal FROM audit WHERE tenant=?1 ORDER BY seq DESC LIMIT 1")?;
+        let mut rows = st.query(params![tenant])?;
         if let Some(r) = rows.next()? {
             let seq: i64 = r.get(0)?;
             let seal: String = r.get(1)?;
@@ -103,26 +98,7 @@ impl AuditStore {
         }
     }
 
-    pub fn all(&self) -> Result<Vec<AuditEntry>, StoreError> {
-        let mut st = self
-            .conn
-            .prepare("SELECT seq,prev_seal,action,seal FROM audit ORDER BY seq ASC")?;
-        let it = st.query_map([], |r| {
-            Ok(AuditEntry {
-                seq: r.get::<_, i64>(0)? as u32,
-                prev_seal: r.get(1)?,
-                action: r.get(2)?,
-                seal: r.get(3)?,
-            })
-        })?;
-        let mut v = Vec::new();
-        for e in it {
-            v.push(e?);
-        }
-        Ok(v)
-    }
-
-    /// 按租户查询（物理隔离：WHERE tenant）。
+    /// 按租户查询整链（物理隔离：WHERE tenant，seq 升序）。
     pub fn all_by_tenant(&self, tenant: &str) -> Result<Vec<AuditEntry>, StoreError> {
         let mut st = self.conn.prepare(
             "SELECT seq,prev_seal,action,seal FROM audit WHERE tenant=?1 ORDER BY seq ASC",
@@ -142,10 +118,126 @@ impl AuditStore {
         Ok(v)
     }
 
-    /// 校验整链一致性（复用 evidence::chain::verify）。
-    pub fn verify(&self) -> Result<(), StoreError> {
-        let v = self.all()?;
+    /// 校验某租户整链一致性（复用 evidence::chain::verify）。
+    pub fn verify(&self, tenant: &str) -> Result<(), StoreError> {
+        let v = self.all_by_tenant(tenant)?;
         chain::verify(&v).map_err(StoreError::Chain)
+    }
+}
+
+impl AuditStore {
+    /// 追加一个策略版本（按租户独立递增），返回版本号。
+    pub fn save_policy(
+        &self,
+        tenant: &str,
+        toml: &str,
+        proof_ref: &str,
+    ) -> Result<u32, StoreError> {
+        let next: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(version),0)+1 FROM policy WHERE tenant=?1",
+            params![tenant],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO policy(tenant,version,toml,proof_ref,created_at) VALUES(?1,?2,?3,?4,datetime('now'))",
+            params![tenant, next, toml, proof_ref],
+        )?;
+        Ok(next as u32)
+    }
+    /// 某租户当前(最新)策略：version, toml, proof_ref。
+    pub fn current_policy(
+        &self,
+        tenant: &str,
+    ) -> Result<Option<(u32, String, String)>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT version,toml,proof_ref FROM policy WHERE tenant=?1 ORDER BY version DESC LIMIT 1",
+        )?;
+        let mut rows = st.query(params![tenant])?;
+        if let Some(r) = rows.next()? {
+            Ok(Some((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?)))
+        } else {
+            Ok(None)
+        }
+    }
+    /// 某租户全部版本：version, created_at, proof_ref（倒序）。
+    pub fn policy_versions(&self, tenant: &str) -> Result<Vec<(u32, String, String)>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT version,created_at,proof_ref FROM policy WHERE tenant=?1 ORDER BY version DESC",
+        )?;
+        let it = st.query_map(params![tenant], |r| {
+            Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?))
+        })?;
+        let mut v = Vec::new();
+        for e in it {
+            v.push(e?);
+        }
+        Ok(v)
+    }
+    /// 取某租户指定版本策略 toml。
+    pub fn policy_toml(&self, tenant: &str, version: u32) -> Result<Option<String>, StoreError> {
+        let mut st = self
+            .conn
+            .prepare("SELECT toml FROM policy WHERE tenant=?1 AND version=?2")?;
+        let mut rows = st.query(params![tenant, version as i64])?;
+        if let Some(r) = rows.next()? {
+            Ok(Some(r.get(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+// ================= WorkflowGuard 整体结论持久化（幂等） =================
+impl AuditStore {
+    /// 幂等写入工作流整体结论：按 `(tenant, workflow_run_id)` upsert。
+    /// **不重算 `workflow_seal`**（由业务层算好只落盘）；首次终态不被幂等重放改写由 handler 层 `get` 命中保障。
+    pub fn put_workflow_run(&self, run: &WorkflowRunRow) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO workflow_run(tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,anchor_len,anchor_head,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,datetime('now'))
+             ON CONFLICT(tenant,workflow_run_id) DO UPDATE SET
+                overall_verdict=excluded.overall_verdict,
+                receipt_json=excluded.receipt_json,
+                workflow_seal=excluded.workflow_seal,
+                anchor_len=excluded.anchor_len,
+                anchor_head=excluded.anchor_head",
+            params![
+                run.tenant,
+                run.workflow_run_id,
+                run.overall_verdict,
+                run.receipt_json,
+                run.workflow_seal,
+                run.anchor_len as i64,
+                run.anchor_head
+            ],
+        )?;
+        Ok(())
+    }
+    /// 取工作流整体结论；未命中 `Ok(None)`；跨租户天然 `None`（WHERE tenant）。
+    pub fn get_workflow_run(
+        &self,
+        tenant: &str,
+        id: &str,
+    ) -> Result<Option<WorkflowRunRow>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,anchor_len,anchor_head,created_at
+             FROM workflow_run WHERE tenant=?1 AND workflow_run_id=?2",
+        )?;
+        let mut rows = st.query(params![tenant, id])?;
+        if let Some(r) = rows.next()? {
+            Ok(Some(WorkflowRunRow {
+                tenant: r.get(0)?,
+                workflow_run_id: r.get(1)?,
+                overall_verdict: r.get(2)?,
+                receipt_json: r.get(3)?,
+                workflow_seal: r.get(4)?,
+                anchor_len: r.get::<_, i64>(5)? as u32,
+                anchor_head: r.get(6)?,
+                created_at: r.get(7)?,
+            }))
+        } else {
+            Ok(None)
+        }
     }
 }
 
@@ -159,64 +251,47 @@ mod tests {
         let s = AuditStore::open_in_memory().unwrap();
         s.append("refund 5000 -> ALLOW", "default").unwrap();
         s.append("refund 50000 -> BLOCK", "default").unwrap();
-        assert_eq!(s.all().unwrap().len(), 2);
-        assert!(s.verify().is_ok());
-        let (seq, seal) = s.head().unwrap();
+        assert_eq!(s.all_by_tenant("default").unwrap().len(), 2);
+        assert!(s.verify("default").is_ok());
+        let (seq, seal) = s.head_of("default").unwrap();
         assert_eq!(seq, 2);
         assert_eq!(seal.len(), 64);
     }
-}
 
-// ================= 策略持久化 / 版本 / 回滚 =================
-impl AuditStore {
-    /// 追加一个策略版本，返回版本号。
-    pub fn save_policy(&self, toml: &str, proof_ref: &str) -> Result<u32, StoreError> {
-        let next: i64 =
-            self.conn
-                .query_row("SELECT COALESCE(MAX(version),0)+1 FROM policy", [], |r| {
-                    r.get(0)
-                })?;
-        self.conn.execute(
-            "INSERT INTO policy(version,toml,proof_ref,created_at) VALUES(?1,?2,?3,datetime('now'))",
-            params![next, toml, proof_ref])?;
-        Ok(next as u32)
+    #[test]
+    fn tenants_have_independent_chains() {
+        let s = AuditStore::open_in_memory().unwrap();
+        s.append("a1", "t1").unwrap();
+        s.append("b1", "t2").unwrap();
+        s.append("a2", "t1").unwrap();
+        assert_eq!(s.all_by_tenant("t1").unwrap().len(), 2);
+        assert_eq!(s.all_by_tenant("t2").unwrap().len(), 1);
+        // 每租户 seq 独立从 1 起，各自可 verify
+        assert!(s.verify("t1").is_ok());
+        assert!(s.verify("t2").is_ok());
     }
-    /// 当前(最新)策略：version, toml, proof_ref。
-    pub fn current_policy(&self) -> Result<Option<(u32, String, String)>, StoreError> {
-        let mut st = self
-            .conn
-            .prepare("SELECT version,toml,proof_ref FROM policy ORDER BY version DESC LIMIT 1")?;
-        let mut rows = st.query([])?;
-        if let Some(r) = rows.next()? {
-            Ok(Some((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?)))
-        } else {
-            Ok(None)
-        }
-    }
-    /// 全部版本：version, created_at, proof_ref（倒序）。
-    pub fn policy_versions(&self) -> Result<Vec<(u32, String, String)>, StoreError> {
-        let mut st = self
-            .conn
-            .prepare("SELECT version,created_at,proof_ref FROM policy ORDER BY version DESC")?;
-        let it = st.query_map([], |r| {
-            Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?))
-        })?;
-        let mut v = Vec::new();
-        for e in it {
-            v.push(e?);
-        }
-        Ok(v)
-    }
-    /// 取指定版本策略 toml。
-    pub fn policy_toml(&self, version: u32) -> Result<Option<String>, StoreError> {
-        let mut st = self
-            .conn
-            .prepare("SELECT toml FROM policy WHERE version=?1")?;
-        let mut rows = st.query(params![version as i64])?;
-        if let Some(r) = rows.next()? {
-            Ok(Some(r.get(0)?))
-        } else {
-            Ok(None)
-        }
+
+    #[test]
+    fn workflow_run_idempotent_upsert() {
+        let s = AuditStore::open_in_memory().unwrap();
+        let row = WorkflowRunRow {
+            tenant: "default".into(),
+            workflow_run_id: "run-1".into(),
+            overall_verdict: "running".into(),
+            receipt_json: "{}".into(),
+            workflow_seal: "v1:abc".into(),
+            anchor_len: 0,
+            anchor_head: "GENESIS".into(),
+            created_at: String::new(),
+        };
+        s.put_workflow_run(&row).unwrap();
+        let mut done = row.clone();
+        done.overall_verdict = "block".into();
+        done.anchor_len = 2;
+        s.put_workflow_run(&done).unwrap();
+        let got = s.get_workflow_run("default", "run-1").unwrap().unwrap();
+        assert_eq!(got.overall_verdict, "block");
+        assert_eq!(got.anchor_len, 2);
+        assert!(s.get_workflow_run("other", "run-1").unwrap().is_none());
     }
 }

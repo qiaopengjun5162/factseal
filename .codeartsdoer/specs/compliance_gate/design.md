@@ -153,6 +153,17 @@
 26. 判定 P99 性能基准（纳入 CI 门禁）。
 27. 故障演练（存储不可用/证明缺失/下游拒绝/限流触发，验证无放行泄漏）。
 
+**横切增补 · spec §5.12 采纳项（`[横切增补]`，不新增平行编号，挂既有 17/18/19 分组；详见 §2.15）**
+
+| 编号 | 需求（EARS） | 与存量关系 | 设计小节 | 映射 tasks |
+|---|---|---|---|---|
+| E1 | 熔断（closed/open/half-open，打开即 fail-closed） | **新增**：现仅限流+超时（18.2），无熔断 | §2.15.1 | **18.5（建议新增）** |
+| E2 | 存储语句级超时（与请求级构成双层） | **扩展**：18.2 仅请求级超时，缺语句级 | §2.15.2 | 18.2、23.3（补充） |
+| E13 | 统一错误处理 + 优雅关闭 | **扩展**：9.2 已定中间件链骨架，缺统一错误映射与优雅关闭 | §2.15.3 | 9.2、18.x（补充） |
+| E12 | PID 启停 + 端口兜底强杀 | **新增**：17.3 仅有启停脚本，缺 PID/端口兜底 | §2.15.4 | 17.3（补充） |
+| E10 | pre-commit 通用卫生 + 单一门禁事实源 | **扩展**：现有 `.githooks` 仅 fmt/typos/gitleaks/golden 且三处清单漂移 | §2.15.5 | **19.8（建议新增）**，补强 19.1/19.5 |
+| E3（不纳入） | 数据库操作类规则 | 可选 backlog（本次不做） | §2.15.6 | 13.x（backlog） |
+
 ## 1.2 存量功能详细分析
 
 > 只分析对增量设计有直接约束的存量模块。约束识别优先于逻辑复述。
@@ -449,6 +460,7 @@ pub fn canonical_op(op: &OperationRequest) -> String;         // 唯一封签字
 - 入参：`{ request_id, agent_id, operation_type, target, amount_cents?, data_fields?, context?, submitted_at, channel:"http", hook_context? }`（`tenant_id` 由凭据推导，不信任请求体）。
 - 出参：`{ verdict:"allow|block|review", matched_rules:[...], reason, policy_version, seal:{algo,sha256}, signature? }`。
 - fail-closed：未鉴权 401 / 跨租户 403 / 超限 429 / 超时 504，**均不返回 allow**。
+- **统一错误处理契约（E13，详见 §2.15.3）**：服务层以统一 `ApiError` 经 `IntoResponse` 映射标准失败状态（401/403/400/404/429/504/503/500）；错误响应**不含 verdict 或 verdict 恒非 allow**（类型层面将错误与 `Decision` 分离，编译期无法把错误当 allow 返回）；panic 由兜底中间件转 500，**任何错误路径绝不返回 allow**。
 
 ### 2.2.4 策略管理接口（P1）
 
@@ -883,13 +895,16 @@ match = { scope = "full", all_any_of = [["curl","wget"], ["| sh","|bash","| sudo
 
 - `deploy/init.sh`（建库/迁移）、`start.sh`、`upgrade.sh`、`rollback.sh`；`docs/DEPLOY.md`（依赖、配置、升级、回滚、FAQ）。
 - 升级保证向后兼容：DB 迁移前向 + 升级前自动备份；回滚脚本回退二进制与 schema。
+- **启停脚本 PID + 端口兜底（E12，详见 §2.15.4）**：`start.sh`/`stop.sh` 以 **PID 文件**管理进程；`stop.sh` 先 `SIGTERM` 触发优雅关闭（§2.15.3），超时 `SIGKILL`，并以**端口占用探测兜底强杀**（`lsof`/`fuser`）清理残留；`upgrade`/`rollback` 先 `stop` 再操作。
 
 ### 2.8.3 健康检查 / 限流 / 超时
 
 - **探针**：`/healthz`（liveness：进程存活）、`/readyz`（readiness：store 可达 + active 策略已加载 + proof 产物齐备）；**未就绪不得进入判定（fail-closed），并被编排摘除**。
 - **限流**：`tower` 限流中间件，按租户/凭据设并发与速率上限；超限 429。
-- **超时**：判定处理器设超时；超时 504。
-- **fail-closed**：429/504/健康未就绪**一律不返回 allow**。
+- **超时（双层）**：请求级超时（`tower::timeout`，超时 504）+ **存储语句级超时**（单次 `Storage` 调用上限，见 §2.15.2）；语句级须 **< 请求级**，超时均视为存储不可用、fail-closed。
+- **熔断（E1，§2.15.1）**：依赖连续失败达阈值→熔断 open→后续请求**快速 fail-closed**（review/block，绝不 allow），半开探测恢复；open 期不再空等下游。
+- **优雅关闭（E13，§2.15.3）**：收到 SIGTERM 后停止接收新请求、等待在途收尾、关闭连接池，避免半写留痕。
+- **fail-closed**：429/504/熔断 open/健康未就绪/优雅关闭中**一律不返回 allow**。
 
 ### 2.8.4 判定 P99 性能基准（纳入 CI 门禁）
 
@@ -1093,12 +1108,38 @@ pub trait Storage: Send + Sync {
 
 **SqliteStore 的同步→异步桥接**：rusqlite 同步，在异步 handler 内经 `tokio::task::spawn_blocking`（或专用阻塞线程池）包裹，避免阻塞 reactor；SQLite 仅测试/离线/单机低并发，开销可接受。
 
+**A0 现状 → A1 异步契约迁移矩阵（缺口①，R-A1-1/R-A1-3）**
+
+> A0 已落地的是 `AppState { storage: Arc<dyn Storage> }` 注入（`server.rs`）与 `impl Storage for Mutex<AuditStore>`（`storage.rs`），但**契约仍为同步签名**、`head/verify/save_policy/current_policy/policy_versions/policy_toml` **均缺 tenant 维度**（全局读写）、`append` 参数序为 `(action, tenant)`、且**尚无 `workflow_run`**。A1 必须在不改变调用语义的前提下，把这张表逐行迁移到 §2.12.1 的异步契约。
+
+| 方法 | A0 现状（同步 · `storage.rs`） | A1 目标（async） | 变化类型 | 落地风险点 |
+|---|---|---|---|---|
+| `append` | `fn append(&self, action: &str, tenant: &str)` | `async fn append(&self, tenant: &str, action: &str)` | 加 `async` + **调参序**（action/tenant 互换） | 调用点须同步改参序，否则误传租户/动作；seal 语义不变（仍由 `evidence::chain::entry_seal` 算） |
+| `head` | `fn head(&self)` | `async fn head(&self, tenant: &str)` | 加 `async` + **补 tenant**（当前全局链头） | 语义由「全局链头」收窄为「租户链头」；空链仍返回 `(0, GENESIS)` |
+| `all_by_tenant` | `fn all_by_tenant(&self, tenant: &str)` | `async fn all_by_tenant(&self, tenant: &str)` | 加 `async` | 无 |
+| `verify` | `fn verify(&self)` | `async fn verify(&self, tenant: &str)` | 加 `async` + **补 tenant**（当前整库校验） | 由「整库校验」收窄为「租户内校验」；端点 `/audit` 的 `verified` 语义随之变为「本租户链自洽」 |
+| `save_policy` | `fn save_policy(&self, toml: &str, proof_ref: &str)` | `async fn save_policy(&self, tenant: &str, toml: &str, proof_ref: &str)` | 加 `async` + **补 tenant** | 版本号分配改为**按租户 MAX(version)+1**（主键 `(tenant,version)`）；单租户 P1 取 `default` 时与旧行为等价 |
+| `current_policy` | `fn current_policy(&self)` | `async fn current_policy(&self, tenant: &str)` | 加 `async` + **补 tenant** | 按租户取最新版本；启动加载策略须带 tenant |
+| `policy_versions` | `fn policy_versions(&self)` | `async fn policy_versions(&self, tenant: &str)` | 加 `async` + **补 tenant** | 同上 |
+| `policy_toml` | `fn policy_toml(&self, version: u32)` | `async fn policy_toml(&self, tenant: &str, version: u32)` | 加 `async` + **补 tenant** | 回滚按 `(tenant,version)` 命中；跨租户取版本应 NotFound |
+| `put_workflow_run` | **不存在** | `async fn put_workflow_run(&self, run: &WorkflowRunRow)` | **新增**（缺口③） | 幂等 upsert 语义见 §2.12.2；不重算 `workflow_seal` |
+| `get_workflow_run` | **不存在** | `async fn get_workflow_run(&self, tenant: &str, id: &str)` | **新增**（缺口③） | 命中即返回首次结论（幂等读，`(tenant,run_id)` 唯一） |
+
+**迁移原则（守住 R-A1-1 / R-A1-3）**：
+1. **一次性切换、无并行访问路径**：禁止在异步契约之外再留一套同步旁路（R-A1-1 明文禁止）；`storage.rs` 旧同步 trait 直接演进，不新增「兼容层」。
+2. **tenant 全量显式化**：所有审计/策略/工作流读写都显式接收「由凭据推导」的 tenant；禁止任何全局默认读写（R-A1-3）。P1 单租户期调用方统一传 `default`，保持行为与旧全局读写等价。
+3. **对象安全不变**：仍 `#[async_trait]` + `Arc<dyn Storage>`（§2.12.1 决策第一条），handler 侧仅把同步调用改 `.await`，不改注入形状。
+4. **seal/判定零漂移**：契约演进只改「取值入口与异步化」，`entry_seal`/`verify`/`workflow_seal` 仍全部由 `evidence` 计算，DB 只落盘（R-A1-2/R-A1-11 的根）。
+
+**为什么必须同批切换（工程约束）**：trait 改 `async` 与 `tenant` 后，`SqliteStore` 实现与 `server.rs` 调用点会立即编译失败——不存在「只改 trait 不改调用方」的可编译中间态。故 §2.12.6 给出「契约+实现同批、handler 批量 `.await`、最后接 factory」的改造顺序，并以既有单测为红线闸门。
+
 **为什么不采用「纯 Postgres」（spec §5.11.2）**：纯 PG 会让离线测试/单机 demo 强依赖外部数据库，破「核心可离线复现」红线；SQLite 回退保证无 PG 也能跑测试与离线 demo。但**默认不静默降级**（见 2.12.3）。
 
 ### 2.12.2 双后端实现要点
 
 **PgStore：**
 - `sqlx::PgPool`（有界 `max_connections`、`acquire_timeout`），启动 `PgPoolOptions::connect(DATABASE_URL)`。
+- **语句级超时（E2，§2.15.2）**：`acquire_timeout` 限「取连接」，另对单条语句设 `statement_timeout`（事务内 `SET LOCAL statement_timeout` 或 sqlx 侧超时）并以 `tokio::time::timeout` 双保险；超时映射 `StoreError::Unavailable` → fail-closed（503 / review，绝不 allow），且语句级 **< 请求级**（18.2）。
 - 用**运行时 API**（`sqlx::query`/`query_as`）而非编译期 `query!` 宏——**避免编译期连库**，保证可离线 `cargo build -p factseal-service`。
 - 迁移：`sqlx::migrate!("./migrations").run(&pool)` 启动时或部署流水线执行。
 - 链语义不在 DB 重算：`append` 读该租户链头 → 调 `evidence::chain::entry_seal` 算 seal → 插入；`verify` 读出后调 `evidence::chain::verify`。
@@ -1106,8 +1147,23 @@ pub trait Storage: Send + Sync {
 **SqliteStore：**
 - 承接现有 `store.rs`（`append/head/all_by_tenant/verify` + `save_policy/current_policy/policy_versions/policy_toml`）改造为满足 `Storage` trait；表结构补 `tenant`（`policy` 表也补，见 2.12.4）。
 - 连接：由「每请求 open」改为 `AppState` 持有单条 `Mutex<Connection>`，写事务 `BEGIN IMMEDIATE` 串行；默认供单测（内存/临时文件）使用，保证无 PG 也能跑全量测试。
+- **语句级超时（E2，§2.15.2）**：`spawn_blocking` 包裹的同步 rusqlite 调用以 `tokio::time::timeout` 限时，并配合 `busy_timeout`（锁等待上限）+ `InterruptHandle` 主动中断，超时即视为存储不可用、fail-closed（不因阻塞放行）。
 
 **双后端行为一致**：对同一输入产生**相同 `AuditEntry` 序列与相同 seal**（`entry_seal` 同源）；策略版本号分配、当前版本语义一致。由契约测试与双后端对账保证（§2.14）。
+
+**`workflow_run` 读写：SQLite 与 PG 对齐（缺口③，R-A1-10）**
+
+> 背景：`workflow_run` 持久化（tasks 22.5）在 B0 阶段落地于 SQLite；A1 的缺口是 **`PgStore` 必须实现同语义的 `put/get_workflow_run`**，且两后端共用同一 `WorkflowRunRow` 领域类型与同一幂等语义。表结构见 §2.12.4 的 `0002_workflow_run.sql`（`PK(tenant, workflow_run_id)`）。
+
+- **领域类型 `WorkflowRunRow`**（`storage` 模块，与 `evidence`/`workflow` 术语对齐，**不含技术自增 id**）：
+  `tenant: String`、`workflow_run_id: String`、`overall_verdict: String`（`allow|block|review`）、`receipt_json: String`、`workflow_seal: String`、`anchor_len: u32`、`anchor_head: String`、`created_at: String`。
+  该类型同时被 `SqliteStore` 与 `PgStore` 复用，保证双后端同构。
+- **`put_workflow_run` 语义（幂等 upsert，非覆盖首次结论）**：按 `(tenant, workflow_run_id)` 写入；MVP 采用「先写 `running` 占位 → 逐步骤更新终态」。因此实现用 **upsert**：`INSERT ... ON CONFLICT(tenant,workflow_run_id) DO UPDATE SET overall_verdict/receipt_json/workflow_seal/anchor_len/anchor_head`（PG），SQLite 用等价 `INSERT ... ON CONFLICT(...) DO UPDATE`。**首次结论一旦为终态则不再被幂等重放改写**——该约束在 handler 层由「判定前 `get` 命中即返回首次 `receipt_json`、不再 append」保障（§2.13.7），存储层只保证同键可更新占位行。
+- **`get_workflow_run` 语义**：`SELECT ... WHERE tenant=$1 AND workflow_run_id=$2`，命中映射 `WorkflowRunRow`，未命中 `Ok(None)`。
+- **seal 零重算**：`workflow_seal` 由 `evidence::seal` 在业务层算好写入，存储层**只落盘/读回**，绝不重算聚合封签（守住 R-A1-11 双后端逐字节一致）。
+- **租户隔离**：两方法均以 tenant 为主键前缀，跨租户 `get` 天然返回 `None`，配合应用层鉴权形成双重隔离（R-A1-3）。
+- **前置**：若 B0 的 22.5（SQLite `workflow_run` 表 + 方法）尚未落地，则 A1 需先在 `SqliteStore` 补齐同 schema，再让 `PgStore` 对齐；二者以同一契约测试对账（§2.14.1）。
+
 
 ### 2.12.3 启动、连接与 fail-closed（spec §5.11.2）
 
@@ -1125,6 +1181,62 @@ pub trait Storage: Send + Sync {
 **是否允许显式回退 SQLite 的取舍（回答 spec 提问）：**
 - **允许，但必须显式（env 开关），绝不隐式/静默降级。** 理由：满足离线 demo 与单机部署（无 PG）；同时 fail-closed 要求「连不上就拒绝服务」，隐式回退会让运维误判生产后端。
 - 风险：显式回退若被误用于生产，将失去 PG 的水平扩展/PITR/RLS；以健康端点标注 + 文档警示 + 生产 checklist 缓解。
+
+**factory fail-closed 启动状态机（R-A1-7 / R-A1-8，`storage::factory::build`）**
+
+> 关键不变量：**不存在「走到 ready 却用了非预期后端」或「默认放行」的路径**。每条到达 `Ready` 的边都必须满足「PG 探活成功」或「显式允许的回退」二者之一；其余一律落到 `FailClosed`（进程非零退出 / `readyz` 503，绝不返回 allow）。`FACTSEAL_STORAGE` 默认 `postgres`。
+
+```plantuml
+@startuml
+skinparam stateStyle rectangle
+[*] --> Parse
+Parse : 读 FACTSEAL_STORAGE (默认 postgres)
+Parse --> SqliteExplicit : = sqlite
+Parse --> PgConnect : = postgres / auto (默认)
+
+state PgConnect {
+  [*] --> ReadUrl
+  ReadUrl : 读 DATABASE_URL
+  ReadUrl --> FailClosed : 缺失
+  ReadUrl --> Connect : 存在
+  Connect : 建 PgPool + SELECT 1
+  Connect --> Migrate : 成功
+  Connect --> FallbackCheck : 连不上/超时
+  Migrate : sqlx::migrate! 前向执行
+  Migrate --> PgReady : 成功
+  Migrate --> FallbackCheck : 失败
+}
+
+state FallbackCheck <<choice>>
+FallbackCheck --> SqliteFallback : ALLOW_SQLITE_FALLBACK=1 (或 auto)
+FallbackCheck --> FailClosed : 未显式允许回退
+
+PgReady : PgStore 就绪 (backend=postgres)
+SqliteExplicit : SqliteStore 就绪 (backend=sqlite, 显式)
+SqliteFallback : SqliteStore 就绪 (backend=sqlite, 回退标注)
+FailClosed : Err -> 非零退出 / readyz 503\n绝不返回 allow
+
+PgReady --> [*]
+SqliteExplicit --> [*]
+SqliteFallback --> [*]
+FailClosed --> [*]
+@enduml
+```
+
+**分支决策表（对齐 §2.12.3 上表）**：
+
+| `FACTSEAL_STORAGE` | `DATABASE_URL` | PG 探活/迁移 | `ALLOW_SQLITE_FALLBACK` | 结果 | 健康端点标注 |
+|---|---|---|---|---|---|
+| `postgres`（默认） | 缺失 | — | 0 | **FailClosed**（非零退出 / readyz 503） | — |
+| `postgres` | 存在 | 失败 | 0 | **FailClosed** | — |
+| `postgres` | 存在 | 失败 | 1 | SqliteStore（回退） | `sqlite`（+「回退」标记） |
+| `postgres` | 存在 | 成功 | 任意 | PgStore | `postgres` |
+| `sqlite` | 忽略 | — | 任意 | SqliteStore（显式，非回退） | `sqlite` |
+| `auto` | 缺失/失败 | — | 任意 | SqliteStore（回退）后标注 | `sqlite` |
+| `auto` | 存在 | 成功 | 任意 | PgStore | `postgres` |
+
+**返回契约**：`factory::build()` 返回 `Result<Arc<dyn Storage>, BuildError>`；`BuildError` 携带「失败阶段（无 URL / 连不上 / 迁移失败）+ 是否已开回退」。`server_main` 遇 `Err` 直接 `exit(1)`（现状已如此），确保 **fail-closed 到进程层**，而非仅日志告警。
+
 
 ### 2.12.4 迁移与数据治理（spec §5.11.3）
 
@@ -1179,6 +1291,43 @@ note right of S : append/head/all_by_tenant/verify\n+ save/current/versions/toml
 @enduml
 ```
 
+**handler 同步→`.await` 改造点与顺序（缺口①，R-A1-2 零退步）**
+
+> 现状：`server.rs` 的 7 个 handler 均以**同步**方式调 `st.storage.*`（`impl Storage for Mutex<AuditStore>`）。异步契约切换后，全部改为 `.await`；`AppState` 形状（`Arc<dyn Storage>`）与响应结构**保持不变**，这是「零退步」的结构性保证。
+
+**通用规则（先立后改）**：
+1. `st.storage.x(..)` → `st.storage.x(..).await`；错误仍 `.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?`（**状态码映射不改**，保持 500 fail-closed）。
+2. **锁不得跨 `.await`**：`st.policy.lock()` 的 `MutexGuard` 非 `Send`，必须在 `.await` 前 `clone()` 或置于块作用域释放；否则 future 非 `Send` 导致 `axum` handler 编译失败。改造时统一采用「先 clone policy → 释放锁 → await 存储」模式。
+3. 鉴权（`st.auth.can`）与 `tenant_user(&headers)` 逻辑**不动**；tenant 仍由 header/凭据推导、**不信任请求体**（R-A1-3）。
+
+**逐 handler 改造点**：
+
+| 端点 / handler | 现状（同步） | 改造后（`.await`） | 注意事项 |
+|---|---|---|---|
+| `POST /decide` `decide_handler` | `st.storage.append(&action, &tenant)` | `st.storage.append(&tenant, &action).await` | **参序互换**（tenant 前置）；policy lock 现有块作用域已合规，保留 |
+| `GET /audit` `audit_handler` | `all_by_tenant` / `verify` / `head` | 三者均 `.await`，`verify(&tenant)` | `verified` 语义收窄为「本租户链自洽」；响应 JSON 字段不变 |
+| `GET /policy` `get_policy` | `current_policy()` | `current_policy(&tenant).await` | tenant 源：P1 单租户取 `default`（与旧行为等价） |
+| `PUT /policy` `put_policy` | `save_policy(&toml,&proof_ref)` | `save_policy(&tenant,&toml,&proof_ref).await` | 先 `Policy::parse`、proof_ref 校验在写前不变；写成功后 `*policy.lock()=p` 置于 `.await` 之后 |
+| `GET /policy/versions` `policy_versions` | `policy_versions()` | `policy_versions(&tenant).await` | 响应 `versions[]` 结构不变 |
+| `POST /policy/rollback` `rollback` | `policy_toml(ver)` → `save_policy(..)` | `policy_toml(&tenant,ver).await` → `save_policy(&tenant,..).await` | 跨租户取版本 → `None` → 404（原语义） |
+| `POST /workflow/check` `workflow_check` | `all_by_tenant` + 循环 `append` | `all_by_tenant(&tenant).await` + 循环 `append(..).await` | 先 `policy.lock().clone()` 释放锁，再 await；循环体 append 逐个 await（同租户串行） |
+| `GET /health` `health` | 返回 `"ok"` | 保留；另见 §2.12.9 新增 `/healthz`、`/readyz` 标注 backend | 保留旧 `/health` 不破坏既有探测 |
+
+**改造顺序（同批切换、分步验证、以单测为红线闸门）**：
+
+1. **依赖就位**（tasks 23.1）：`crates/service/Cargo.toml` 增 `async-trait`、`sqlx`（`postgres,runtime-tokio,migrate`，`pg-it` 可选 feature）；core/evidence **不改**。
+2. **契约与 SQLite 实现同批切**（无编译中间态）：
+   - `storage` 模块化（`mod.rs` trait 异步+tenant+workflow / `sqlite.rs` / `pg.rs` / `factory.rs`）；
+   - `store.rs` 内部方法补 tenant（`head/verify/save/current/versions/toml`）、补 `workflow_run` 表与方法、写 `BEGIN IMMEDIATE`；
+   - `SqliteStore` 以 `spawn_blocking` 桥接同步 rusqlite 到异步 trait。
+   - **红线**：此步不可拆成「只改 trait」——否则无法编译；须一次改到可编译。
+3. **handler 批量 `.await`**（缺口①主战场）：按上表逐端点改，重点处理锁跨 await。
+4. **装配切 factory**（tasks 23.4）：`build()` 从 `AuditStore::open` 改 `storage::factory::build()`；`server_main` 从 `DATABASE_URL`/factory 构建，`Err` 即 `exit(1)`（现状已如此）。
+5. **零退步验收**：重跑既有 **4 个 A0 端点单测**（`auth_member_allowed_nonmember_403`、`policy_versions_rollback_persist`、`audit_filters_by_tenant`、`policy_requires_proof_ref`）+ **workflow 用例**（`workflow_check_three_steps_blocks`），断言**逐字不变**；`just check-arch` 绿（core/evidence 依赖仍为空）。详见 §2.14.1 R-A1-2 行。
+
+> 顺序理由：先让「契约 + 实现」一次性可编译，再切调用方，最后接后端工厂；每一步都以既有单测断言为不可退让的红线，避免「异步化顺手改语义」。
+
+
 ### 2.12.7 依赖选型与红线（spec §5.11.5）
 
 - **服务层依赖**：`sqlx`（features `postgres,runtime-tokio,migrate`）、`async-trait`；（SQLite 保留）`rusqlite`。全部只进 `crates/service`。
@@ -1190,6 +1339,46 @@ note right of S : append/head/all_by_tenant/verify\n+ save/current/versions/toml
 - `deploy/docker-compose.yml`：Postgres 固定镜像 digest + `POSTGRES_*` + 端口 + volume；文档写明 `DATABASE_URL=postgres://...` 与初始化步骤。
 - CI：无 PG 环境跑 SQLite 测试；PG 端到端用 **testcontainers 或 CI service container**，以 `#[cfg(feature="pg-it")]` 标记、无 PG 时跳过（不阻断离线测试）。
 - `docker compose up` 后可执行 `sqlx::migrate!` 并跑通审计/策略端到端（验收）。
+
+### 2.12.9 健康 / 就绪探针与后端标注（R-A1-8，spec §2.8.3）
+
+- **`/healthz`（liveness）**：进程存活即 `200`；返回体标注当前后端 `{ "status":"ok", "backend":"postgres|sqlite" }`。
+- **`/readyz`（readiness）**：判定前就绪检查——① store 连通性（轻量 `SELECT 1` 或 `head(tenant)` 探测）；② active 策略已加载。两者皆满足 `200`，否则 `503`；**未就绪不得进入判定（fail-closed）**，并应被编排摘除实例。
+- **后端标注来源**：`AppState` 增 `backend: BackendKind`（`postgres|sqlite`，由 `factory::build()` 返回时一并带出，且回退场景附 `fallback: true`）；探针**不逐请求探测后端**，避免抖动。
+- **兼容**：保留现有 `GET /health`（返回 `"ok"`）不删除，避免破坏既有探测；`/healthz`、`/readyz` 为新增路由。
+- **双保险**：即便 `readyz` 已被前置换算漏过，handler 内 store 失败仍映射 `500` 且**绝不返回 allow**（§2.12.6 通用规则 1）。
+
+### 2.12.10 A1 改动清单与 tasks 23.0–23.7 映射
+
+**改动清单（文件级，均限服务层）**：
+
+| 文件 | 改动要点 | 关联缺口 / 需求 |
+|---|---|---|
+| `crates/service/Cargo.toml` | `+async-trait`、`+sqlx(postgres,runtime-tokio,migrate)`、`[features] pg-it`；**不加进 core/evidence** | R-A1-4 / R-A1-5 |
+| `crates/service/src/storage.rs` → `storage/{mod,sqlite,pg,factory}.rs` | trait 异步化 + tenant + workflow；`SqliteStore` `spawn_blocking` 桥接；`PgStore` 池实现；`factory` 状态机 | 缺口① / ③ |
+| `crates/service/src/store.rs` | 内部方法补 tenant（`head/verify/save/current/versions/toml`）；加 `workflow_run` 表与方法；`BEGIN IMMEDIATE` | 缺口① / ③ |
+| `crates/service/src/server.rs` | 7 handler 改 `.await`；锁不跨 await；`AppState.backend`；`build()`→`factory`；新增 `/healthz`、`/readyz` | 缺口① / ② |
+| `crates/service/src/lib.rs` | 声明 `storage` 子模块（`mod`） | 缺口① |
+| `crates/service/src/bin/server_main.rs` | 经 `factory` 构建；`Err` → `exit(1)`（fail-closed 至进程层） | R-A1-7 |
+| `migrations/0001_init.sql`、`0002_workflow_run.sql` | 版本化、只前向、幂等 | R-A1-6 |
+| `deploy/docker-compose.yml` | 固定镜像 digest + `POSTGRES_*` + volume | R-A1-8 / 本地联调 |
+| `tests/`（`#[cfg(feature="pg-it")]`） | PG 端到端/并发/对账；无 PG 跳过 | R-A1-10 / R-A1-12 |
+
+**tasks 23.x 映射（含建议新增 23.0）**：
+
+| 任务 | 本设计对应小节 | 覆盖缺口 / 需求 |
+|---|---|---|
+| **23.0（建议新增）A0 同步契约收口与迁移基线**：tasks 21.1（异步 trait）与 21.3（factory）实际未落地，当前为**同步 trait + `server::build` 直接 `AuditStore::open`**；A1 首批须锁定现状基线（4 端点单测全绿）并逐行确认 §2.12.1 迁移矩阵，明确「契约+实现同批切」策略 | §2.12.1 迁移矩阵、§2.12.6 顺序 | 缺口① 前置 / R-A1-2 |
+| **23.1** 依赖引入 **并** 把 `Storage` trait 异步化（+tenant、+workflow 方法签名）首批落地 | §2.12.1、§2.12.7 | R-A1-1 / R-A1-4 / R-A1-5 |
+| **23.2** `migrations/0001_init.sql` + `0002_workflow_run.sql` | §2.12.4 | R-A1-6 |
+| **23.3** `storage::pg::PgStore` 实现（含 `put/get_workflow_run`、advisory lock） | §2.12.2、§2.12.5 | 缺口③ / R-A1-9 / R-A1-10 |
+| **23.4** `storage::factory` 升级：`DATABASE_URL` 探活 + fail-closed + 显式回退 | §2.12.3 状态机 | R-A1-7 / R-A1-8 |
+| **23.5** 健康端点标注 backend + `/readyz` 就绪探针 | §2.12.9 | R-A1-8 |
+| **23.6** `deploy/docker-compose.yml` + `pg-it` feature gate | §2.12.8 | R-A1-12 / 本地联调 |
+| **23.7** A1 测试矩阵（迁移/双后端对账/并发/fail-closed/跨租户/RLS），**含 R-A1-2 端点零退步** | §2.14.1 | R-A1-2 / R-A1-10 / R-A1-11 / R-A1-12 |
+
+> **23.0 的必要性**：tasks 21.1/21.3 标注为未完成，而 21.2/21.4/21.5 已落地——即当前是「同步 trait 的 A0」。若不先设 23.0 收口基线，A1 的「异步演进」会缺一个明确的「演进起点」与「零退步回归基线」，容易把「异步化」与「语义变更」混作一步。23.0 仅做盘点/基线/矩阵确认，**不改代码**，作为 23.1 的前置闸门。
+
 
 > 本章诚实边界：存储层是**工程保证（非形式化）**；链的正确性仍由 `evidence::chain` 纯函数计算/校验，DB 只落盘不重算链语义；PG/SQLite 的 fail-closed 依赖部署正确配置 `DATABASE_URL` 与开关，属部署假设。
 
@@ -1411,6 +1600,18 @@ stop
 | 幂等 | 同 run 提交两次 | 返回首次结论、不新增矛盾留痕 | SQLite | §2.13.7 |
 | 零退步 | `/decide` 与 `/workflow` 单步同一操作 | 判定与封签逐字节一致 | SQLite | §2.13.6 |
 | 红线 | core/evidence 依赖为空；service 可离线 build | check-arch 通过、`cargo build` 离线成功 | — | §2.12.7 |
+| **端点零退步（R-A1-2）** | 7 端点（decide/audit/policy GET/PUT/versions/rollback/workflow）响应字段、状态码、鉴权与演进前一致；重跑 A0 4 单测 + workflow 用例 | 逐字不变、全绿 | SQLite | §2.12.6 / R-A1-2 |
+| **契约迁移（异步+tenant）** | 同一组 10 方法（8 旧 + workflow 2 新）在 SqliteStore 上行为一致，含 tenant 收窄语义 | 行为一致 | SQLite | §2.12.1 / R-A1-1、R-A1-3 |
+| **workflow_run 双端**| `put/get_workflow_run` 在两后端同 schema、同幂等（同键二次读首次结论） | 行为一致 | SQLite + PG(feature) | §2.12.2 / 缺口③ |
+| **断网 build（R-A1-4）** | 无 PostgreSQL 实例、断网下构建服务层 | `cargo build -p factseal-service` 成功；core/evidence 依赖空 | 离线 | R-A1-4 / R-A1-5 |
+| **readyz fail-closed** | store 不可达 / 策略未加载 | `readyz` 503、绝不返回 allow | PG / — | R-A1-7 / §2.12.9 |
+| **熔断三态（E1）** | 依赖连续失败达阈值→open；冷却→half-open 探测；探测成功→closed | open 期请求快速 review、无 allow 泄漏；探测失败保持 fail-closed | — | R-EXT-1 / §2.15.1 |
+| **语句级超时（E2）** | 存储单次调用超语句级上限 | 该次判定 fail-closed（review/block）、不静默放行 | 两后端 | R-EXT-2 / §2.15.2 |
+| **统一错误映射（E13）** | handler 内部错误 / panic | 5xx/503 且错误体不含 verdict 或恒非 allow | — | R-EXT-6 / §2.15.3 |
+| **优雅关闭（E13）** | 收到 SIGTERM（在途判定） | 在途收尾、无半写留痕、无 allow 泄漏 | — | R-EXT-6 / §2.15.3 |
+| **启停兜底（E12）** | stop（PID 丢失/端口占用） | 端口释放、残留进程被清理、无端口冲突 | macOS/Linux | R-EXT-5 / §2.15.4 |
+| **门禁单一事实源（E10）** | 本地/CI 检查集一致性；`--no-verify` 提交 | 三处同源一致、坏提交 CI 仍红、钩子安装可验证 | 离线 | R-EXT-4 / §2.15.5 |
+
 
 ### 2.14.2 阶段切片（MVP 落地顺序，可拆任务）
 
@@ -1437,6 +1638,242 @@ stop
 | 步骤顺序/漏步由调用方负责 | 闸门不自证编排正确 | 明确 `order_authority`；不自做编排、不重排 |
 
 > 回退策略：任一新后端/工作流异常，服务可回退到「单步 `/decide` + SQLite 审计」的 P0+P1 基线；PG 与 WorkflowGuard 均为增量旁路，不影响核心判定与既有端点。
+
+---
+
+## 2.15 外部工程实践增量设计（spec §5.12 采纳项）
+
+> **定位**：把 spec §5.12 判定的「适配后采纳」项（E1/E2/E10/E12/E13）翻译为可落地技术设计。**横切增补**：不新增平行体系，均挂在既有 tasks 分组（建议新增 **18.5**、**19.8**；补充 **17.3/18.2/23.3/9.2**）。所有增量都在**服务层 / 部署脚本层 / 门禁工具层**，**不触碰 `core`/`evidence` 零依赖红线**。
+> **红线守则**（逐条核对见 §2.15.8）：判定与封签仍走唯一 `core::decide`/`canonical_op`/`evidence`；熔断/超时/错误映射/脚本/门禁只在服务可用性与工程流程层，任何失败一律 fail-closed（review/block/5xx），**绝不返回 allow**；断网可 build、生产代码零 panic/unwrap。
+
+### 2.15.0 采纳项 → 设计小节 → tasks 映射总表
+
+| 采纳项 | 能力 | 设计小节 | 映射 tasks | 落地优先级（默认假设） |
+|---|---|---|---|---|
+| E1 | 熔断器（closed/open/half-open，打开即 fail-closed） | §2.15.1 | **18.5（建议新增）** | 随服务端增强即做（18.x 内） |
+| E2 | 存储语句级超时（与请求级构成双层） | §2.15.2 | 18.2、23.3（补充） | P5（随 18.2） |
+| E13 | 统一错误处理 + 优雅关闭 | §2.15.3 | 9.2、18.x（补充） | 随 9.2 中间件链 |
+| E12 | PID 启停 + 端口兜底强杀 | §2.15.4 | 17.3（补充） | P5 部署脚本 |
+| E10 | pre-commit 通用卫生 + 单一门禁事实源 | §2.15.5 | **19.8（建议新增）**，补强 19.1/19.5 | P1 起（横切） |
+| E3（不纳入） | 数据库操作类规则 | §2.15.6 | 13.x（可选 backlog） | 本次不做 |
+
+### 2.15.1 E1 · 熔断器（快速失败，fail-closed）→ 建议新增 tasks 18.5
+
+**问题与目标**：现有仅有限流 + 请求级超时（18.2），缺「连续失败快速失败」的保护。当下游（持久化存储）持续失败时，若不熔断，每个判定请求都会空等下游直到超时，耗尽连接/线程、拖垮服务（雪崩）。熔断的价值：连续失败即「跳闸」，后续请求**立即快速失败**，不再空等下游；冷却后放少量探测决定是否恢复。
+
+**关键不变量（fail-closed）**：熔断打开期间，**任何判定请求都不得返回 allow**——判定虽由纯函数 `core::decide` 得出，但留痕写入（`Storage::append`）不可用时按 §5.2「存证失败即 fail-closed」必须降级为 review/block。因此熔断打开时直接将结果短路为 `Review`（默认）或按配置 `Block`，响应时间显著低于超时上限。
+
+**落点与边界**：熔断器是**服务层纯 Rust 模块**（建议 `crates/service/src/resilience.rs`，零外部依赖自写状态机，**不引入第三方熔断库**），包裹「依赖调用」边界（存储 `append/query/...` 的调用外层）。**不进 `core`/`evidence`，不改判定函数本身。**
+
+**状态机（PlantUML 状态图）**：
+
+```plantuml
+@startuml
+skinparam stateStyle rectangle
+[*] --> Closed
+state Closed : 放行调用；连续失败计数\n成功归零
+state Open : 短路一切调用（不发起下游）\n直接 fail-closed (review/block)\n记录短路计数
+state HalfOpen : 仅放少量探测调用\n(≤ half_open_max_probes)
+Closed --> Open : 连续失败 ≥ failure_threshold
+Open --> HalfOpen : 冷却 open_cooldown 到期
+HalfOpen --> Closed : 探测成功 ≥ half_open_success_threshold
+HalfOpen --> Open : 任一探测失败
+@enduml
+```
+
+- **closed（闭合/正常）**：放行依赖调用并累计「连续失败计数」；成功则归零；连续失败达 `failure_threshold` → open。
+- **open（打开/跳闸）**：**所有依赖调用直接短路由 fail-closed**（不发起下游调用，立即返回 review/block）并记录短路计数；冷却 `open_cooldown` 到期后 → half-open。
+- **half-open（半开/探测）**：只放行 `half_open_max_probes` 个探测调用；成功达 `half_open_success_threshold` → closed 并清零；任一探测失败 → 立即回 open 并重置冷却。**探测失败绝不放行。**
+
+**决策表（熔断状态 × 依赖调用结果 → 对外判定语义）**：
+
+| 熔断状态 | 是否发起下游调用 | 对外判定（fail-closed） | 说明 |
+|---|---|---|---|
+| closed | 是 | 依赖成功→按 `core::decide` 原判定（可 allow）；依赖失败→review | 正常路径 |
+| open | **否**（短路） | **review**（默认）或 block（可配） | 快速失败，绝不 allow |
+| half-open（名额内） | 是（≤ max_probes） | 成功→进入恢复判定；失败→review | 探测仅决定是否恢复，不改 fail-closed |
+| half-open（名额已满） | 否（短路） | **review** | 名额外请求仍快速失败 |
+
+**接口契约（服务层，签名级，不写实现）**：
+- 状态：`enum CircuitState { Closed, Open, HalfOpen }`
+- 配置：`struct BreakerConfig { failure_threshold: u32, open_cooldown: Duration, half_open_max_probes: u32, half_open_success_threshold: u32, open_verdict: FailClosedVerdict }`
+- 门面（示意签名）：`fn allow(&self) -> Admission`（返回 `Proceed | ShortCircuit(FailClosedVerdict)`）、`fn on_success(&self)`、`fn on_failure(&self)`、`fn state(&self) -> CircuitState`（供指标/健康）。
+- **类型安全**：`enum FailClosedVerdict { Review, Block }` 只有两个变体，**类型层面排除 allow**（编译期保证熔断短路永不产出 allow）。
+
+**与限流/超时（18.2）、`/readyz` 的关系**：
+- **限流**：最外层（超额 429）；熔断在依赖调用边界（快速失败）。串联顺序：限流挡住超额流量，熔断挡住下游故障。
+- **超时（双层）**：请求级超时（18.2）限制整体 handler；语句级超时（§2.15.2）限制单次下游调用；熔断是「不发起调用」的快速失败（微秒级返回，比两种超时更快）。洋葱从外到内：限流 → 请求级 timeout → 熔断准入 → 语句级 timeout → 存储调用。
+- **`/readyz`**：`/readyz` 直接探活存储连通性（§2.12.9），熔断器**不替代** readyz。语义区别：readyz 回答「本实例能否接判定流量」（失败→被编排摘除）；熔断器回答「请求路径如何快速失败」（open→请求快速 review）。两者都导向 fail-closed，形成纵深防御；熔断状态可选作 readyz 辅助信号（open 持续超阈值时让 readyz 失败以摘除），但默认不耦合，避免抖动。
+
+**指标埋点（服务层 `observe`，spec 6.3）**：`breaker_state{backend}` gauge（closed=0/open=1/half_open=2）、`breaker_open_total`、`breaker_short_circuit_total{verdict}`、`breaker_probe_success_total`/`breaker_probe_failure_total`、`breaker_failure_streak` gauge。
+
+**可配置项**：`failure_threshold`、`open_cooldown`、`half_open_max_probes`、`half_open_success_threshold`、`open_verdict`（默认 Review）；来源 config-center（§2.4.4），有安全缺省值；配置解析失败 → 按 open（最保守）处理。
+
+**失败语义总结**：熔断器自身任何异常（配置坏/时钟异常/内部错误）一律**按 open 处理**（fail-closed）；探测失败绝不放行；短路响应带 `reason="circuit_open"` 便于审计与告警。
+
+**诚实边界**：熔断是工程可用性机制（非形式化保证），不改变判定语义，只决定「依赖不可用时快速 fail-closed 而非空等」。
+
+**tasks 18.5 建议内容**：`resilience.rs` 纯状态机 + 配置 + 指标 + 门面/中间件接入 + 单测（三态流转、阈值、冷却、半开探测、短路无 allow、指标计数）；接入 18.4 故障演练。验收：连续失败达阈值→open 且后续请求快速 review（响应时间显著低于超时上限）、探测成功恢复、全程无 allow 泄漏。
+
+### 2.15.2 E2 · 存储访问语句级超时（双层超时）→ 补充 18.2 / 23.3
+
+**问题**：18.2 的请求级超时只限制整体 handler；若存储访问（取连接或单条 SQL）在下游无限阻塞，请求级超时虽能砍掉请求，但会长期占用连接/线程，且在半写场景（workflow 逐步 append）产生不一致风险。故须对**每次存储访问**设语句级上限；超时视为存储不可用 → fail-closed。
+
+**双层超时模型**：
+
+| 层 | 范围 | 触发后 | 实现落点 | 典型值（安全缺省，可配） |
+|---|---|---|---|---|
+| 请求级超时 | 整个 handler（auth→…→audit） | 504，绝不返回 allow | `tower::timeout`（18.2 / 9.2 中间件链） | 3–5s |
+| 语句级超时（存储） | 单次 `Storage` 调用（取连接 + 单条 SQL/事务） | 该次判定 fail-closed（review/block） | `PgStore`/`SqliteStore`（23.3 / 21.2） | 0.5–1s |
+
+**约束**：语句级超时必须**严格小于**请求级超时（`statement_timeout < request_timeout`），确保语句超时先在存储层触发并 fail-closed 返回，避免被外层砍断产生半写/悬空连接。
+
+**Postgres（`PgStore`，23.3）**：连接池 `PgPoolOptions` 设 `acquire_timeout` + `max_connections`（有界）；对会话/事务设 `statement_timeout`（`SET LOCAL statement_timeout` 或 sqlx 连接选项），并以 `tokio::time::timeout` 包装单次 `query/query_as` 作双保险；`Err(Timeout/AcquireTimeout/StatementTimeout)` → `StoreError::Unavailable` → handler 映射 503 或 review（**绝不 allow**）。
+
+**SQLite（`SqliteStore`，21.2/23.3）**：`rusqlite` 同步阻塞，包在 `spawn_blocking` 内并以 `tokio::time::timeout` 包裹其 join；同时配 `busy_timeout`（锁等待上限）+ `rusqlite::InterruptHandle` 主动中断，避免底层 SQL 持续阻塞占用线程（防线程泄漏）。缺省供测试/离线，低并发。
+
+**与熔断（§2.15.1）协同**：语句级超时是「下游慢」的失败来源之一，其超时计入熔断失败计数；连续超时达阈值 → 熔断 open → 后续快速 fail-closed（不再逐次等语句超时）。
+
+**失败语义**：语句级超时 = 存储不可用 = fail-closed；与 18.2 请求级超时**共同构成双层**，任一层触发都不返回 allow。
+
+**任务落点**：18.2 增补「双层超时」验收（语句级超时用例）；23.3 增补 `PgStore` 的 `statement_timeout`/`acquire_timeout` 与 `SqliteStore` 的限时桥接（实现归 23.x A1）。
+
+### 2.15.3 E13 · 统一错误处理 + 优雅关闭 → 补充 9.2 / 18.x
+
+**问题**：若 handler 内部错误（panic/未捕获类/存储错误）未被统一处理，可能被默认成 200 或含糊响应，存在「错误变相放行」的风险。须以**统一错误类型**将所有内部错误映射为标准失败状态（5xx/503），**任何错误路径绝不返回 allow**；并支持**优雅关闭**避免重启时在途判定被腰斩、产生半写留痕。
+
+**统一错误类型（服务层 `crates/service/src/error.rs`，示意签名）**：
+- `enum ApiError { Unauthorized, Forbidden, BadRequest{detail}, NotFound, RateLimited, RequestTimeout, StoreUnavailable, PolicyNotLoaded, Internal{detail} }`
+- `impl IntoResponse for ApiError`：把变体映射为 `StatusCode` + 标准错误 JSON `{ code, message, trace_id }`。
+- **类型契约关键**：错误响应体**不含 `verdict` 字段**；`ApiError` 与「判定结果 `Decision`」是**不同类型**，编译期无法把错误当 allow 返回。
+
+**状态码映射表（绝不映射为 allow）**：
+
+| `ApiError` 变体 | HTTP 状态码 | 语义 |
+|---|---|---|
+| Unauthorized | 401 | 未鉴权 / 凭据失效 |
+| Forbidden | 403 | 跨租户 / 角色不足 |
+| BadRequest | 400 | 请求不合法（强类型边界解析失败） |
+| NotFound | 404 | 资源不存在 |
+| RateLimited | 429 | 限流触发（18.2） |
+| RequestTimeout | 504 | 请求级超时（18.2） |
+| StoreUnavailable | 503 | 存储不可用 / 语句级超时 / 熔断 open |
+| PolicyNotLoaded | 503 | active 策略未加载 |
+| Internal | 500 | 未捕获内部错误 |
+
+**全局中间件洋葱顺序（对齐 9.2）**：`trace/observe → request-id → auth(401/403) → tenant(403) → rate-limit(429) → 请求级 timeout(504) → 熔断准入(open→review) → handler →（响应阶段）统一错误映射(IntoResponse)`。
+- 关键：错误映射在**响应转换阶段**统一生效，不让任何 handler 自行拼错误码；panic 由兜底中间件捕获转 `Internal(500)`（`catch_panic` 或 `tower` panic 捕获，**绝不 200**）。熔断准入在 handler 前，open 时短路为 review（§2.15.1）。
+
+**优雅关闭（graceful shutdown）**：
+- axum `serve(...).with_graceful_shutdown(shutdown_signal())` 监听 `SIGTERM`/`SIGINT`。
+- 收到信号后：①**停止接收新连接**；②**等待在途请求完成**（上限 `grace_period`，如 10–30s，超时强制退出）；③在途清零后**关闭连接池**（`PgPool::close().await`），正常释放 SQL 连接。
+- **半写留痕防护**：workflow 逐步 `append` 中途被砍会产生半条链；优雅关闭保证在途判定收尾（要么完成整链，要么在步骤事务边界中止）；进程被 `kill -9` 的崩溃窗口诚实标注**不覆盖**（沿用 §2.13.7）。
+- **与 E12 部署脚本衔接**：`stop.sh` 发 `SIGTERM` 触发优雅关闭，等待 `grace_period` 仍未退出再 `SIGKILL`（§2.15.4）。
+
+**红线**：只借 axum 范式（中间件洋葱 + 统一错误映射 + 优雅关闭），**不搬**教学仓库膨胀结构；服务层依赖不进 `core`；错误映射强化「零 panic + 错误不变放行」。
+
+**任务落点**：9.2 增补「统一 `ApiError`→`IntoResponse` + panic 兜底 + 优雅关闭」验收；18.x 增补关闭期间「在途收尾、无半写、无 allow 泄漏」演练（并入 18.4）。
+
+### 2.15.4 E12 · PID 启停 + 端口占用兜底强杀 → 补充 17.3
+
+> 范围：**仅部署脚本 / 文档层**（17.3），不动服务代码、不影响判定。
+
+**问题**：仅靠启动脚本管理进程，遇到「PID 文件丢失」「进程僵死未退」「端口被旧进程占用」会重启失败。`stop` 须以**端口占用探测兜底强杀**。
+
+**脚本设计**：
+- `deploy/start.sh`：PID 文件存在且进程存活 → 拒绝重复启动（幂等报错）；否则后台启动服务，记录服务进程 PID 到 `deploy/run/factseal.pid`；启动后端口探测确认监听成功（超时报错并清理）。
+- `deploy/stop.sh`：读 PID → `SIGTERM`（触发优雅关闭 §2.15.3）→ 等待 `grace_period` → 仍存活则 `SIGKILL`；**端口兜底**：无论 PID 文件是否存在，均按端口探测残留进程并强制清理——`lsof -ti tcp:$PORT`（macOS/Linux）或 `fuser -k $PORT/tcp`（Linux，脚本探测可用工具）；最后清理 PID 文件。
+- `deploy/upgrade.sh`/`rollback.sh`：先 `stop.sh`（含端口兜底）→ 备份 → 迁移/替换二进制 → `start.sh`。
+- 平台兼容：`os` 为 macOS/Linux，脚本探测 `lsof`/`fuser`；容器内以 PID 1 信号处理为准（与 17.2 compose 配合）。
+
+**验收（R-EXT-5）**：`stop` 后端口已释放；即便 PID 文件丢失，`stop` 仍能按端口清理残留进程；`start` 后无端口冲突；重复 `start` 被安全拒绝。
+
+### 2.15.5 E10 · pre-commit 通用文件卫生 + 单一门禁事实源 → 建议新增 19.8
+
+> 范围：**开发期工具 / CI 门禁层**；不入 `core`/`evidence` 依赖图，不破断网 build 红线。
+
+**问题（「配置存在却失效」的结构性根因，spec §5.12.4）**：当前门禁体系存在四处漂移——
+1. **安装方式漂移**：`install-hooks`（`cp` 到 `.git/hooks`）与注释里的 `core.hooksPath .githooks` 两种安装路径并存，都需手动执行，新克隆者默认无钩子（静默失效）。
+2. **门禁清单三处不一致**：`gates.toml`（evidence 用）、`just check`、`ci.yml` 三份命令集互不相同（如 `typos` 在本地不在 CI；`gitleaks`/`cargo-deny` 在 CI 不在 `gates.toml`）→「本地过、CI 红」或「CI 不查本地查的项」。
+3. **可被本地绕过**：`git commit --no-verify` 跳过钩子，唯一不可绕过的防线只能是 CI。
+4. **lint 存在但从不阻断**：`clippy` 对 `unwrap/expect/panic` 仅 `warn` 不阻断。
+
+**整改设计总纲：单一事实源（Single Source of Truth）+ CI 强制 + 钩子可验证。**
+
+**(A) 单一事实源：`gates.toml` 唯一清单（收敛）**——每项含 `id`、`command`、`scope`（`staged`|`all-files`）、`stage`（`pre-commit`|`ci`|`both`）、`required`（是否阻断）、`why`（可读说明）。清单覆盖通用文件卫生（trailing-whitespace、end-of-file、check-yaml/json/toml、check-added-large-files、check-merge-conflict、check-case-conflict）+ 既有 Rust 门禁（`cargo fmt --check`、`cargo clippy`、`typos`、`golden`）+ 供应链（`gitleaks`、`cargo-deny`）。**本地钩子、`just check`、CI 三者都从 `gates.toml` 派生**，不再各自维护命令集——消除三处漂移。
+
+**(B) 本地钩子（零依赖自写 `.githooks`，默认选型，见 §2.15.6）**——`.githooks/pre-commit`（shell）读取 `stage=pre-commit|both` 项、按 `scope=staged` 对暂存文件跑，只作**快速反馈**；**统一安装路径**只用 `git config core.hooksPath .githooks`（删除 `cp` 到 `.git/hooks` 的第二条路径），提供 `just install-hooks`；**安装可验证**：`just install-hooks` 与自检脚本须断言 `git config --get core.hooksPath == .githooks` 且钩子可执行，未安装时给出**显式告警**（不再静默）；可选 `just doctor` 检查钩子/门禁一致性。
+
+**(C) CI 强制（不可绕过）**——`.github/workflows/ci.yml` 读取同一 `gates.toml` 中 `stage=ci|both` 项，**无条件 `--all-files`** 跑（含通用卫生与 typos），作为**唯一不可绕过的强闸门**；`git commit --no-verify` 跳过的提交，仍被 CI 以同一清单 `--all-files` 拦下。
+
+**(D) lint 阻断策略（回答拍板点①，默认分阶段）**——clippy `unwrap/expect/panic`：**先 CI 以 deny 观察 + 存量白名单**，不阻塞本次合并；白名单随清理逐步收缩，待存量清零再转硬红线（详见 §2.15.6）。
+
+**根因 → 整改映射表**：
+
+| 失效根因 | 整改措施 | 验证点（验收 R-EXT-4） |
+|---|---|---|
+| ①安装方式漂移、静默失效 | 单一 `core.hooksPath .githooks` + `just install-hooks` 可验证 | 未装→显式告警；`git config` 断言通过 |
+| ②门禁清单三处不一致 | `gates.toml` 唯一事实源，钩子/`just check`/CI 均派生 | 三处命令集由同一清单生成、逐项一致 |
+| ③`--no-verify` 可绕过 | CI 无条件 `--all-files` 跑同一清单 | 跳钩子的坏提交在 CI 仍报红 |
+| ④lint 配了不阻断 | clippy unwrap/expect/panic 分阶段 deny + 白名单 | 新增 unwrap（白名单外）→ CI 红 |
+
+**通用卫生的零依赖实现**：优先用 shell/`just` 简单检查或一个小 `xtask`（Rust bin）实现，**不引入 Python pre-commit 框架**（默认选型，见 §2.15.6），契合零依赖偏好；均属开发期工具，不入运行时/构建期依赖图。
+
+**改动清单（门禁层）**：`gates.toml`（唯一清单）、`.githooks/pre-commit`、`just install-hooks`/`just doctor`（Justfile）、`.github/workflows/ci.yml`（从清单派生 `--all-files`）、`scripts/`（通用卫生检查）。验收：提交含行尾空白/坏 YAML/合并冲突标记 → 本地与 CI 均报红；`--no-verify` 同类提交 CI 仍拦下；本地与 CI 检查集一致。
+
+### 2.15.6 待拍板取舍的推荐默认（默认假设 · 待最终确认）
+
+> 用户本轮仅回复「继续」，未逐条拍板。以下以**推荐默认**写入设计并落地；任一项若用户后续改判，仅影响对应小节，不牵动其他采纳项。
+
+| # | 拍板点 | 推荐默认 | 理由 | 影响面 |
+|---|---|---|---|---|
+| 1 | clippy `unwrap/expect/panic` 是否 `deny` 阻断 | **分阶段**：先 CI 以 deny 观察 + 存量白名单，不在本次全量强制 | 立即全量 `deny` 会因存量告警阻塞全部合并；分阶段既守红线③又可持续治理 | 19.8 / 19.1；`Justfile` clippy |
+| 2 | pre-commit 框架 vs 零依赖自写 | **零依赖自写 `.githooks`（shell）+ CI `--all-files` 同源**，不引 Python pre-commit 框架 | 契合零依赖/断网 build 偏好；同样满足「单一事实源 + CI 强制」；避免开发期 Python 依赖 | 19.8 |
+| 3 | 是否本次纳入 E3 数据库操作类规则 | **本次不纳入**，标可选 backlog（13.x） | 守护「数据库工具调用」属新场景、会小幅扩规则库；不纳入不影响其余采纳项 | 13.x（backlog） |
+| 4 | 熔断 18.5 落地优先级 | **随服务端增强即做**（在 18.x 内），不推迟到 P5 收尾 | 熔断价值在服务端上线即有；属 18.x 可靠性增强的自然组成 | 18.5 |
+
+> **默认假设 · 待最终确认**：以上四项均为推荐值，最终以用户确认或后续评审为准；凡涉及取舍均已在对应小节标注「默认假设」。
+
+### 2.15.7 改动清单与 tasks 映射
+
+**文件级改动清单（均限服务层 / 部署脚本 / 门禁工具，不碰 `core`/`evidence`）**：
+
+| 文件 | 改动要点 | 关联采纳项 / 需求 |
+|---|---|---|
+| `crates/service/src/resilience.rs`（新） | 熔断器纯状态机 + 配置 + 指标（零外部依赖） | E1 / R-EXT-1 / 18.5 |
+| `crates/service/src/error.rs`（新） | `ApiError` + `IntoResponse` + panic 兜底 | E13 / R-EXT-6 / 9.2 |
+| `crates/service/src/server.rs` | 中间件链接入熔断准入 + 统一错误映射 + graceful shutdown | E13 / E1 / 9.2 / 18.x |
+| `crates/service/src/storage/pg.rs` | `acquire_timeout` + `statement_timeout` / 单语句超时包装 | E2 / R-EXT-2 / 23.3 |
+| `crates/service/src/storage/sqlite.rs` | `busy_timeout` + `tokio::time::timeout` + `InterruptHandle` 限时桥接 | E2 / R-EXT-2 / 21.2/23.3 |
+| `deploy/start.sh` / `stop.sh` / `upgrade.sh` / `rollback.sh` | PID 文件 + 端口兜底强杀 + 优雅关闭衔接 | E12 / R-EXT-5 / 17.3 |
+| `gates.toml`（唯一清单） | 收敛为单一门禁事实源 | E10 / R-EXT-4 / 19.8 |
+| `.githooks/pre-commit`、`Justfile`、`.github/workflows/ci.yml` | 钩子/`just check`/CI 均从 `gates.toml` 派生；`--all-files` 强制 | E10 / R-EXT-4 / 19.8、19.1/19.5 |
+
+**tasks 映射（建议新增 + 补充）**：
+
+| 任务 | 类型 | 本设计小节 | 需求 | 验收要点 |
+|---|---|---|---|---|
+| **18.5（建议新增）熔断器** | 新增 | §2.15.1 | R-EXT-1 | 连续失败→open 快速 review、半开探测恢复、无 allow 泄漏、指标 |
+| 18.2（补充）双层超时 | 补充 | §2.15.2 | R-EXT-2 | 语句级超时 fail-closed，语句级 < 请求级 |
+| 23.3（补充）语句级超时 | 补充 | §2.15.2 / §2.12.2 | R-EXT-2 | PgStore `statement_timeout`/`acquire_timeout`、Sqlite 限时桥接 |
+| 9.2（补充）统一错误 + 优雅关闭 | 补充 | §2.15.3 / §2.2.3 | R-EXT-6 | 错误→5xx/503 不 allow；关闭在途收尾无半写 |
+| 17.3（补充）PID 启停 | 补充 | §2.15.4 / §2.8.2 | R-EXT-5 | stop 后端口释放、PID 丢失仍能清理 |
+| **19.8（建议新增）单一门禁事实源** | 新增 | §2.15.5 | R-EXT-4 | 单一清单同源、CI `--all-files`、钩子可验证、`--no-verify` CI 兜底 |
+| 19.1/19.5（补强） | 补充 | §2.15.5 | R-EXT-4 | 通用卫生 + 三项扫描纳入 `gates.toml` |
+| 13.x（可选 backlog）E3 | backlog | §2.15.6 | R-EXT-3 | 本次不纳入 |
+
+### 2.15.8 六条红线一致性核对
+
+| 红线 | 是否触碰 | 说明 |
+|---|---|---|
+| ①核心零依赖 / 断网可 build / 可编 WASM | **不破** | 熔断/超时/错误映射/脚本/门禁均在服务层或工具层；`core`/`evidence` 依赖仍为空；`gates.toml`/`.githooks` 属开发期工具 |
+| ②三端同判定同封签 | **不破** | 判定仍走唯一 `core::decide`/`canonical_op`/`evidence`；熔断/超时只在依赖不可用时短路为 fail-closed，不改判定函数 |
+| ③封签唯一权威 / 生产零 panic/unwrap | **不破且增强** | 统一错误处理用 `Result` + `ApiError`，强化零 panic；E10 分阶段 deny 治理 unwrap |
+| ④前端纯壳 | **不破** | 全部为服务端/工具层，不涉前端 |
+| ⑤执行前钩子强制 + fail-closed | **不破且增强** | 熔断 open、语句/请求级超时、统一错误映射**全部 fail-closed，绝不 allow** |
+| ⑥诚实边界 | **不破** | 熔断/超时/门禁标注为工程保证（非形式化）；不宣称「证明通过=合规无疑」 |
+
+> 本章诚实边界：熔断、双层超时、统一错误、优雅关闭、PID 脚本、单一门禁事实源均为**工程保证（非形式化）**；其正确性由单测/演练/CI 对账保证，不改变核心判定与封签的形式化保证范围。
 
 ---
 
@@ -1495,6 +1932,7 @@ stop
 8. **诚实边界**：形式化只保证「规则定好后，实现忠实、执行无漏、代码健壮」，**不证明规则符合现实业务/法律**；「证明通过」≠「合规无疑」，此为贯穿全文档的不可妥协红线。
 9. **前端纯壳（本次修订新增）**：Web 前端只做 DOM 与调用，判定/canonical/封签/审计链/策略/guard/收据 JSON **全部在 Rust、编成 WASM**；CLI/MCP/Web 由同一份 Rust 核心多 target 编译保证同源一致，前端不另起算法；现状 `web/index.html` 的 JS 业务逻辑列为 P0 迁移待办（见 2.11）。
 10. **工作流级闸门（v3 新增）**：WorkflowGuard 把现有单步闸门按**调用方给定顺序**串起——每步三态判定 + 整链留痕 + 整体收据（三栏 + 聚合封签 + 锚点）；**绝不自做编排调度**（顺序/重试/并行/补偿外归 Agent/CI）；判定与封签复用内核，零退步（见 §2.13）。
+11. **外部工程实践增量（§5.12 采纳项，v4 新增）**：在服务端增强中补**熔断**（打开即 fail-closed）、**存储语句级超时**（与请求级构成双层）、**统一错误处理 + 优雅关闭**（错误绝不映射为 allow）、**PID 启停端口兜底**，并根治「门禁配了不生效」——以**单一门禁事实源 `gates.toml`** 驱动本地钩子与 CI `--all-files` 同源、钩子安装可验证；全部不破零依赖红线（见 §2.15）。
 
 ## 附录 Z：架构决策（可伪造 / 截断 / 完整性 / 客户端绕过）
 

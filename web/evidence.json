@@ -1,6 +1,6 @@
 {
-  "commit": "153533b",
-  "generated_at": "2026-12-19T12:25:36Z",
+  "commit": "d26dc22",
+  "generated_at": "2026-12-19T14:19:55Z",
   "required_all_pass": true,
   "gates": [
     {"name": "tests", "status": "pass"},
@@ -10,6 +10,8 @@
     {"name": "guard-e2e", "status": "pass"},
     {"name": "web-test", "status": "pass"},
     {"name": "pure-shell", "status": "pass"},
-    {"name": "check-arch", "status": "pass"}
+    {"name": "check-arch", "status": "pass"},
+    {"name": "storage-parity", "status": "pass"},
+    {"name": "proof-honesty", "status": "pass"}
   ]
 }

@@ -1,0 +1,21 @@
+{
+  "kani-version": "0.68.0",
+  "file-version": "0.1",
+  "source": "借鉴 aeyakovenko/percolator 的 kani-list.json（证明资产清单：按文件登记 harness 名 + Kani 版本）",
+  "harnesses": {
+    "tests/proofs_gate.rs": [
+      "proof_decide_code_in_range",
+      "proof_refund_over_cap_blocks",
+      "proof_refund_within_cap_allows",
+      "proof_pii_export_blocks",
+      "proof_clean_export_allows",
+      "proof_other_requires_review",
+      "proof_db_delete_allows",
+      "proof_device_cmd_allows",
+      "proof_decide_with_cap_code_in_range",
+      "proof_negative_amount_never_allows",
+      "proof_cap_code_agrees_on_non_negative",
+      "proof_opkind_roundtrip"
+    ]
+  }
+}

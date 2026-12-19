@@ -20,3 +20,13 @@ unexpected_cfgs = "allow"
 unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"
+
+# Kani 证明工程化（借鉴 aeyakovenko/percolator）：
+# 证明作为独立测试资产放在 crates/core/tests/proofs_*.rs；清单见 crates/core/kani-list.json；
+# 逐条隔离运行见 scripts/kani.sh（结果写入 proofs/kani_results.tsv）。
+[workspace.metadata.kani]
+flags = { tests = true }
+
+[[workspace.metadata.kani.proof]]
+harness = "proof_.*"
+unwind = 2

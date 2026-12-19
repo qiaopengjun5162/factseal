@@ -109,6 +109,24 @@ pub fn decide_code(kind: OpKind, amount_cents: i64, contains_pii: bool, cap_cent
     }
 }
 
+/// 带符号检查的纯判定内核（无字符串、无分配）：返回 0=allow 1=block 2=review。
+///
+/// 与 `decide_code` 的区别：额外把「负金额」fail-closed 成 review（=2），
+/// 是 `decide_with_cap` 的**唯一判定来源**。拆成纯内核便于 Kani 全称证明
+/// （借鉴 percolator 的 `kernel_*` 分层：内核无分配、门面只做翻译）。
+pub fn decide_with_cap_code(
+    kind: OpKind,
+    amount_cents: i64,
+    contains_pii: bool,
+    cap_cents: i64,
+) -> u8 {
+    if amount_cents < 0 {
+        2
+    } else {
+        decide_code(kind, amount_cents, contains_pii, cap_cents)
+    }
+}
+
 /// 门面判定：默认上限。
 pub fn decide(op: &OperationRequest) -> Decision {
     decide_with_cap(op, DEFAULT_REFUND_CAP_CENTS)
@@ -116,10 +134,7 @@ pub fn decide(op: &OperationRequest) -> Decision {
 
 /// 门面判定：可指定上限，把内核 code 翻译成带理由的三态。
 pub fn decide_with_cap(op: &OperationRequest, cap_cents: i64) -> Decision {
-    if op.amount_cents < 0 {
-        return Decision::Review("金额为负，转人工复核".into());
-    }
-    match decide_code(op.kind, op.amount_cents, op.contains_pii, cap_cents) {
+    match decide_with_cap_code(op.kind, op.amount_cents, op.contains_pii, cap_cents) {
         1 => {
             if matches!(op.kind, OpKind::Refund) {
                 Decision::Block(format!(
@@ -130,47 +145,17 @@ pub fn decide_with_cap(op: &OperationRequest, cap_cents: i64) -> Decision {
                 Decision::Block("导出目标含 PII（身份证/手机号等），禁止".into())
             }
         }
-        2 => Decision::Review(format!(
-            "操作类型「{}」不在授权白名单，转人工复核",
-            op.kind.as_str()
-        )),
-        _ => Decision::Allow,
-    }
-}
-
-/// Kani 有界模型检查：证明判定内核 total（不 panic）且结论必属三态。
-#[cfg(kani)]
-mod kani_proofs {
-    use super::*;
-
-    fn kind_from_u8(k: u8) -> OpKind {
-        match k % 5 {
-            0 => OpKind::Refund,
-            1 => OpKind::Export,
-            2 => OpKind::DbDelete,
-            3 => OpKind::DeviceCmd,
-            _ => OpKind::Other,
+        2 => {
+            if op.amount_cents < 0 {
+                Decision::Review("金额为负，转人工复核".into())
+            } else {
+                Decision::Review(format!(
+                    "操作类型「{}」不在授权白名单，转人工复核",
+                    op.kind.as_str()
+                ))
+            }
         }
-    }
-
-    /// 任意 kind / amount / pii / cap 下，decide_code 不 panic 且返回 0/1/2。
-    #[kani::proof]
-    fn decide_code_is_total_and_in_range() {
-        let kk: u8 = kani::any();
-        let amount: i64 = kani::any();
-        let pii: bool = kani::any();
-        let cap: i64 = kani::any();
-        let code = decide_code(kind_from_u8(kk), amount, pii, cap);
-        assert!(code == 0 || code == 1 || code == 2);
-    }
-
-    /// 关键命题：退款金额高于上限，必被拦截（=1），与 cap 具体值无关。
-    #[kani::proof]
-    fn refund_over_cap_always_blocks() {
-        let amount: i64 = kani::any();
-        let cap: i64 = kani::any();
-        kani::assume(amount > cap);
-        assert_eq!(decide_code(OpKind::Refund, amount, false, cap), 1);
+        _ => Decision::Allow,
     }
 }
 

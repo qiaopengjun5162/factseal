@@ -1,0 +1,50 @@
+﻿id	kind	ref	file	count	statement
+K01	kani	proof_decide_code_in_range	crates/core/tests/proofs_gate.rs	-	decide_code 全称 total：任意输入返回 0/1/2，不 panic
+K02	kani	proof_refund_over_cap_blocks	crates/core/tests/proofs_gate.rs	-	退款 amount > cap 必拦（=1），与 PII 无关
+K03	kani	proof_refund_within_cap_allows	crates/core/tests/proofs_gate.rs	-	退款 amount <= cap 必放行（=0），与 PII 无关
+K04	kani	proof_pii_export_blocks	crates/core/tests/proofs_gate.rs	-	导出含 PII 必拦（=1），与金额/cap 无关
+K05	kani	proof_clean_export_allows	crates/core/tests/proofs_gate.rs	-	导出不含 PII 必放行（=0）
+K06	kani	proof_other_requires_review	crates/core/tests/proofs_gate.rs	-	未授权类型 other 必复核（=2）
+K07	kani	proof_db_delete_allows	crates/core/tests/proofs_gate.rs	-	db_delete 在规格域内放行（=0）
+K08	kani	proof_device_cmd_allows	crates/core/tests/proofs_gate.rs	-	device_cmd 在规格域内放行（=0）
+K09	kani	proof_decide_with_cap_code_in_range	crates/core/tests/proofs_gate.rs	-	带符号内核 decide_with_cap_code total：返回 0/1/2
+K10	kani	proof_negative_amount_never_allows	crates/core/tests/proofs_gate.rs	-	负金额必转人工复核（=2），绝不默认放行
+K11	kani	proof_cap_code_agrees_on_non_negative	crates/core/tests/proofs_gate.rs	-	非负金额时带符号内核与 decide_code 结论一致
+K12	kani	proof_opkind_roundtrip	crates/core/tests/proofs_gate.rs	-	5 个操作类型 from_str(as_str(k)) == k
+L01	lean	refund_over_cap_blocks	lean/GateSpec.lean	-	独立规格：退款超上限必拦截（全称，任意整数金额/PII）
+L02	lean	refund_within_cap_allows	lean/GateSpec.lean	-	独立规格：退款不超上限必放行（全称）
+L03	lean	pii_export_blocks	lean/GateSpec.lean	-	独立规格：导出含 PII 必拦截（全称）
+L04	lean	clean_export_allows	lean/GateSpec.lean	-	独立规格：导出不含 PII 必放行（全称）
+L05	lean	other_requires_review	lean/GateSpec.lean	-	独立规格：未授权类型必转人工复核（全称）
+L06	lean	db_delete_allows	lean/GateSpec.lean	-	独立规格：dbDelete 必放行（全称）
+L07	lean	device_cmd_allows	lean/GateSpec.lean	-	独立规格：deviceCmd 必放行（全称）
+L08	lean	demo_50k_blocks	lean/GateSpec.lean	-	非空洞见证：5 万元退款确判 block
+L09	lean	demo_5k_allows	lean/GateSpec.lean	-	非空洞见证：5 千元退款确判 allow
+L10	lean	demo_pii_export_blocks	lean/GateSpec.lean	-	非空洞见证：含 PII 导出确判 block
+L11	lean	demo_unknown_reviews	lean/GateSpec.lean	-	非空洞见证：未知类型确判 review
+P01	parity	lean-parity	lean/parity_table.csv	50	Lean 独立规格 ↔ Rust 实现穷举对账 50 组合逐行一致
+T01	test	exhaustive_boundary_grid_matches_model	crates/core/tests/reference_model.rs	-	边界域穷举：参考模型与实现 400 组合一致
+T02	test	deterministic_fuzz_matches_model	crates/core/tests/reference_model.rs	-	固定种子 fuzz 30000 次：参考模型与实现一致
+T03	test	policy_whitelist_all_2_pow_5_subsets_match_model	crates/core/tests/reference_model.rs	-	策略白名单 2^5 全子集穷举与参考模型一致
+T04	test	negative_amount_never_allows_anywhere	crates/core/tests/reference_model.rs	-	负金额任意 kind/cap 一律复核
+T05	test	refund_block_is_upward_closed_in_amount	crates/core/tests/reference_model.rs	-	退款拦截对金额向上封闭，阈值恰在 cap
+T06	test	canonical_op_is_injective_on_judged_fields_and_channel_free	crates/core/tests/reference_model.rs	-	规范封签对判定字段单射、与 channel 无关
+T07	test	tampering_any_field_of_any_entry_is_detected	crates/evidence/tests/properties.rs	-	审计链任意环改 action/seal/prev/seq/删中间项均检出
+T08	test	truncation_prefix_still_verifies_documented_boundary	crates/evidence/tests/properties.rs	-	诚实边界：链内不检出截尾前缀（靠锚点/外部锚定）
+T09	test	seal_matches_known_vectors_and_is_tamper_evident	crates/evidence/tests/properties.rs	-	SHA-256 标准向量 + 任意字节翻转均破坏封签
+T10	test	seal_algo_version_unknown_is_error_not_silent_pass	crates/evidence/tests/properties.rs	-	未识别封签算法版本返回 Err，不静默退回 v1
+T11	test	opkind_roundtrip_and_unknown	crates/core/src/gate.rs	-	操作类型解析/序列化往返，未知值归 other
+T12	test	refund_over_cap_always_blocks	crates/core/tests/property_tests.rs	-	退款超上限属性测试 10000 例必拦
+T13	test	read_secret_then_send_blocks	crates/core/src/flowguard.rs	-	先读敏感数据再外发必拦
+T14	test	catastrophic_rm_blocks	crates/core/src/cmdguard.rs	-	rm -rf / 等灾难命令必拦
+T15	test	unwrap_sudo_bash_c_and_env	crates/core/src/cmdguard.rs	-	识破 sudo/env/bash -c 包装后仍拦
+T16	test	file_sensitive_path_blocked	crates/core/src/cmdguard.rs	-	敏感路径写/删必拦
+T17	test	canonical_is_deterministic	crates/core/tests/property_tests.rs	-	规范封签字节确定可复算
+G01	gate	golden	gates.toml	-	判定+封签 golden 零退步（CLI 路径）
+G02	gate	three-way-e2e	gates.toml	-	CLI/MCP/Web(WASM) 三端判定与封签一致
+G03	gate	guard-e2e	gates.toml	-	guard-cmd/guard-flow/guard-file 端到端（CLI+MCP）
+G04	gate	web-test	gates.toml	-	前端纯壳逻辑测试（WASM 判定/封签/fail-closed）
+G05	gate	pure-shell	gates.toml	-	前端纯壳静态守卫（页内无业务算法）
+G06	gate	check-arch	gates.toml	-	架构门禁：核心零依赖 / web-wasm 白名单 / 不反向依赖
+G07	gate	storage-parity	gates.toml	-	SQLite/PG 存储后端语义对账
+G08	gate	tests	gates.toml	-	全量单元/集成/对账/golden 测试绿

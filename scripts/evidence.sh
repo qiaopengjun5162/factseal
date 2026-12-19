@@ -25,6 +25,8 @@ run guard-e2e   bash scripts/guard_e2e.sh
 run web-test    node --test web/web.test.mjs
 run pure-shell  node web/pure_shell_check.mjs
 run check-arch  bash scripts/check_arch.sh
+run storage-parity bash scripts/storage_parity.sh
+run proof-honesty python3 scripts/proof_check.py
 
 ALLPASS=$([ "$fail" -eq 0 ] && echo true || echo false)
 {

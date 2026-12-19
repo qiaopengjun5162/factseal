@@ -1,0 +1,13 @@
+harness	status	wall_s	commit	kani_version
+proof_decide_code_in_range	PASS	1	d26dc22	0.68.0
+proof_refund_over_cap_blocks	PASS	1	d26dc22	0.68.0
+proof_refund_within_cap_allows	PASS	1	d26dc22	0.68.0
+proof_pii_export_blocks	PASS	1	d26dc22	0.68.0
+proof_clean_export_allows	PASS	0	d26dc22	0.68.0
+proof_other_requires_review	PASS	0	d26dc22	0.68.0
+proof_db_delete_allows	PASS	0	d26dc22	0.68.0
+proof_device_cmd_allows	PASS	0	d26dc22	0.68.0
+proof_decide_with_cap_code_in_range	PASS	1	d26dc22	0.68.0
+proof_negative_amount_never_allows	PASS	1	d26dc22	0.68.0
+proof_cap_code_agrees_on_non_negative	PASS	1	d26dc22	0.68.0
+proof_opkind_roundtrip	PASS	1	d26dc22	0.68.0

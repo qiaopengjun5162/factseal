@@ -29,7 +29,7 @@
 2. **盘可迁移点**：列清单（功能/模块/配置/命令/数据结构）。
 3. **逐条判定**：采纳 / 适配后采纳 / 拒绝，**写理由**（尤其触红线时）。
 4. **落地**：能复制粘贴就复制粘贴；需改造则最小改动适配。
-5. **验证**：`cargo build` + `nextest` + `just evidence`（五门禁）零退步；形式化相关跑 Lean/Kani。
+5. **验证**：`cargo build` + `nextest` + `just evidence`（全部门禁，见 `gates.toml`）零退步；形式化相关跑 Lean/Kani（`just kani`、`just proof-honesty`）。
 6. **标注来源**：commit message / 文档注明"借鉴 X"，保留溯源。
 
 ## 四、任务拆解的硬性要求
@@ -43,4 +43,5 @@
 - 尽量全部用 Rust实现（含前端逻辑）；WASM 为唯一逻辑载体。
 - **`tyrchen/simple-zanzibar`（Rust, crates.io 0.2.1）**：本地 in-memory Zanzibar ReBAC 授权引擎（schema DSL / 关系元组 / check·expand·lookup / 一致性 token / 快照）。→ **P1 鉴权/多租户直接作为服务层依赖**（允许依赖；不破核心零依赖）。
 - **`qintopia-agent-studio/qintopia-agent-os`（TS monorepo）**：agent profile(allowed skills / forbidden actions)、registry(agents/skills/mcp/workflows/deploy 的 yaml 索引)、MCP adapters、workflows、deploy(smoke/rollback)。→ **P2/P4 借鉴治理结构**（不搬 TS 代码）。其"branch + Conventional Commits + PR + Release Please"协作模型与本项目 CONTRIBUTING 一致。
-- **`aeyakovenko/percolator`（Rust/Solana 风险引擎）**：Kani 证明工程化标杆——`[workspace.metadata.kani]` 配置、`kani-list.json` 清单、分解证明 + 诚实 INTRACTABLE-TIER 标注、property/fuzz 兜底、独立 `spec.md`(source of truth)。→ 借鉴其 **Kani 工程化与"独立规格+分解证明+诚实边界"**（见 `docs/KANI.md`、`scripts/kani.sh`）。
+- **`aeyakovenko/percolator`（Rust/Solana 风险引擎）**：Kani 证明工程化标杆——`[workspace.metadata.kani]` 配置、`kani-list.json` 清单、逐 harness 隔离 runner + 结果 TSV、分解证明 + 诚实 INTRACTABLE-TIER 标注、property/fuzz 兜底、参考模型差分对账（`reference_model_conformance`）、独立 `spec.md`(source of truth)。→ **已移植**：`crates/core/tests/proofs_gate.rs`（12 条 harness）、`crates/core/kani-list.json`、`scripts/kani.sh`、`proofs/kani_results.tsv`、`crates/core/tests/reference_model.rs`（见 `docs/KANI.md`）。
+- **`aeyakovenko/percolator-antt`（AnTT 形式化模型）**：User Promises（把结论写成全称命题）+ 反注水门禁 `slop_check.py`（前提必须可分类、不得引用不存在的定理）+ 非空洞见证 + STEP/TRACE 分层诚实标注。→ **已移植**：`proofs/promises.tsv` + `proofs/ledger.tsv` + `docs/PROMISES.md` + `scripts/proof_check.py`（`just proof-honesty`，含 7 个变异体自测）；Lean 侧补 7 条一般定理 + 4 条非空洞见证。

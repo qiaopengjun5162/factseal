@@ -1,9 +1,9 @@
 {
-  "done": 57,
-  "total": 133,
-  "pct": 42.9,
-  "commit": "6026a19",
-  "updated_at": "2026-12-19 21:34",
+  "done": 73,
+  "total": 136,
+  "pct": 53.7,
+  "commit": "d26dc22",
+  "updated_at": "2026-12-19 22:30",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -109,21 +109,21 @@
     },
     {
       "name": "17. P5-① 容器化 + 可复现构建 + 部署脚本/文档",
-      "done": 1,
+      "done": 2,
       "total": 3,
-      "pct": 33.3
+      "pct": 66.7
     },
     {
       "name": "18. P5-② 健康检查 / 限流 / 超时 + P99 基准 + 故障演练",
-      "done": 1,
-      "total": 4,
-      "pct": 25.0
+      "done": 2,
+      "total": 5,
+      "pct": 40.0
     },
     {
       "name": "19. 横切：验证证据与门禁可信度（贯穿 P1–P5）",
-      "done": 2,
-      "total": 7,
-      "pct": 28.6
+      "done": 3,
+      "total": 8,
+      "pct": 37.5
     },
     {
       "name": "20. 最终验收与需求覆盖对照",
@@ -133,9 +133,9 @@
     },
     {
       "name": "21. P1 MVP · A0：引入 `Storage` 抽象，消除「每请求 open Connection」（最高优先 · P1 首个落地）",
-      "done": 3,
+      "done": 5,
       "total": 5,
-      "pct": 60.0
+      "pct": 100.0
     },
     {
       "name": "22. P1 MVP · B0：WorkflowGuard 3 步闭环（按序逐步判 + 整链留痕 + 整体收据）",
@@ -145,15 +145,15 @@
     },
     {
       "name": "23. P1 MVP · A1：PostgreSQL 后端落地（`sqlx-postgres` 池 + migrations + fail-closed）",
-      "done": 0,
-      "total": 7,
-      "pct": 0.0
+      "done": 8,
+      "total": 8,
+      "pct": 100.0
     },
     {
       "name": "24. P1 MVP 收尾（A0/B0/A1 收尾，可选增强）",
-      "done": 0,
+      "done": 3,
       "total": 3,
-      "pct": 0.0
+      "pct": 100.0
     },
     {
       "name": "附录 C：架构决策新增任务",

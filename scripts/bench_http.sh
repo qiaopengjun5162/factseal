@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.." || exit 2
 cargo build -q --offline -p factseal-service --bin factseal-server 2>/dev/null || true
 DB=/tmp/factseal_bench.db; ADDR=127.0.0.1:8098; N=${1:-200}
 pkill -f factseal-server 2>/dev/null; sleep 0.3
-FACTSEAL_DB=$DB FACTSEAL_ADDR=$ADDR ./target/debug/factseal-server >/tmp/fsrvb.log 2>&1 &
+FACTSEAL_STORAGE=sqlite FACTSEAL_DB=$DB FACTSEAL_ADDR=$ADDR ./target/debug/factseal-server >/tmp/fsrvb.log 2>&1 &
 SRV=$!
 sleep 1
 : > /tmp/factseal_times.txt
