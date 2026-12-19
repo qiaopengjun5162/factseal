@@ -73,6 +73,35 @@ pub fn transition(
     }
 }
 
+/// 激活三层门禁失败原因（5.3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivationError {
+    /// 状态不是 proven。
+    NotProven,
+    /// 缺 proof_ref。
+    MissingProofRef,
+    /// 证明收据未绑定当前版本（stale）。
+    ReceiptStale,
+}
+
+/// 激活三层门禁（5.3）：状态=Proven ∧ proof_ref 非空 ∧ receipt 绑定当前版本 → Active。
+pub fn gate_active(
+    status: PolicyStatus,
+    proof_ref: Option<&str>,
+    receipt_bound: bool,
+) -> Result<PolicyStatus, ActivationError> {
+    if status != PolicyStatus::Proven {
+        return Err(ActivationError::NotProven);
+    }
+    if proof_ref.unwrap_or("").trim().is_empty() {
+        return Err(ActivationError::MissingProofRef);
+    }
+    if !receipt_bound {
+        return Err(ActivationError::ReceiptStale);
+    }
+    Ok(PolicyStatus::Active)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -113,6 +142,40 @@ mod tests {
         assert_eq!(
             transition(PolicyStatus::Active, PolicyEvent::Prove, true),
             Err(TransitionError::InvalidTransition)
+        );
+    }
+}
+
+#[cfg(test)]
+mod gate_active_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn three_layers_all_pass() {
+        assert_eq!(
+            gate_active(PolicyStatus::Proven, Some("lean+kani+parity"), true).unwrap(),
+            PolicyStatus::Active
+        );
+    }
+
+    #[test]
+    fn missing_or_stale_rejected() {
+        assert_eq!(
+            gate_active(PolicyStatus::Proven, Some(""), true),
+            Err(ActivationError::MissingProofRef)
+        );
+        assert_eq!(
+            gate_active(PolicyStatus::Proven, None, true),
+            Err(ActivationError::MissingProofRef)
+        );
+        assert_eq!(
+            gate_active(PolicyStatus::Proven, Some("x"), false),
+            Err(ActivationError::ReceiptStale)
+        );
+        assert_eq!(
+            gate_active(PolicyStatus::Draft, Some("x"), true),
+            Err(ActivationError::NotProven)
         );
     }
 }

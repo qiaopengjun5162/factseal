@@ -1,7 +1,7 @@
 {
-  "public_fns": 29,
+  "public_fns": 30,
   "referenced": 9,
-  "unreferenced_count": 20,
+  "unreferenced_count": 21,
   "unreferenced": [
     "check_file",
     "check_from",
@@ -11,6 +11,7 @@
     "default_audit_rules",
     "default_rules",
     "embedded",
+    "gate_active",
     "has_metadata",
     "is_allow",
     "is_block",

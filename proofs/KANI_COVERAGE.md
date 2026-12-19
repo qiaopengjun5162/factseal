@@ -2,9 +2,9 @@
 
 | 指标 | 值 |
 |---|---|
-| 源码 pub fn 总数 | 29 |
+| 源码 pub fn 总数 | 30 |
 | 在证据中出现的 | 9 |
-| 未出现的（可达性待审候选） | 20 |
+| 未出现的（可达性待审候选） | 21 |
 
 > 启发式线索，非精确调用图。未出现者需人工判断是否有 harness/测试覆盖。
 
@@ -18,6 +18,7 @@
 - `default_audit_rules`
 - `default_rules`
 - `embedded`
+- `gate_active`
 - `has_metadata`
 - `is_allow`
 - `is_block`
@@ -34,9 +35,9 @@
 <!-- reachability:begin -->
 ```json
 {
-  "public_fns": 29,
+  "public_fns": 30,
   "referenced": 9,
-  "unreferenced_count": 20,
+  "unreferenced_count": 21,
   "unreferenced": [
     "check_file",
     "check_from",
@@ -46,6 +47,7 @@
     "default_audit_rules",
     "default_rules",
     "embedded",
+    "gate_active",
     "has_metadata",
     "is_allow",
     "is_block",
