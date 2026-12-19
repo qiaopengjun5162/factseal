@@ -65,7 +65,13 @@
   td.seal{color:#c9caff} .t-allow{color:var(--ok)} .t-block{color:var(--bad)} .t-review{color:var(--warn)}
   .mets{display:flex;gap:10px;margin-bottom:12px}.metb{border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:var(--panel2)}
   .foot{max-width:1200px;margin:0 auto;padding:6px 24px 30px;color:var(--mut);font-size:12px}
-  @media(max-width:900px){.scroll,.invoice{grid-column:span 12}.cols3{grid-template-columns:1fr}}
+  .proofgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .proofgrid .pg{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel2)}
+  .proofgrid .pg b{display:block;color:#c7f9d8;font-size:13px;margin-bottom:4px}
+  .proofgrid .pg span{color:var(--mut);font-size:12px}
+  .cmdline{margin-top:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--mut);border-top:1px dashed var(--line);padding-top:10px}
+  .cmdline b{color:#c9caff}
+  @media(max-width:900px){.proofgrid{grid-template-columns:1fr 1fr}}{.scroll,.invoice{grid-column:span 12}.cols3{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -125,6 +131,16 @@ cmd_extra_deny = production-db, drop-all</textarea>
         </div>
         <table><thead><tr><th>#</th><th>操作</th><th>结论</th><th>封签 v1（前12）</th></tr></thead><tbody id="log"><tr><td colspan="4" style="color:#8a94a6">（尚无记录）</td></tr></tbody></table>
       </div>
+    </section>
+    <section class="card" style="grid-column:span 12">
+      <p class="eyebrow">③ 凭什么可信（不是随便说）</p>
+      <div class="proofgrid">
+        <div class="pg"><b>Lean 独立规格 + 穷举对账</b><span>50 组组合：独立规格 == Rust 实现（抓"实现把 &gt; 写成 &gt;="这类 bug）</span></div>
+        <div class="pg"><b>Kani 有界证明</b><span>内核对任意输入不 panic、结论必属三态；退款超额必拦</span></div>
+        <div class="pg"><b>evidence 八门禁</b><span>测试·golden·对账·三端一致·守卫·前端纯壳·架构</span></div>
+        <div class="pg"><b>三端同源封签</b><span>CLI = MCP = Web，同一操作同一封签，任何人可重算</span></div>
+      </div>
+      <div class="cmdline">不信？自己复核：<b>cargo kani</b> · <b>lake build &amp;&amp; lake exe parity</b> · <b>just accept</b></div>
     </section>
   </main>
 </div>
