@@ -14,6 +14,7 @@ use tower_http::cors::CorsLayer;
 
 use crate::auth::Auth;
 use crate::store::AuditStore;
+use crate::workflow::{self, WorkflowStep};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -228,6 +229,77 @@ pub async fn rollback(
     Ok(Json(view_of(ver, &p)))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct WorkflowStepReq {
+    pub label: String,
+    pub op_type: String,
+    pub amount_cents: i64,
+    pub contains_pii: bool,
+}
+#[derive(Debug, Deserialize)]
+pub struct WorkflowReq {
+    pub steps: Vec<WorkflowStepReq>,
+}
+
+pub async fn workflow_check(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<WorkflowReq>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let (tenant, user) = tenant_user(&headers);
+    match st.auth.can("tenant", &tenant, "member", &user) {
+        Ok(true) => {}
+        Ok(false) | Err(_) => return Err(StatusCode::FORBIDDEN),
+    }
+    let policy = st
+        .policy
+        .lock()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .clone();
+    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let chain_in = store
+        .all_by_tenant(&tenant)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let wsteps: Vec<WorkflowStep> = body
+        .steps
+        .iter()
+        .map(|x| WorkflowStep {
+            label: x.label.clone(),
+            op_type: x.op_type.clone(),
+            amount_cents: x.amount_cents,
+            contains_pii: x.contains_pii,
+        })
+        .collect();
+    let (res, _ch) = workflow::run(&tenant, &wsteps, &policy, &chain_in);
+    // 逐步落库（仅实际执行的步）
+    for (so, sr) in wsteps.iter().zip(res.steps.iter()) {
+        if sr.verdict != "SKIPPED" {
+            store
+                .append(
+                    &format!("[{}] {} {} -> {}", tenant, so.label, so.op_type, sr.verdict),
+                    &tenant,
+                )
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        }
+    }
+    let steps_json: Vec<serde_json::Value> = res
+        .steps
+        .iter()
+        .map(|x| {
+            serde_json::json!({
+                "seq": x.seq, "label": x.label, "verdict": x.verdict, "seal": x.seal
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({
+        "verdict": res.verdict.tag(),
+        "overall_seal": res.overall_seal,
+        "receipt": res.receipt,
+        "steps": steps_json,
+        "anchor": res.anchor.map(|a| serde_json::json!({"len": a.len, "head_seal": a.head_seal})),
+    })))
+}
+
 pub fn build(db_path: &str) -> Result<Router, String> {
     let mut auth = Auth::new_default()?;
     auth.grant("tenant:default#member@user:alice")?;
@@ -251,6 +323,7 @@ pub fn build(db_path: &str) -> Result<Router, String> {
         .route("/policy", get(get_policy).put(put_policy))
         .route("/policy/versions", get(policy_versions))
         .route("/policy/rollback", post(rollback))
+        .route("/workflow/check", post(workflow_check))
         .with_state(state)
         .layer(CorsLayer::permissive()))
 }
@@ -268,13 +341,15 @@ mod tests {
     use axum::http::HeaderValue;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     fn temp_db() -> String {
+        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let n = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         std::env::temp_dir()
-            .join(format!("fsv_{}_{}.db", std::process::id(), n))
+            .join(format!("fsv_{}_{}_{}.db", std::process::id(), n, c))
             .to_string_lossy()
             .to_string()
     }
@@ -427,6 +502,42 @@ mod tests {
         )
         .await;
         assert!(ok.is_ok());
+        let _ = std::fs::remove_file(db);
+    }
+    #[tokio::test]
+    async fn workflow_check_three_steps_blocks() {
+        let db = temp_db();
+        let st = state(&db);
+        let body = WorkflowReq {
+            steps: vec![
+                WorkflowStepReq {
+                    label: "审批".into(),
+                    op_type: "refund".into(),
+                    amount_cents: 0,
+                    contains_pii: false,
+                },
+                WorkflowStepReq {
+                    label: "退款".into(),
+                    op_type: "refund".into(),
+                    amount_cents: 5_000_000,
+                    contains_pii: false,
+                },
+                WorkflowStepReq {
+                    label: "通知".into(),
+                    op_type: "export".into(),
+                    amount_cents: 0,
+                    contains_pii: false,
+                },
+            ],
+        };
+        let r = workflow_check(State(st.clone()), headers("alice"), Json(body))
+            .await
+            .unwrap();
+        assert_eq!(r.0["verdict"], "block");
+        assert_eq!(r.0["steps"][2]["verdict"], "SKIPPED");
+        // 只落 2 条链
+        let store = AuditStore::open(&db).unwrap();
+        assert_eq!(store.all_by_tenant("default").unwrap().len(), 2);
         let _ = std::fs::remove_file(db);
     }
 }
