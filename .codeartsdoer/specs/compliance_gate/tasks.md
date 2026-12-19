@@ -315,7 +315,7 @@ P0（已完成基线，守护零退步）
 > **阶段 Done**：证据收据绑定 source_hash 且源码变更即 stale；门禁负向覆盖双向对账；自研门禁能红不误报；供应链三项扫描阻断；P0 五门禁零退步。
 
 - [x] **19.1 【移植】moonpub gates/evidence/gitleaks/pre-commit 全套**（P1）｜依赖：1.7｜来源：**moonpub**。接入 gates 清单/evidence 收据/gitleaks/pre-commit。验收：提交含疑似密钥被阻断。**【§2.15.5 补强 · 单一事实源派生 + CI `--all-files` 强制】**（据实校正：本项 [x] 仅代表基础接入已完成；「门禁清单单一事实源 + 钩子/`just check`/CI 三者同源派生 + CI 无条件 `--all-files`」的补强要求由新增 **19.8** 承载并验收，**不在本项虚勾**）。
-- [ ] **19.2 证据收据扩展 `source_hash/test_count/coverage_floor/stale`**（P1）｜依赖：19.1｜来源：**moonpub**（对齐 `spec §8.6`）。证据单调性（新测试数不低于峰值，例外需理由）。验收：删测未声明理由→拒绝签发。
+- [x] **19.2 证据收据扩展 `source_hash/test_count/coverage_floor/stale`**（P1）｜依赖：19.1｜来源：**moonpub**（对齐 `spec §8.6`）。证据单调性（新测试数不低于峰值，例外需理由）。验收：删测未声明理由→拒绝签发。
 - [x] **19.3 门禁负向覆盖双向对账 `coverage.toml`**（P1）｜依赖：19.1｜来源：**moonpub**。每个门禁登记负向样本，清单↔检查链一一对应。验收：新增门禁未登记负向样本→对账失败。
 - [x] **19.4 变异测试 + 零依赖属性测试**（P2）｜依赖：2.2、15.x｜来源：**moonpub** mutants。对 `merge_verdicts`/`parse` 关键分支变异，存活=失败；手写伪随机固定种子属性测试。验收：注入等价偏移→存活并判失败。
 - [x] **19.5 `gitleaks`/`cargo-deny`/`typos` 三项扫描**（P1）｜依赖：19.1｜来源：**moonpub**。验收：植入假密钥/未登记 action/错拼→对应检查失败。**【§2.15.5 补强 · 纳入 `gates.toml` 单一事实源 + CI `--all-files` 强制】**（据实校正：本项 [x] 仅代表三项扫描已具备；将其登记进唯一 `gates.toml` 清单并由本地钩子/`just check`/CI 同源派生、CI 无条件 `--all-files` 跑的补强由新增 **19.8** 承载并验收，**不在本项虚勾**）。
