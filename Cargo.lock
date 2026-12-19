@@ -31,6 +31,10 @@ name = "factseal-evidence"
 version = "0.1.0"
 
 [[package]]
+name = "factseal-service"
+version = "0.1.0"
+
+[[package]]
 name = "factseal-web-wasm"
 version = "0.1.0"
 dependencies = [

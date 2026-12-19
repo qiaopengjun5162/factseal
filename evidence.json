@@ -1,6 +1,6 @@
 {
-  "commit": "0e016db",
-  "generated_at": "2026-12-19T11:06:06Z",
+  "commit": "9cd7ab4",
+  "generated_at": "2026-12-19T11:13:19Z",
   "required_all_pass": true,
   "gates": [
     {"name": "tests", "status": "pass"},
@@ -9,6 +9,7 @@
     {"name": "three-way-e2e", "status": "pass"},
     {"name": "guard-e2e", "status": "pass"},
     {"name": "web-test", "status": "pass"},
-    {"name": "pure-shell", "status": "pass"}
+    {"name": "pure-shell", "status": "pass"},
+    {"name": "check-arch", "status": "pass"}
   ]
 }

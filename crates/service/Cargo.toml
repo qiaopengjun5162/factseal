@@ -1,0 +1,12 @@
+[package]
+name = "factseal-service"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+description = "生产服务层（鉴权/持久化审计/策略/HTTP/运维）；允许引依赖，但不得被核心反向依赖"
+
+[dependencies]
+
+[lints]
+workspace = true

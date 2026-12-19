@@ -44,6 +44,12 @@ cmd  = "node web/pure_shell_check.mjs"
 required = true
 
 [[gate]]
+name = "check-arch"
+desc = "架构门禁：核心零依赖 / web-wasm 仅 wasm-bindgen / 核心不依赖服务层"
+cmd  = "bash scripts/check_arch.sh"
+required = true
+
+[[gate]]
 name = "kani"
 desc = "内核 total / 退款超额必拦（有界模型检查，较慢）"
 cmd  = "cd crates/core && CARGO_TARGET_DIR=/tmp/factseal-kani cargo kani"
