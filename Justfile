@@ -67,6 +67,9 @@ pure-shell:
 check-arch:
 	bash scripts/check_arch.sh
 
+# 本地模拟 CI（与 .github/workflows/ci.yml 对齐）
+ci: build test-cargo check-arch guard-e2e pure-shell web-test
+
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
 	cd web && python3 -m http.server 8765
