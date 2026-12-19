@@ -52,6 +52,10 @@ golden-record:
 web-test:
 	node --test web/web.test.mjs
 
+# guard 端到端（命令/数据流/文件，CLI+MCP）
+guard-e2e:
+	bash scripts/guard_e2e.sh
+
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
 	cd web && python3 -m http.server 8765
@@ -72,10 +76,10 @@ clippy:
 	cargo clippy --workspace --all-targets   # unwrap/expect/panic 仅告警（warn 级），不阻断
 
 # 一键本地门禁（push 前）
-check: fmt-check clippy test parity e2e golden web-test
+check: fmt-check clippy test parity e2e golden web-test guard-e2e
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
-full: build test parity e2e golden web-test
+full: build test parity e2e golden web-test guard-e2e
 
 # 生成验证证据（跑必过门禁 -> evidence.json）
 evidence:

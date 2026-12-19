@@ -1,11 +1,12 @@
 {
-  "commit": "ce2ba85",
-  "generated_at": "2026-12-19T08:41:47Z",
+  "commit": "7ff7431",
+  "generated_at": "2026-12-19T09:04:28Z",
   "required_all_pass": true,
   "gates": [
     {"name": "tests", "status": "pass"},
     {"name": "golden", "status": "pass"},
     {"name": "lean-parity", "status": "pass"},
-    {"name": "three-way-e2e", "status": "pass"}
+    {"name": "three-way-e2e", "status": "pass"},
+    {"name": "guard-e2e", "status": "pass"}
   ]
 }
