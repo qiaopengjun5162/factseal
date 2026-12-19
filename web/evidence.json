@@ -1,6 +1,6 @@
 {
-  "commit": "ca9a976",
-  "generated_at": "2026-12-19T11:32:53Z",
+  "commit": "25780ba",
+  "generated_at": "2026-12-19T11:34:49Z",
   "required_all_pass": true,
   "gates": [
     {"name": "tests", "status": "pass"},

@@ -10,6 +10,7 @@ pub mod flowguard;
 pub mod gate;
 pub mod policy;
 pub mod receipt;
+pub mod redact;
 
 // 一、数据集体检：声明字段数 vs 实际列数（原有能力）
 // ============================================================
