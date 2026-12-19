@@ -132,3 +132,12 @@ stage = "ci"
 scope = "all-files"
 required = false
 slow = true
+
+[[gate]]
+name = "proof"
+desc = "形式化一键门禁：无 sorry/admit/未登记公理 + 证据反注水 + Lean 编译（慢）"
+cmd = "bash scripts/proof_honesty.sh"
+stage = "ci"
+scope = "all-files"
+required = true
+slow = true

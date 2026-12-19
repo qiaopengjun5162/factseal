@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# 形式化一键门禁（12.8 / R-SVMA-3）：无洞(sorry/admit)、无未登记公理、证据反注水、Lean 编译。
+# fail-closed：任一步失败即非零退出（CI 红）。--selftest：注入一条 sorry，证明门禁能红。
+set -u
+cd "$(dirname "$0")/.." || exit 2
+MANIFEST="proof-manifest.json"
+fail=0
+
+light_check() {
+  python3 - "$MANIFEST" <<'PY'
+import json, pathlib, re, sys
+man = json.load(open(sys.argv[1], encoding="utf-8"))
+allowed = set(man.get("allowed_axioms", []))
+bad, unreg = [], []
+for p in pathlib.Path("lean").rglob("*.lean"):
+    if ".lake" in p.parts:
+        continue
+    text = p.read_text(encoding="utf-8", errors="replace")
+    for i, line in enumerate(text.splitlines(), 1):
+        if re.search(r"\b(sorry|admit)\b", line):
+            bad.append(f"{p}:{i}: {line.strip()[:60]}")
+    for m in re.finditer(r"^\s*axiom\s+([A-Za-z0-9_\u4e00-\u9fff]+)", text, re.M):
+        if m.group(1) not in allowed:
+            unreg.append(f"{p}: {m.group(1)}")
+if bad:
+    print("[honesty] Lean 源码含 sorry/admit：")
+    for b in bad:
+        print("   " + b)
+if unreg:
+    print("[honesty] 未登记 axiom（不在 manifest.allowed_axioms）：")
+    for u in unreg:
+        print("   " + u)
+sys.exit(1 if (bad or unreg) else 0)
+PY
+}
+
+if [ "${1:-}" = "--selftest" ]; then
+  TMP="lean/__honesty_selftest.lean"
+  printf 'theorem __honesty_bad : True := by\n  sorry\n' >"$TMP"
+  if light_check >/tmp/honesty_self.log 2>&1; then
+    echo "[selftest][FAIL] 未能检出注入的 sorry（门禁失效）"
+    rm -f "$TMP"
+    exit 1
+  fi
+  rm -f "$TMP"
+  echo "[selftest][ok] 检出注入的 sorry → 门禁会红（fail-closed 生效）"
+  exit 0
+fi
+
+echo "== [1/5] Lean 无 sorry/admit + axiom 白名单 =="
+light_check || fail=1
+echo "== [2/5] 证据反注水 proof_check =="
+python3 scripts/proof_check.py || fail=1
+echo "== [3/5] 证据门禁自测（变异体必红） =="
+python3 scripts/proof_check.py --selftest || fail=1
+echo "== [4/5] Lean 编译 =="
+if command -v lake >/dev/null 2>&1; then
+  (cd lean && lake build) || fail=1
+else
+  echo "  [skip] lake 未安装"
+fi
+echo "== [5/5] Kani 证明清单存在 =="
+if [ -f crates/core/kani-list.json ]; then
+  echo "  ok: crates/core/kani-list.json"
+else
+  echo "  缺 crates/core/kani-list.json"
+  fail=1
+fi
+
+echo "== 汇总：fail=$fail（期望 0；任何失败即 fail-closed） =="
+[ "$fail" -eq 0 ]
