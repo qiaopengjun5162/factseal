@@ -1611,6 +1611,10 @@ stop
 | **优雅关闭（E13）** | 收到 SIGTERM（在途判定） | 在途收尾、无半写留痕、无 allow 泄漏 | — | R-EXT-6 / §2.15.3 |
 | **启停兜底（E12）** | stop（PID 丢失/端口占用） | 端口释放、残留进程被清理、无端口冲突 | macOS/Linux | R-EXT-5 / §2.15.4 |
 | **门禁单一事实源（E10）** | 本地/CI 检查集一致性；`--no-verify` 提交 | 三处同源一致、坏提交 CI 仍红、钩子安装可验证 | 离线 | R-EXT-4 / §2.15.5 |
+| **证明链分层（N1）** | receipt 的 `proof_chain[]` 覆盖 L0–L6 每层 `covered_by`+`quantification`+`axioms`+`per`；有界/样例层如实标注 | 结构齐备、量化范围如实、无「有界/样例→全称」夸大 | — | R-SVMA-1 / §2.16.1 |
+| **简化清单（N2）** | `simplifications[]` 基线+版本增量逐项含 内容/理由/影响/承担者；削弱声明的项已对应降级标注 | 三要素齐、声明降级一致、无削弱未标注 | — | R-SVMA-2 / §2.16.2 |
+| **无洞/无未登记公理门禁（N4）** | 注入 `sorry`/`admit`/未登记 `axiom`/漏跑声明 → `proof_honesty.sh` exit≠0 且 CI 红；manifest 与实数一致→exit 0 | fail-closed 硬 exit；`--selftest` 造上述偏差必红 | 离线 / CI | R-SVMA-3 / §2.16.3 |
+| **证明↔版本/规则组合绑定（N8）** | active 版本缺本版本 receipt 或 `rule_set_hash`/`policy_version` 不符→拒绝 active；旧 receipt 覆新版本→拒 | 绑定一致；stale 即失败、禁止跨版本复用 | — | R-SVMA-4 / §2.16.4 |
 
 
 ### 2.14.2 阶段切片（MVP 落地顺序，可拆任务）
@@ -1874,6 +1878,316 @@ HalfOpen --> Open : 任一探测失败
 | ⑥诚实边界 | **不破** | 熔断/超时/门禁标注为工程保证（非形式化）；不宣称「证明通过=合规无疑」 |
 
 > 本章诚实边界：熔断、双层超时、统一错误、优雅关闭、PID 脚本、单一门禁事实源均为**工程保证（非形式化）**；其正确性由单测/演练/CI 对账保证，不改变核心判定与封签的形式化保证范围。
+
+## 2.16 svm-antt 形式化纪律落地（spec §5.13 采纳项 N1/N2/N4/N8）
+
+> **定位**：把 svm-antt 的**方法论/结构**落为 factseal 的可执行技术设计。与 §2.15 同性质横切增补，**不改既有 P0–P5 编号语义**，只在既有 tasks（12.x / 5.3 / 5.7 / 19.8 / 20.3）内新增/补强。
+> **工具边界（贯彻 spec §5.13 总则）**：svm-antt 用 AnTT/Rattle（Haskell 证明检查器），factseal 用 **Lean + Kani**；**只借方法论与证明链结构，绝不引入 AnTT/Rattle 或任何外部证明工具链**（X-SVM-1，破红线①断网可 build 即拒绝）。
+> **落地层次（不破红线）**：N1/N2/N4/N8 全部落在 **proof receipt / 门禁脚本 / 文档** 层（开发期与证据层产物），**不进 `core`/`evidence` 运行时依赖**；判定/封签仍走唯一 `core::decide`/`canonical_op`/`evidence`；门禁失败一律 fail-closed（红/阻断，绝不默认放行）。
+> **复用底座（不重造）**：`lean/GateSpec.lean`（全称定理 P1–P3）+ `lean/Parity.lean` + `crates/core/tests/rule_parity.rs`（50 组合穷举对账）+ `crates/core/tests/proofs_gate.rs`+`crates/core/kani-list.json`+`scripts/kani.sh`（12 条 Kani）+ `scripts/proof_check.py`（承诺↔证据↔源码三方 + no `sorry`/`admit` + `--selftest` 7 变异体）+ `proofs/{promises,ledger,kani_results}.tsv` + `docs/PROMISES.md`（四层证据/不承诺）+ `scripts/evidence.sh`（`evidence.json`）。本节的增补是把这些既有能力**显式结构化**为：分层证明链表、可机器核对的简化清单、无洞/无未登记公理的一键硬门禁、证明与策略版本/规则组合的强绑定。
+
+### 2.16.0 采纳项 → 设计小节 → tasks 映射总表
+
+| # | 采纳项（spec §5.13.1） | 本设计小节 | 核心产物 | tasks 映射 | 需求 |
+|---|---|---|---|---|---|
+| N1 | 证明链分层 + 量化范围表 | §2.16.1 | `docs/PROOF_CHAIN.md` + `ProofReceipt.proof_chain[]` | 12.1（补）、**12.7（新增）**、5.7、20.3 | R-SVMA-1 |
+| N2 | 未建模/简化显式清单 | §2.16.2 | `ProofReceipt.simplifications[]`（基线+版本增量） | 12.1（补）、**12.7（新增）**、20.3、§3 | R-SVMA-2 |
+| N4 | 一键门禁「无洞/无未登记公理」+ claim manifest | §2.16.3 | `scripts/proof_honesty.sh` + `proof-manifest.json` | **12.7（新增）**、12.2/12.3/12.4（补）、19.8（补） | R-SVMA-3 |
+| N8 | 证明与策略版本/规则组合严格绑定 | §2.16.4 | `ProofReceipt` 增 `policy_version/source_hash/rule_set_hash/proof_tool_version/manifest_hash` + evidence 绑定校验 | 12.1/12.5（补）、**12.8（新增）**、5.3（补） | R-SVMA-4 |
+
+### 2.16.1 N1 · 证明链分层 + 量化范围表
+
+#### 2.16.1.1 分层上下文（部署/组件视图）
+
+factseal 的验证链与 svm-antt 的「model→程序→编译指令→optimizer→CPI→runtime/计量→逐程序组合」同构，映射为下列 7 层（**每层只显示覆盖物与接口，不显示内部结构**）：
+
+```plantuml
+@startuml
+skinparam componentStyle rectangle
+package "L0 独立规格（Lean）" {
+  [GateSpec.decide / 全称定理] as L0
+}
+package "L1 实现忠实（穷举对账）" {
+  [Parity.lean ↔ rule_parity.rs] as L1
+}
+package "L2 决策内核（Kani）" {
+  [decide_code / decide_with_cap_code] as L2
+}
+package "L3 判定门面" {
+  [decide / decide_with_policy] as L3
+}
+package "L4 canonical 封签" {
+  [canonical_op + evidence::seal/entry_seal] as L4
+}
+package "L5 三端产物" {
+  [CLI / MCP / WASM / HTTP] as L5
+}
+package "L6 服务层编排/存储" {
+  [server / storage / workflow] as L6
+}
+L0 --> L1 : 穷举对账（per_proof）
+L1 --> L2 : 规格==实现（per_proof）
+L2 --> L3 : 内核→三态理由（per_call）
+L3 --> L4 : 判定字段→规范字节（per_call）
+L4 --> L5 : 同源编译+逐字节（per_build）
+L5 --> L6 : 判定/封签复用（per_call）
+note bottom of L2 : 有界模型（bounded_model），禁称"对所有输入"
+note bottom of L5 : golden/e2e 样例级（sampled）
+@enduml
+```
+
+#### 2.16.1.2 每层覆盖工具 / 量化范围 / 公理状态 / 量化周期
+
+**量化范围 `quantification.scope` 枚举**（严格区分，禁止把有界/样例表述为全称）：
+- `forall_inputs`：全称命题（Lean 对任意整数/布尔成立）；
+- `exhaustive_domain`：对穷举事实域**全组合**（当前 5×5×2=50，扩展后 `2^k`）逐行对账；
+- `bounded_model`：Kani 有界模型检查（i64 符号化、CBMC 有界，配参考模型差分）；
+- `sampled`：golden/e2e/契约样例集（只对测过的域成立）。
+
+**量化周期 `per` 枚举**（对应 svm-antt「对每个程序证明一次 vs 每程序都成立」）：
+- `per_proof`：证明对象是「某规格版本/某规则组合」，**证明一次覆盖其整个输入域**；对象（规格/规则组合）变更即须重证（由 N8 绑定）；
+- `per_build`：每次构建/发布重跑一次产物级证明（e2e/golden 逐字节），运行期复用同一编译产物逻辑；
+- `per_call`：每次判定调用都执行，其正确性由上层 `per_proof` 的证明担保——**调用不重证，但每次调用都落入被证输入域**。
+
+| 层 | 名称 | 产物/代码位置 | 覆盖工具 | 量化范围 | 公理状态 | per | 关联承诺 |
+|---|---|---|---|---|---|---|---|
+| L0 | 独立规格语义 | `lean/GateSpec.lean` | Lean 全称定理 | `forall_inputs`（`∀ amount:Int pii:Bool`） | `kernel+stdlib`（+白名单扩展） | `per_proof` | P1–P5 |
+| L1 | 实现忠实（规格↔实现） | `lean/Parity.lean`、`lean/parity_table.csv`、`rule_parity.rs` | 穷举对账 | `exhaustive_domain`（50→2^k 全组合） | 无（纯计算） | `per_proof` | P9、P18 |
+| L2 | 决策内核 | `gate.rs::decide_code`/`decide_with_cap_code` | Kani + 参考模型差分 | `bounded_model`（i64 符号化；无循环，配差分 T01） | 无（CBMC 求解器属 TCB，§3.3） | `per_proof` | P1–P8、P10 |
+| L3 | 判定门面 | `gate.rs::decide`/`decide_with_policy` | 参考模型差分 + 属性测试 + golden | `sampled`+差分（字符串翻译非全称，靠 L2 全称内核） | 无 | `per_call` | P11、P18 |
+| L4 | canonical 封签 | `gate.rs::canonical_op` + `evidence::seal/entry_seal` | 标准向量 + 属性（单射/channel 无关/可复算） | `sampled`（标准向量）+ 属性（单射） | 无 | `per_call` | P16、P19 |
+| L5 | 三端产物同源 | CLI/MCP/WASM/HTTP + `scripts/e2e_parity.js` + golden | golden + e2e 逐字节 | `sampled`（golden 用例逐字节） | 无 | `per_build` | P12、P22 |
+| L6 | 服务层编排/存储 | `service`（server/storage/workflow） | 契约测试 + 双后端对账 + 演练 | `sampled`（契约测试域，**工程保证**） | 无 | `per_call` | P23、§2.13 |
+
+> **诚实口径**：L0 为 `forall_inputs`、L1 为 `exhaustive_domain`、L2 为 `bounded_model`、L3–L6 为 `sampled`——**只有 L0 是全称，L2 是"有界"**。任何对外材料/收据不得把 L2/L5 的有界/样例结论表述为"对所有输入证明"（R-SVMA-1 a）。
+
+#### 2.16.1.3 `docs/PROOF_CHAIN.md` 结构与字段
+
+`docs/PROOF_CHAIN.md` 为**人工可读**的证明链权威文档，采用「机读生成块 + 固定说明」两种内容，防手改漂移：
+
+- **文件骨架**：
+  1. `# 证明链分层与量化范围`（标题 + 定位说明，固定）；
+  2. `<!-- proof-chain:begin (generated by scripts/proof_check.py --write-chain; do not edit) -->`；
+  3. 分层表（列：层 / 名称 / 覆盖工具 / 量化范围 / 公理状态 / per / 关联承诺 / 证据 ID），**由 `proofs/promises.tsv`+`ledger.tsv`+`proof-manifest.json` 生成**；
+  4. 生成统计行（各 `covered_by` 计数、`forall/bounded/sampled` 分布）；
+  5. 诚实边界块（引 §3，明确 L2 有界、L5 样例、禁止夸大）；
+  6. `<!-- proof-chain:end -->`；
+  7. 尾部「如何复核」命令块（`bash scripts/proof_honesty.sh`）。
+- **每层机读字段**（进 `ProofReceipt.proof_chain[]`，与 md 表逐项一致）：
+
+```json
+{
+  "layer": "L2_kernel",
+  "name": "决策内核 total/承诺",
+  "artifact": ["crates/core/src/gate.rs"],
+  "covered_by": "kani",
+  "quantification": { "scope": "bounded_model", "detail": "i64 符号化；无循环; 配参考模型差分 T01" },
+  "axioms": [],
+  "per": "per_proof",
+  "status": "PROVED",
+  "evidence": ["K01", "K02", "T01"]
+}
+```
+
+- **`covered_by` 枚举**：`lean | kani | parity | golden | e2e | test | contract`（与既有 `ledger.kind` 对齐并扩展 `e2e/contract`）。
+- **一致性约束**：`PROOF_CHAIN.md` 生成块的新鲜度由 `proof_check.py --write-chain` 保证；`ProofReceipt.proof_chain[]` 必须与生成块逐层一致，缺层/多层/量化范围不符 → 门禁红（§2.16.3）。
+
+### 2.16.2 N2 · 未建模/简化显式清单（simplifications）
+
+在 §3「诚实标注」的 TCB/明确不覆盖之上，收敛为**结构化 `simplifications[]`**，粒度采用「**项目基线 + 版本增量**」（默认假设·待最终确认，见 §2.16.5）。它与「可信基（TCB）」「明确不覆盖」**分栏并列**，不混用。
+
+#### 2.16.2.1 基线清单（项目级，随仓库固定）
+
+| id | 简化/未建模了什么 | 为什么（技术边界） | 影响哪些声明/能力 | 承担者 |
+|---|---|---|---|---|
+| **S1** | `channel` 不参与判定、不进 canonical 封签 | 三端同源需与来源无关（`canonical_op` 只钉 op/金额/PII） | P12 三端同封签**依赖**此简化 | 规格作者 |
+| **S2** | 负金额 fail-closed 在门面 `decide_with_cap`，非规格 `GateSpec` | Lean 规格域为任意整数，符号检查由 Rust 门面实现 | P6 由门面 + Kani `proof_negative_amount_never_allows` 保证；规格未建模该分支 | 门面层 |
+| **S3** | 审计链不防整段截尾 | `evidence::chain::verify` 仅保证链内自洽 | P20（防删尾靠 receipt `chain_len/head_seal` 锚点 + 外部锚定） | 运维/外部锚定 |
+| **S4** | `cmdguard`/`flowguard` 规则层未纳入 Lean | 属规则/启发式，稳定语义可分阶段迁入 | P13/P14/P15/P21 为 `HEURISTIC`，**不构成形式化保证** | 规则层（不证） |
+| **S5** | 服务层/存储/工作流编排为非形式化 | 工程保证、非纯函数、依赖 IO | 存储/WorkflowGuard 正确性靠契约测试/演练 | 服务层 |
+| **S6** | 不建模 CU/gas 计量模型 | 判定内核为无状态纯函数，无计量概念（X-SVM-2） | 停机性由 Kani total + P99（18.3）覆盖（N5） | — |
+| **S7** | 工具链自身（rustc/Lean/Kani/CBMC）不证 | 属 TCB 可信基 | 见 §3.1/§3.3 | 工具链 |
+
+#### 2.16.2.2 版本增量清单
+
+- 每个策略版本可在其 `ProofReceipt.simplifications[]` 追加 `{ "id": "S-<ver>-<n>", "baseline_ref": "Sx", ... }` 的**版本特有简化**（如某版本引入新的规则参数近似）。
+- 增量项同样含「内容/理由/影响/承担者」四要素；**若某增量简化削弱了某声明强度，对应 `promises.tsv` 的该承诺须相应降级**（`PROVED→TESTED` 或标注 `ASSUMED`），门禁校验降级一致性。
+
+#### 2.16.2.3 与 `ProofReceipt` 的关系
+
+- `ProofReceipt.simplifications[]` = **基线引用**（`S1..S7`，按需列）+ **版本增量**（若有）。
+- **可机器核对**：门禁校验（a）每个被引用基线 id 在 `docs/PROOF_CHAIN.md`/`PROMISES.md` 存在；（b）标记"削弱声明"的简化项，其对应承诺状态已降级；（c）`assumed` 栏非空且与简化/不覆盖不矛盾。
+- 与现有 `receipt.rs` 三栏（`proven/assumed/not_covered`）的关系：三栏是**判定收据**（运行期，零依赖手写）；`simplifications[]` 是**证明收据**（生成期，脚本产出 JSON）——两者分属运行期/证据期，字段互相引用（`assumed` 可引用 `S*` id），但**不合并、不互替**。
+
+### 2.16.3 N4 · 一键门禁「无洞/无未登记公理」+ claim manifest
+
+#### 2.16.3.1 `scripts/proof_honesty.sh` 聚合流水线（fail-closed）
+
+一条命令 `bash scripts/proof_honesty.sh` 给出**可机器判定**的 exit 结论：**exit 0 当且仅当**下列每步皆通过，任一失败即非零（严格 `set -euo pipefail`，绝不吞错）：
+
+| 步 | 命令 | 校验内容 | 未装机策略 |
+|---|---|---|---|
+| 1 | `cd lean && lake build` | Lean 全量编译（含 GateSpec/Parity 定理） | SKIP 但记 `unverified`；CI 必装 |
+| 2 | `python3 scripts/proof_check.py` | no `sorry`/`admit` + 承诺↔证据↔源码三方 + parity 行数 + README 新鲜度（既有） | 必须通过 |
+| 3 | `python3 scripts/proof_check.py --axioms` | **新增**：`axiom`/`native_decide`/`bv_decide` 对照 `proof-manifest.json` 白名单 + claim 集合相等（见 2.16.3.3） | 必须通过 |
+| 4 | `cargo test -p factseal-core --test rule_parity` | 规格↔实现穷举对账（50→2^k） | 必须通过 |
+| 5 | `bash scripts/kani.sh` | 12 条 harness 无 `FAIL`/`TIMEOUT`（已 PASS 复用） | 未装机→读 `offline_archives` 存档，否则 fail-closed 阻断 |
+
+- **`--selftest` 扩展**：在既有 7 变异体基础上增 3 类——注入未登记 `axiom`、注入 `native_decide` 未登记、manifest 漏声明某 theorem/harness——三者**必须令门禁红**（证明"门禁本身不是摆设"）。
+
+#### 2.16.3.2 `proof-manifest.json`（claim/proof 清单，显式声明）
+
+显式登记「被证声明集合 + 允许公理白名单 + trusted 扩展 + 工具版本下限」，是「无未登记公理」判定的唯一事实源（默认假设·待最终确认，见 §2.16.5）：
+
+```json
+{
+  "schema_version": "1",
+  "claims": {
+    "P1": { "lean": ["refund_over_cap_blocks"], "kani": ["proof_refund_over_cap_blocks"], "parity": true }
+  },
+  "lean": {
+    "allowed_axioms": ["Classical.choice", "propext", "Quot.sound"],
+    "allowed_trusted_extensions": ["native_decide", "bv_decide"]
+  },
+  "kani": { "manifest_ref": "crates/core/kani-list.json" },
+  "tools": { "lean": ">=4", "kani": ">=0.68.0", "cbmc": ">=6" },
+  "offline_archives": ["proofs/kani_results.tsv"]
+}
+```
+
+- `claims` 与 `proofs/promises.tsv` 承诺 id 对齐；每项登记其 Lean 定理名、Kani harness 名、是否参与 parity。
+- `allowed_axioms`：Lean 内核/标准库公理常量名白名单（非项目自定义 `axiom`）；`allowed_trusted_extensions`：**显式登记** `native_decide`/`bv_decide` 等编译器可信扩展（**纳入白名单 = 显式登记，不是隐式放行**，默认假设①，见 §2.16.5）。
+- `offline_archives`：Kani/Lean 未装机时的离线存档路径（沿用"离线预跑存结论"纪律 11.4）。
+
+#### 2.16.3.3 「无未登记公理」判定算法（步骤）
+
+```
+输入: lean/**/*.lean（排除 .lake 与 .olean 生成物）、proof-manifest.json、proof_check 发现的 theorem/harness 集合
+1. A_actual_decl ← 扫描证明源码中的 `axiom NAME` 声明（正则 ^\s*axiom\s+(\w+)）
+2. A_actual_ext  ← 扫描证明体中 `native_decide` / `bv_decide` 使用点
+3. A_allow ← manifest.lean.allowed_axioms；E_allow ← manifest.lean.allowed_trusted_extensions
+4. 违规 = (A_actual_decl \ A_allow) ∪ (A_actual_ext \ E_allow)；违规 ≠ ∅ → FAIL（列出未登记项）
+5. claim 集合核对：manifest.claims 全定理/harness 名集合 == discover_lean ∪ discover_kani；
+   差集 ≠ ∅（漏声明或漏检查）→ FAIL
+6. 仅当上述全通过且步1/2/4/5 均 exit 0 → 门禁 exit 0
+```
+
+- **失败语义（fail-closed）**：任一违规/差集非空 → `proof_honesty.sh` exit≠0 → `gates.toml` 的 `proof` 门禁（`required=true, stage=ci`）令 CI 红、阻断合并；本地 `git commit --no-verify` 跳过的坏提交仍由 CI `--all-files` 兜底（19.8）。
+- **不做隐式放行**：未在 `allowed_axioms`/`allowed_trusted_extensions` 出现的公理/扩展一律视为违规；宁可误红不可漏放（fail-closed 精神）。
+
+#### 2.16.3.4 纳入 `gates.toml` 单一门禁事实源（19.8）
+
+在 `gates.toml` 新增聚合硬门禁（既有 `kani`/`lean-build` 保留为细粒度诊断）：
+
+```toml
+[[gate]]
+name = "proof"
+desc = "形式化一键门禁：Lean 无洞/无未登记公理 + Kani 无失败 + 穷举对账 + claim manifest 一致（fail-closed）"
+cmd = "bash scripts/proof_honesty.sh"
+stage = "ci"
+scope = "all-files"
+required = true
+slow = true
+```
+
+- `scripts/evidence.sh` 的 `run proof-honesty` 由「直接调 `proof_check.py`」改为「调聚合 `bash scripts/proof_honesty.sh`」，并在 `evidence.json` 增 `proof_manifest_hash`（manifest 的 sha256），供 N8 stale 校验复用。
+
+### 2.16.4 N8 · 证明与策略版本/规则组合严格绑定
+
+#### 2.16.4.1 `ProofReceipt` 字段扩展（在 §2.3.5 基础上，向后兼容新增）
+
+| 字段 | 类型 | 含义 | 来源/算法（口径） |
+|---|---|---|---|
+| `policy_id` / `policy_version` | string / u32 | 既有：所属策略与版本 | 策略存储 |
+| `source_hash` | string(hex) | 既有：**证明源码**聚合哈希 | sha256(排序拼接：`lean/**/*.lean` + `crates/core/src/{gate,policy,receipt}.rs` + `scripts/proof_*` + `gates.toml`) |
+| **`rule_set_hash`** | string(hex) | **新增**：规则组合规范化哈希 | sha256(canonical(policy.allowed_ops 排序 + refund_cap_cents + 各 rule{id,class,version} 排序)) |
+| **`proof_tool_version`** | object | **新增**：证明工具版本 | 运行时采集 `{lean, kani, cbmc}` 版本 |
+| **`manifest_hash`** | string(hex) | **新增**：对应 `proof-manifest.json` 的 sha256 | 防 manifest 偷换 |
+| **`proof_chain[]`** | array | N1 分层（每层 `covered_by`+`quantification`+`axioms`+`per`） | §2.16.1.3 |
+| **`simplifications[]`** | array | N2 简化清单（基线引用+版本增量） | §2.16.2 |
+| `proven` / `assumed` / `not_covered` | array | 既有三栏 | 生成脚本 |
+| `recorded_at` / `commit` | string | 既有 | 生成脚本 |
+
+> 生成器 `scripts/gen-proof-receipt`（§2.6.4）扩展产出上述字段；仍为**证据期 JSON 产物**，不引入 `core`/`evidence` 运行时依赖（`receipt.rs` 的运行期三栏保持零依赖手写）。
+
+#### 2.16.4.2 evidence 绑定一致性校验（stale 即失败）
+
+`check-evidence`（§2.6.4 / 12.5）对 `evidence.json.proof_receipt` 逐项校验，任一不符即 **stale 失败、门禁红**：
+
+| 校验项 | 通过条件 | 失败语义 |
+|---|---|---|
+| 策略版本绑定 | `receipt.policy_version == active 策略版本` | 版本不符 → stale 失败 |
+| 规则组合绑定 | `receipt.rule_set_hash == 当前规则组合哈希` | 规则组合变更未重证 → 失败 |
+| 源码绑定 | `receipt.source_hash == 当前源码哈希` | 改源码未重录 → 失败 |
+| 工具绑定 | `receipt.proof_tool_version` 满足 `manifest.tools` 下限 | 工具越界 → 失败 |
+| manifest 绑定 | `receipt.manifest_hash == sha256(proof-manifest.json)` | manifest 被换 → 失败 |
+| 三栏齐备 | `proven/assumed/not_covered` 均非空 | 空栏 → 失败 |
+| 证据链齐备 | `proof_chain[]` 覆盖 L0–L6 且量化范围与 `PROOF_CHAIN.md` 一致 | 缺层/夸大 → 失败 |
+
+#### 2.16.4.3 `gate_active` 三层门禁升级（5.3，绑定本版本 receipt）
+
+- **现状（5.3）**：`Active` 须绑「Lean 性质 + 穷举对账 + Kani」三层结论；缺层拒绝并提示缺哪层（`proof_ref` 三层门禁）。
+- **N8 升级**：`Active` 还须绑定**该策略版本专属**的 `ProofReceipt`，且：
+  1. `receipt.policy_version == 待激活版本`；
+  2. `receipt.rule_set_hash == 待激活规则组合哈希`；
+  3. `receipt` 通过 §2.16.4.2 全部绑定校验（非 stale）。
+- **禁止跨版本/跨规则组合复用**：用旧版本 receipt 覆盖新版本、或规则组合变更未重证 → **拒绝 active** 并明确指出缺「哪一版本/哪一层」证明。规则组合变更即视为**新的证明对象**（对应 svm-antt「逐程序组合定理」：每个程序/每次编译独立成立）。
+
+### 2.16.5 待拍板取舍的推荐默认（默认假设 · 待最终确认）
+
+> 用户本轮仅回复「继续完成项目」，未逐条拍板。以下以**推荐默认**写入设计并落地；任一项若后续改判，仅影响对应小节。
+
+| # | 拍板点 | 推荐默认 | 理由 | 影响面 |
+|---|---|---|---|---|
+| 1 | `native_decide`/`bv_decide` 等编译器可信扩展口径 | **纳入 `proof-manifest.json` 的 `allowed_trusted_extensions` 白名单显式登记**（非隐式放行） | 显式登记可审计、可拒绝未登记项；既不破坏 Lean 内核可信链，又保留可用性 | §2.16.3、R-SVMA-3 |
+| 2 | 证明链量化范围表落地形态 | **文档（`PROOF_CHAIN.md`）+ `ProofReceipt.proof_chain[]` 结构化字段双落**，进 evidence 硬门禁（缺字段即红） | 双落保证"人可读 + 机可核"；进硬门禁防口头声称 | §2.16.1、R-SVMA-1 |
+| 3 | `simplifications` 清单粒度 | **项目基线 + 每版本增量**（基线固定、增量随 receipt） | 基线复用避免每版本重复；增量记录版本特有简化 | §2.16.2、R-SVMA-2 |
+| 4 | N5 取舍复核 | **不引入 CU/计量模型**，停机性以 **Kani total + P99（18.3）** 覆盖 | factseal 判定无计量概念（X-SVM-2）；Kani total 已证有界终止、P99 证实际界内 | §5.13.3、11.x、18.3 |
+
+> **默认假设 · 待最终确认**：以上四项均为推荐值，最终以用户确认或后续评审为准；涉及取舍均已在对应小节标注「默认假设」。
+
+### 2.16.6 改动清单与 tasks 映射
+
+**文件级改动清单（均限文档 / 门禁脚本 / 证据期产物，不碰 `core`/`evidence` 运行时依赖）**：
+
+| 文件 | 改动要点 | 关联 |
+|---|---|---|
+| `docs/PROOF_CHAIN.md`（新） | 分层表（机读生成块 `proof-chain:begin/end`）+ 量化范围 + 诚实边界块 | N1 / R-SVMA-1 |
+| `proof-manifest.json`（新） | claims + allowed_axioms + allowed_trusted_extensions + tools + offline_archives | N4 / R-SVMA-3 |
+| `scripts/proof_honesty.sh`（新） | 聚合 Lean/Kani/对账/axiom/claim 一致性，fail-closed exit | N4 / R-SVMA-3 |
+| `scripts/proof_check.py`（扩） | 增 `--axioms`（公理/扩展白名单核对+claim 集合相等）、`--write-chain`（生成 PROOF_CHAIN.md）、selftest 增 3 变异体 | N1/N4 |
+| `scripts/gen-proof-receipt`（扩） | 增 `proof_chain[]`/`simplifications[]`/`rule_set_hash`/`proof_tool_version`/`manifest_hash` | N1/N2/N8 |
+| `gates.toml`（扩） | 新增 `proof` 聚合门禁（`stage=ci, required=true, slow`） | N4 / 19.8 |
+| `scripts/evidence.sh`（扩） | `proof-honesty` 改调聚合脚本 + `evidence.json` 增 `proof_manifest_hash` | N4/N8 |
+| `docs/PROMISES.md` / §3（扩） | 增"证明链/量化范围/简化清单"小节，与既有四层证据对齐 | N1/N2 / 20.3 |
+| `crates/core/tests/proofs_gate.rs` / `kani-list.json` | 无需改（L2/L0 复用）；仅当新增规则时同步 | 复用 |
+
+**tasks 映射（建议新增 + 补充；不改既有编号语义）**：
+
+| 任务 | 类型 | 本设计小节 | 需求 | 验收要点 |
+|---|---|---|---|---|
+| 12.1（补充）`ProofReceipt` 增字段 | 补充 | §2.16.1/2/4 | R-SVMA-1/2/4 | 含 `proof_chain[]`+`quantification`+`simplifications[]`+`rule_set_hash`+`proof_tool_version`+`manifest_hash`，三栏齐备可机器解析 |
+| **12.7（建议新增）证明链 + manifest + 一键门禁** | 新增 | §2.16.1/3 | R-SVMA-1/3 | `PROOF_CHAIN.md`+`proof-manifest.json`+`proof_honesty.sh`；无洞/无未登记公理硬 exit；`--selftest` 造偏差必红 |
+| **12.8（建议新增）证明↔版本/规则组合绑定 + stale 校验** | 新增 | §2.16.4 | R-SVMA-4 | receipt 的 `policy_version/rule_set_hash/source_hash/manifest_hash` 绑定一致；stale 即失败；禁跨版本复用 |
+| 12.2/12.3（补强）gen-proof-receipt / evidence 门禁 | 补充 | §2.16.3/4 | R-SVMA-3 | evidence 门禁纳入 proof_honesty 聚合 + manifest 校验 + 三栏非空 |
+| 12.4（补强）门禁 `--selftest` | 补充 | §2.16.3 | R-SVMA-3 | 增 3 变异体：未登记 axiom / 未登记 `native_decide` / manifest 漏声明 → 必红 |
+| 5.3（补充）`gate_active` 三层门禁升级 | 补充 | §2.16.4 | R-SVMA-4 | Active 须绑本版本 receipt；`rule_set_hash`/`policy_version` 不符→拒绝并指出缺哪版本 |
+| 5.7（补充）形式化保证章节 | 补充 | §2.16.1/2 | R-SVMA-1/2 | 增证明链分层、量化范围、简化清单；标注 L2 有界/L5 样例 |
+| 19.8（补充）`gates.toml` 增 `proof` 门禁 | 补充 | §2.16.3 | R-SVMA-3 | `proof` gate（stage=ci, required=true, slow）调 `proof_honesty.sh`；CI `--all-files` 兜底 |
+| 20.3（补充）honesty 矩阵 | 补充 | §2.16.1/2 | R-SVMA-1/2 | 能力矩阵增 `proof_chain`/`quantification`/`simplifications` 三列/小节，无"证明通过=合规无疑"表述 |
+
+### 2.16.7 六条红线一致性核对
+
+| 红线 | 是否触碰 | 说明 |
+|---|---|---|
+| ①核心零依赖 / 断网可 build | **不破** | 全部落在文档/脚本/证据期 JSON；`core`/`evidence` 依赖仍为空；拒绝任何外部证明工具链（X-SVM-1） |
+| ②三端同判定同封签 | **不破** | 只声明与核对"证了什么"，不改 `core::decide`/`canonical_op`/`evidence` |
+| ③封签唯一权威 / 零 panic | **不破且增强** | 无 `sorry`/`admit`/未登记 axiom 硬门禁强化证明可信度、防假绿；脚本非生产代码 |
+| ④前端纯壳 | **不破** | 不涉前端 |
+| ⑤执行前钩子强制 + fail-closed | **不破且增强** | 门禁失败即 exit≠0/CI 红，无"默认放行"路径 |
+| ⑥诚实边界 | **本组核心强化** | 证明链分层 + 量化范围 + 简化清单 + 无公理声明，使"证了什么/假设了什么/简化了什么/没证什么"可机器核对 |
+
+> **本节诚实边界**：证明链分层、量化范围、简化清单、无公理门禁、版本绑定均为**强化诚实边界与防假绿**的工程/证据机制；它们**不扩大**形式化保证范围（L2 仍有界、L5 仍样例级），**不证明规则本身合法**，也**不改变**判定与封签语义。对外仍严格遵守："证明通过" ≠ "合规无疑"。
 
 ---
 
