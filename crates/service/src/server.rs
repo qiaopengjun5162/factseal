@@ -100,6 +100,10 @@ pub async fn get_policy(State(st): State<AppState>) -> Result<Json<PolicyView>, 
 
 pub async fn put_policy(State(st): State<AppState>, Json(body): Json<PolicyPut>) -> Result<Json<PolicyView>, StatusCode> {
     let p = Policy::parse(&body.toml).map_err(|_| StatusCode::BAD_REQUEST)?;
+    // 发布门禁：必须声明证明引用（proof_ref），否则拒绝发布
+    if body.proof_ref.trim().is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let ver = store.save_policy(&body.toml, &body.proof_ref).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     *st.policy.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? = p.clone();
@@ -231,6 +235,20 @@ mod tests {
         let b = audit_handler(State(st), ho).await.unwrap();
         assert_eq!(b.0["count"], 1);
         assert!(b.0["entries"][0]["action"].as_str().unwrap().starts_with("[other]"));
+        let _ = std::fs::remove_file(db);
+    }
+
+
+    #[tokio::test]
+    async fn policy_requires_proof_ref() {
+        let db = temp_db();
+        let st = state(&db);
+        let bad = put_policy(State(st.clone()), Json(PolicyPut {
+            toml: "[gate]\nrefund_cap_cents = 1000000\n".into(), proof_ref: "".into() })).await;
+        assert_eq!(bad.err(), Some(StatusCode::BAD_REQUEST));
+        let ok = put_policy(State(st), Json(PolicyPut {
+            toml: "[gate]\nrefund_cap_cents = 1000000\n".into(), proof_ref: "parity:50/50".into() })).await;
+        assert!(ok.is_ok());
         let _ = std::fs::remove_file(db);
     }
 
