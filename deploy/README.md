@@ -26,3 +26,9 @@ curl -sS -X POST http://127.0.0.1:8099/decide -H 'content-type: application/json
 ```bash
 cargo run -p factseal-service --bin factseal-server
 ```
+
+## 前端 WASM 完整性（P4）
+```bash
+bash scripts/integrity.sh   # 生成 web/integrity.json（wasm sha256）
+```
+部署层（nginx/服务端）据此做 **SRI/CSP** 或加载前校验；前端保持纯壳，不在浏览器重算业务逻辑。
