@@ -5,8 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-#![forbid(unsafe_code)]
-
 pub mod gate;
 pub mod cmdguard;
 pub mod policy;

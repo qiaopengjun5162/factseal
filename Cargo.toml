@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
-members = [
-    "crates/web-wasm","crates/core", "crates/evidence", "crates/cli"]
+members = ["crates/core", "crates/evidence", "crates/cli", "crates/web-wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,11 +11,12 @@ license = "MIT"
 factseal-core = { path = "crates/core" }
 factseal-evidence = { path = "crates/evidence" }
 
-# Rust 级安全与文档约束（借鉴 tyrchen/tensa 的 workspace lints）：
-# 安全内核禁 unsafe；公共项缺文档 / 缺 Debug 只告警不阻断。
+# 严格 lint（借鉴 chime/tensa）：安全内核禁 unsafe；避免 panic/unwrap/expect
 [workspace.lints.rust]
 unsafe_code = "forbid"
-missing_docs = "warn"
-missing_debug_implementations = "warn"
+unexpected_cfgs = "allow"
 
-
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"

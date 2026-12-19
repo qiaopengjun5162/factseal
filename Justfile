@@ -48,10 +48,6 @@ golden:
 golden-record:
 	FACTSEAL_GOLDEN_RECORD=1 cargo test -p factseal-cli --offline --test golden_decisions
 
-# 重录 golden 基准（判定/封签有意变更后显式录制，借鉴 tensa golden-record）
-golden-record:
-	FACTSEAL_GOLDEN_RECORD=1 cargo test -p factseal-cli --offline --test golden_decisions
-
 # 前端逻辑测试（WASM 判定 / canonical 封签 / fail-closed）
 web-test:
 	node --test web/web.test.mjs

@@ -11,5 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 factseal-core = { path = "../core" }
 
-[lints]
-workspace = true
+# FFI 出口 crate：no_mangle 导出 C ABI，是唯一放行 unsafe 的边界；
+# 判定逻辑仍在 factseal-core，且 core/cli/evidence 全部 forbid(unsafe_code)。
+[lints.rust]
+unsafe_code = "allow"

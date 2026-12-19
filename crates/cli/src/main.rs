@@ -3,8 +3,6 @@
 
 #![forbid(unsafe_code)]
 
-#![forbid(unsafe_code)]
-
 use std::process::ExitCode;
 
 use factseal_core::{Claim, Verdict};

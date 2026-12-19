@@ -1,5 +1,0 @@
-# 锁定工具链版本，保证「断网可复核、任何机器同结果」
-[toolchain]
-channel = "1.100.1"
-components = ["clippy", "rustfmt"]
-profile = "minimal"

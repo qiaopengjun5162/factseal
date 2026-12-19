@@ -7,8 +7,6 @@
 
 #![forbid(unsafe_code)]
 
-#![forbid(unsafe_code)]
-
 pub mod chain;
 
 /// 一个封签（64 位小写十六进制字符串）。

@@ -8,11 +8,15 @@ description = "纯判定层：把「声明 vs 实际」变成可核验的结论�
 
 [dependencies]
 
-[lints]
-workspace = true
-
-[lints]
-workspace = true
-
+# core 需 allow(kani cfg) 且要继承 workspace lints；Cargo 不允许 workspace=true 与本地
+# lint 覆盖混用，故手动展开与根 Cargo.toml 等价的 lints。
 [lints.rust]
 unexpected_cfgs = "allow"
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
