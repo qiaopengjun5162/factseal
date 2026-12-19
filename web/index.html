@@ -115,6 +115,10 @@ cmd_extra_deny = production-db, drop-all</textarea>
             <button class="mini" id="policyBtn">解析策略</button> <button class="mini" id="policySave">保存到服务端</button></div>
           <div><label class="f">解析结果（WASM）</label><div id="policyOut" class="gout">—</div></div>
         </div>
+        <div style="margin-top:12px">
+          <button class="mini" id="policyVersionsBtn">版本列表（服务端）</button>
+          <div id="policyVersions" class="gout" style="margin-top:8px"></div>
+        </div>
       </div>
       <div class="pane" id="pane-guard">
         <div class="cols3">
@@ -281,6 +285,30 @@ $("policyBtn").onclick = () => {
     el.className="gout allow"; el.textContent="退款上限 "+j.refund_cap_cents+" 分 · 命令护栏 "+(j.cmd_enabled?"启用":"关闭")+" · 白名单 ["+j.allowed_ops.join(", ")+"]";
   } catch(e){ el.className="gout block"; el.textContent="解析失败: "+e; }
 };
+
+$("policyVersionsBtn").onclick = async () => {
+  const box = $("policyVersions");
+  try {
+    const r = await fetch(SRV + "/policy/versions", { cache: "no-store" });
+    if (!r.ok) { box.textContent = "读版本失败 HTTP " + r.status; return; }
+    const j = await r.json();
+    box.innerHTML = "";
+    (j.versions || []).forEach(v => {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:4px 0";
+      const span = document.createElement("span");
+      span.textContent = "v" + v.version + " · " + v.created_at + " · " + (v.proof_ref || "-");
+      const b = document.createElement("button");
+      b.className = "mini"; b.textContent = "回滚到此"; b.style.marginTop = "0";
+      b.onclick = async () => {
+        const rr = await fetch(SRV + "/policy/rollback", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: v.version }) });
+        if (rr.ok) { const jj = await rr.json(); $("policyOut").className = "gout allow"; $("policyOut").textContent = "已回滚到 v" + v.version + "，新版本 v" + jj.version + "（上限 " + jj.refund_cap_cents + " 分）"; }
+      };
+      row.appendChild(span); row.appendChild(b); box.appendChild(row);
+    });
+  } catch (e) { box.textContent = "读版本失败: " + e; }
+};
+
 $("policySave").onclick = async () => {
   const el = $("policyOut");
   try {
