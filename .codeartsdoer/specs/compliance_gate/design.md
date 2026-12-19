@@ -1615,6 +1615,13 @@ stop
 | **简化清单（N2）** | `simplifications[]` 基线+版本增量逐项含 内容/理由/影响/承担者；削弱声明的项已对应降级标注 | 三要素齐、声明降级一致、无削弱未标注 | — | R-SVMA-2 / §2.16.2 |
 | **无洞/无未登记公理门禁（N4）** | 注入 `sorry`/`admit`/未登记 `axiom`/漏跑声明 → `proof_honesty.sh` exit≠0 且 CI 红；manifest 与实数一致→exit 0 | fail-closed 硬 exit；`--selftest` 造上述偏差必红 | 离线 / CI | R-SVMA-3 / §2.16.3 |
 | **证明↔版本/规则组合绑定（N8）** | active 版本缺本版本 receipt 或 `rule_set_hash`/`policy_version` 不符→拒绝 active；旧 receipt 覆新版本→拒 | 绑定一致；stale 即失败、禁止跨版本复用 | — | R-SVMA-4 / §2.16.4 |
+| **证明进度路线图（R-PERC-1）** | `proofs/ROADMAP.md` 按层/领域/阶段「已证/总数/待证」+ 证据类型计数，由台账机读生成；`--write`/`--check` | 计数==台账实际；新增未证承诺→待证+总数同步；手改/过期→`--check` 红 | — | R-PERC-1 / §2.17.1 |
+| **Expected Kani 表 + UNVERIFIED（R-PERC-2）** | 每 harness 期望 verdict（PASS/反例/INTRACTABLE）与 `kani_results.tsv` 比对；超时/无结论→`UNVERIFIED`=非通过 | 超时→UNVERIFIED 红；INTRACTABLE 必在 gaps；期望与实测一致→过 | Kani | R-PERC-2 / §2.17.2 |
+| **可达性/覆盖 + gap map（R-PERC-3）** | 零依赖脚本列「无 harness 可达的函数」+ 覆盖摘要；关键未覆盖路径挂兜底证据 | 每个 proof 有覆盖结论；无覆盖且无兜底→GAP 红；不引 cargo-llvm-cov | 离线 | R-PERC-3 / §2.17.3 |
+| **gaps 机读登记（R-PERC-4）** | `proofs/gaps.json` 每项 id/area/reason/impact/owner/status=gapped-not-proved/fallback | 四要素齐；gapped 承诺不得 PROVED；与 simplifications 分栏 | — | R-PERC-4 / §2.17.4 |
+| **function contracts（R-PERC-5）** | 内核两函数 `#[kani::proof_for_contract]`+`contract_check_*`；plain proof 用已验证契约（`stub_verified`） | 契约证成；篡改被覆盖实现→契约红；scope 仍 bounded_model | Kani | R-PERC-5 / §2.17.5 |
+| **panic/溢出 PO 合取（R-PERC-6）** | `proofs/po.json` 每个可能 panic/unchecked 算术点单列 no-panic/no-wrap；if-it-returns 须∧PO | PO 全覆盖；无证据→结论 conditional；构造溢出→PO 红 | 离线 | R-PERC-6 / §2.17.6 |
+| **逐函数变更检测（R-PERC-7，可选暂缓）** | changed_fns 比对，未变函数复用旧证明；无法判定→保守重录 | 改无关函数→复用；改入口类型→需重建；无法判定→重录 | — | R-PERC-7 / §2.17.7 |
 
 
 ### 2.14.2 阶段切片（MVP 落地顺序，可拆任务）
@@ -2188,6 +2195,302 @@ slow = true
 | ⑥诚实边界 | **本组核心强化** | 证明链分层 + 量化范围 + 简化清单 + 无公理声明，使"证了什么/假设了什么/简化了什么/没证什么"可机器核对 |
 
 > **本节诚实边界**：证明链分层、量化范围、简化清单、无公理门禁、版本绑定均为**强化诚实边界与防假绿**的工程/证据机制；它们**不扩大**形式化保证范围（L2 仍有界、L5 仍样例级），**不证明规则本身合法**，也**不改变**判定与封签语义。对外仍严格遵守："证明通过" ≠ "合规无疑"。
+
+## 2.17 percolator 证明工程化落地（spec §5.14 采纳项 C1/C2/C3/C5/C6/C7 · R-PERC-1~8）
+
+> **定位**：把 `aeyakovenko/percolator` 与 `percolator-antt` 的**证明工程化方法论**（进度路线图、Expected Kani Results、可达性覆盖、intractable gap 登记、function contracts、溢出 PO 纪律、逐函数变更检测）落为 factseal 的可执行技术设计。与 §2.15/§2.16 同性质**横切增补**，**不改既有 P0–P5 编号语义**，只在既有 tasks（11.x / 12.x / 19.x / 20.x）内新增/补强。
+> **工具边界**：percolator 用 Aristotle 云 + AnTT/Rattle；factseal 用 **Lean + Kani（本地、断网可 build）**。**只借方法论/结构/纪律，绝不引入 Aristotle/AnTT/Rattle 或第三方 fuzz 框架**（X-PERC-1/2/3）；Kani 属现有已用工具，可用。
+> **落地层次（不破红线）**：C1–C7 全部落在**证据期产物（`proofs/`）/ 门禁脚本（`scripts/`）/ `gates.toml` / 文档**，**不进 `core`/`evidence` 运行时依赖**；判定/封签仍走唯一 `core::decide`/`canonical_op`/`evidence`；所有新门禁 **fail-closed**（红/阻断，绝不默认放行；`UNVERIFIED` 绝不冒充 PASS）。
+> **复用底座（不重造）**：`crates/core/kani-list.json`（12 harness 清单）、`scripts/kani.sh`（隔离 runner）、`scripts/proof_check.py`（三方反注水 + `--write-readme` + 7 变异体 selftest）、`scripts/proof_honesty.sh`（聚合门禁）、`scripts/proof_receipt.py`（receipt 生成/verify）、`proofs/{ledger,promises,kani_results}.tsv` + `proofs/proof-receipt.json`、`docs/{PROOF_CHAIN,FORMAL_GUARANTEES,KANI,PROMISES}.md`、`proof-manifest.json`。本节只增补「尚未覆盖的证明工程化纪律」，已覆盖项一律回指（见 §2.17.12 漂移校对）。
+
+### 2.17.0 采纳项 → 设计小节 → tasks 映射总表
+
+| # | 采纳项（spec §5.14.1） | 本设计小节 | 核心产物 | tasks 映射 | 需求 |
+|---|---|---|---|---|---|
+| C1 | 证明进度路线图（层/领域 已证 vs 总数 + 证据类型） | §2.17.1 | `proofs/ROADMAP.md`（机读块，`--write`/`--check`） | **12.9（新增）**、20.3（补强） | R-PERC-1 |
+| C2a | Expected Kani Results + `UNVERIFIED` 非通过 | §2.17.2 | `proofs/EXPECTED_KANI.md`（机读块）+ 门禁规则 | **11.6（新增）** | R-PERC-2 |
+| C2b | 可达性/覆盖报告 + gap map | §2.17.3 | `scripts/kani_reach.py` + `proofs/KANI_COVERAGE.md` / `reachability.json` | **11.7（新增）** | R-PERC-3 |
+| C3 | intractable/gap 机读登记（gapped-not-proved） | §2.17.4 | `proofs/gaps.json` + receipt `gaps[]` | **12.10（新增）**、20.3（补强） | R-PERC-4 |
+| C5 | Kani function contracts | §2.17.5 | 内核两函数 `#[kani::proof_for_contract]` + `contract_check_*` | **11.5（新增）** | R-PERC-5 |
+| C6 | panic/溢出 PO 清单 + 合取纪律 | §2.17.6 | `proofs/po.json` + 纪律 | **11.8（新增）** | R-PERC-6 |
+| C7 | 逐函数变更检测（可选·效率） | §2.17.7 | changed_fns 比对（默认暂缓） | 12.5（补强·可选） | R-PERC-7 |
+| C8 | 跨端 ABI/错误码共享 fixture（Rust 单源） | §2.17.8 | 回指 20.2 三端 e2e/golden（不预设多语言 ABI） | 20.2（补强·可选）、9.x | R-PERC-8 |
+
+### 2.17.1 R-PERC-1 证明进度路线图（`proofs/ROADMAP.md` 机读生成）→ 12.9、20.3
+
+#### 2.17.1.1 设计目标与数据源（单一事实源）
+
+- **目标**：给出「按证明层 / 领域 / 阶段」的**证明进度视图**（每项 `已证 / 计划总数 / 待证` + 每片证据**类型**计数），区别于现有 `docs/ROADMAP.md`（产品里程碑完成度，非证明维度）。
+- **数据源（唯一事实源，禁止另存）**：`proofs/promises.tsv`（承诺 id/level/status/evidence）+ `proofs/ledger.tsv`（证据 id/kind）+ `proofs/kani_results.tsv`（harness verdict）+ `proofs/gaps.json`（R-PERC-4，未证/证不了）+ `proofs/EXPECTED_KANI.md`（R-PERC-2）。ROADMAP 由这些**派生**，不手填。
+- **计数口径（诚实边界核心）**：`已证` 仅计 `status ∈ {PROVED}` 且其 `evidence` 非空、所引 Kani/Lean 证据均 PASS/存在 的承诺；`待证` = 计划总数 − 已证 − 显式 gap；`TESTED/HEURISTIC/ASSUMED/gapped` **不计入已证**（杜绝把「待证/有界/样例」虚增为已证）。
+
+#### 2.17.1.2 `proofs/ROADMAP.md` 结构与机读块
+
+- **骨架**（与 `PROOF_CHAIN.md` 同款「机读生成块 + 固定说明」双段，防手改漂移）：
+  1. 标题 + 定位说明（固定）；
+  2. `<!-- proof-roadmap:begin (generated by scripts/proof_roadmap.py --write; do not edit by hand) -->`；
+  3. 三张机读表：
+     - **按层**：层（对齐 `PROOF_CHAIN.md` **实际层号**）| 已证 | 总数 | 待证 | 证据类型（Lean/Kani/parity/test/golden/e2e/gate 各计数）；
+     - **按领域**：kernel / spec / system / rule（对齐 `promises.level`）| 已证 | 总数 | 待证；
+     - **按阶段**：P0–P5 | 已证承诺 | 计划 | 待证；
+  4. 生成统计行（合计、各 `status` 分布、gaps 计数、`UNVERIFIED` harness 计数）；
+  5. 诚实边界块（引 §3：已证≠规则合法、有界≠全称、gapped≠已证）；
+  6. `<!-- proof-roadmap:end -->` + 尾部「如何复核」命令块。
+- **机读伴生**（供 receipt/前端复用）：`proofs/roadmap.json`，字段 `{by_layer[], by_level[], by_phase[], totals{gap,unverified}, generated_from{...}}`（仅引用数据源，不内嵌）。
+
+#### 2.17.1.3 `--write` / `--check` 陈旧即失败（fail-closed）
+
+- `python3 scripts/proof_roadmap.py --write` 生成/刷新 ROADMAP.md 机读块与 roadmap.json；
+- `python3 scripts/proof_roadmap.py --check` 重算并与已提交件逐字节比对，**不一致（手改/台账变动未刷新）即 exit≠0**；
+- 接入 `scripts/proof_honesty.sh` 聚合（§2.17.9 新增一步），`gates.toml` 的 `proof` 门（required=ci）随之覆盖——**手改进度表 → 门禁红**。
+- **验收（R-PERC-1 a）**：进度表计数 == 台账实际；新增一条未证承诺 →「待证+总数」同步变化；手改 ROADMAP → `--check` 红。
+
+### 2.17.2 R-PERC-2 Expected Kani Results 表 + `UNVERIFIED` 显式非通过 → 11.6
+
+#### 2.17.2.1 `proofs/EXPECTED_KANI.md` 机读块（每 harness 期望 verdict）
+
+- 每条 `kani-list.json` harness 在**预期结果表**显式声明期望：`PASS` / `COUNTEREXAMPLE`（预期反例，用于负向 harness）/ `INTRACTABLE`（超预算、有意不证），并附一句判据。
+- 骨架同款：`<!-- expected-kani:begin (generated; do not edit) -->` + 表列 `harness | expected | tier | note` + `<!-- expected-kani:end -->`；机读伴生 `proofs/expected_kani.json`，并与 `proof-manifest.json` 的 `kani.expected[]` 同源（单处维护，见 §2.17.9）。
+- **与实测比对**：`kani_results.tsv` 的 verdict 与期望表逐 harness 比对。
+
+#### 2.17.2.2 状态分类与门禁规则（`UNVERIFIED` 绝不冒充 PASS）
+
+| harness 实测 | 期望 | 门禁判定 |
+|---|---|---|
+| `PASS` | `PASS` | 通过 |
+| `FAIL/TIMEOUT` 或**无任何记录**（未跑/超时/无结论） | `PASS` | → 记 `UNVERIFIED`，**非通过、门禁红**（禁止「没报错就算过」） |
+| `FAIL` 且带反例 | `COUNTEREXAMPLE` | 通过（负向 harness 预期即反例） |
+| 任何非 PASS/无记录 | `INTRACTABLE` | 通过**当且仅当**该 harness 同时出现在 `proofs/gaps.json`（R-PERC-4）；否则红 |
+
+- 新增门禁集中在 `scripts/expected_check.py`（零依赖 python），接入 `proof_honesty.sh`：`UNVERIFIED > 0` 或「标 `INTRACTABLE` 未登记 gap」→ exit≠0。
+
+#### 2.17.2.3 与既有第 3 条门禁衔接
+
+- 现有 `proof_check.py` 第 3 条已要求「每个 `#[kani::proof]` 在清单+台账+`kani_results.tsv` 有 PASS 记录」；本项**在其上加「期望声明 + `UNVERIFIED` 显式化 + `INTRACTABLE`→gap」**，不重复其「源码↔清单↔台账」三方一致性。
+- **验收（R-PERC-2 a）**：某 harness 超时/无结论 → `UNVERIFIED` 且门禁红；预期标 `INTRACTABLE` 者必在 gaps 登记出现；期望与实测一致时通过。
+
+### 2.17.3 R-PERC-3 Kani 可达性/覆盖 + gap map → 11.7
+
+#### 2.17.3.1 零依赖自写脚本（不引 cargo-llvm-cov）
+
+- **默认假设·待确认（C2 工具形态）**：**自写零依赖 python**，不引 `cargo-llvm-cov` 等覆盖工具（守红线①断网 build、避免新增构建面）。
+- `scripts/kani_reach.py` 的输入与算法（**静态、离线、确定性**）：
+  1. 读 `crates/core/kani-list.json` + `crates/core/tests/proofs_*.rs`，取每个 `#[kani::proof]` harness 及其**直接/间接调用**的 `core` 函数集合（基于轻量解析 `fn` 名与调用点，等价 `rg` 语义）；
+  2. 枚举 `crates/core/src/**` 的 `pub fn` 全集，减去「被任一 harness 可达」者，得**无 harness 可达的函数**列表；
+  3. 对每个无覆盖函数，从 `proofs/gaps.json` / `docs/PROMISES.md` 查其**兜底证据**（属性测试/参考模型差分/Lean 对账/golden），标注 `fallback` 或 `none`。
+
+#### 2.17.3.2 覆盖摘要 + gap map 结构
+
+- 产物：`proofs/KANI_COVERAGE.md`（人读）+ `proofs/reachability.json`（机读）：
+  - `covered[]`：每个 proof 的覆盖结论（可达函数数、所在文件）；
+  - `uncovered[]`：无 harness 可达函数 → `{fn, file, fallback: <证据 id 列表>|none, status: covered_by_fallback|GAP}`；
+  - 摘要：`coverage_summary{total_fns, kani_reachable, fallback_only, gap}`。
+- **诚实口径**：报告「哪些路径没上 Kani」，**禁止**把无覆盖路径报告为「已证明」；有兜底≠已证（仍按证据类型如实标 test/parity/lean）。
+
+#### 2.17.3.3 门禁（无覆盖且无兜底 → GAP 红）
+
+- `scripts/kani_reach.py --check`：`status=GAP`（无覆盖且无兜底）非空 → exit≠0；构造「无覆盖且无兜底」路径 → 报告标 `GAP` 或门禁红。
+- **验收（R-PERC-3 a）**：每个 proof 有覆盖结论；关键未覆盖路径出现在 gap map 且挂兜底证据；构造无覆盖无兜底 → GAP/红。
+
+### 2.17.4 R-PERC-4 intractable/gap 机读登记（gapped-not-proved）→ 12.10、20.3
+
+#### 2.17.4.1 `proofs/gaps.json` schema（与 simplifications 分栏）
+
+- **默认假设·待确认（C3 归属）**：**独立 `gaps.json`**（不并入 `simplifications[]`），语义更清晰：`gaps`=**想证但证不了（超预算/不可判定）**；`simplifications`=**主动简化/未建模**。两者分栏并列、不混用。
+- schema（每项四要素 + 兜底 + 状态 + 关联承诺）：
+  ```json
+  {
+    "schema_version": "1",
+    "gaps": [
+      {
+        "id": "GAP-001",
+        "area": "L2/canonical_op | L4/format! | rule/guard-*",
+        "reason": "字符串/分配型，超出 CBMC 求解预算",
+        "impact": "影响哪条声明/承诺（如 P16 canonical 全称→降级为 sampled）",
+        "owner": "模块负责人",
+        "status": "gapped-not-proved",
+        "fallback": ["T06", "T17"],
+        "linked_promise": ["P16", "P19"]
+      }
+    ]
+  }
+  ```
+- `fallback` 必指向真实 `ledger` 证据 id（由 §2.17.9 门禁核对存在性）。
+
+#### 2.17.4.2 纪律与门禁断言
+
+- **gapped 承诺不得为 `PROVED`**：若某 `promise` 的 `linked gap` 存在，其 `status` 须相应降级（如 `PROVED→TESTED`/标 `ASSUMED`）——门禁核对 `gaps[].linked_promise` 对应承诺状态。
+- **与 `simplifications[]` 分栏**：receipt 同时保留 `simplifications[]`（§2.16.2）与 `gaps[]`，二者不互替。
+- **与 Expected 表联动**：`EXPECTED_KANI.md` 标 `INTRACTABLE` 的 harness 必在 `gaps.json` 有对应项（R-PERC-2 门禁）。
+
+#### 2.17.4.3 receipt 引用
+
+- `scripts/proof_receipt.py` 的 `build()` 增 `gaps[]` 字段（读 `proofs/gaps.json`），与 `proof_chain[]`/`simplifications[]` 并列；`verify` 不变（gaps 属声明、非绑定哈希）。
+- **验收（R-PERC-4 a）**：每项含 内容/原因/兜底/状态 四要素；gapped 承诺 `status≠PROVED`；无「把 gap 冒充已证」表述。
+
+### 2.17.5 R-PERC-5 Kani function contracts（内核两函数先契约化）→ 11.5
+
+#### 2.17.5.1 迁移策略（默认假设·待确认：仅内核两函数先做）
+
+- **默认假设·待确认（C5 迁移粒度）**：**先把高频复用内核 `decide_code` / `decide_with_cap_code` 契约化**，其余 12 条 plain proof 暂保留；逐步收敛，风险最小（不一次性全改）。
+- 现状核对（据实）：源码**无** `proof_for_contract`/`contract_check_*`/`stub_verified`（grep 全空）——真增补；Kani 为内置特性、本地断网可用。
+
+#### 2.17.5.2 落地步骤与迁移判据
+
+1. 在内核两函数上写 `#[kani::requires(...)]` / `#[kani::ensures(...)]` 契约（前置：输入域；后置：返回 ∈ {0,1,2} 且语义等价规格；不变式：负金额 fail-closed）；
+2. 新增 `#[kani::proof_for_contract]` **`contract_check_decide_code` / `contract_check_decide_with_cap_code`**（登记进 `kani-list.json` 与 ledger）；
+3. plain proof（如 K02/K03）改为经 `#[kani::stub_verified(decide_code)]` 复用已验证契约，减少重复建模；
+4. **迁移判据**（何时把其它 plain proof 也契约化）：某函数被 **≥2 条** plain proof 重复建模、或其实现变更引发多 proof 重验时，迁为契约；否则保留 plain；
+5. **变更触发重验**：契约或被契约覆盖的内核实现变更 → 相关契约 proof 与本 N8 `source_hash` 一起触发重验（stale 红）。
+
+#### 2.17.5.3 量化范围不升格
+
+- 契约证明仍是 `bounded_model`，**不得**升格为「对所有输入」；`quantification.scope` 保持 `bounded_model`（写入 PROOF_CHAIN L2 行与 receipt）。
+- **验收（R-PERC-5 a）**：契约经 `#[kani::proof_for_contract]` 证成、plain proof 以已验证契约引用；篡改被契约覆盖实现 → 契约证明红；`scope` 仍 `bounded_model`。
+
+### 2.17.6 R-PERC-6 panic/溢出 PO 清单与合取纪律 → 11.8
+
+#### 2.17.6.1 事实核对（Cargo release profile）
+
+- 据实核对：`crates/core/Cargo.toml` **无 `[profile.release]`**，根 `Cargo.toml` **无任何 `[profile.*]`** → release/deploy 构建沿用 Cargo 默认 **`overflow-checks = false`（关闭）**。
+- **结论**：部署态下 unchecked 整数运算**回绕不 panic**（可能得错值），故 **PO 清单为硬需求**（no-panic + no-wrap 都要单列），而非仅 no-panic。**默认假设·待确认（C6 强度）**：按此实况定 PO 强度为「no-panic ∧ no-wrap 双列」。
+- （附加建议·默认假设待确认）：可显式在根 `Cargo.toml` 增 `[profile.release] overflow-checks = true` 作额外防线；但其只把 wrap 变 panic，仍**需要 no-panic PO**，故 PO 清单纪律无论如何都要。
+
+#### 2.17.6.2 `proofs/po.json` schema
+
+- 每个**可能 panic / unchecked 算术**函数单列 Proof Obligation：
+  ```json
+  {
+    "schema_version": "1",
+    "pos": [
+      { "id": "PO-decide_code", "function": "core::gate::decide_code", "kind": ["no_panic"], "evidence": ["K01"], "status": "proved", "note": "无算术，no-wrap 平凡" },
+      { "id": "PO-chain-append-seq", "function": "evidence::chain::append", "kind": ["no_wrap","no_panic"], "evidence": [], "status": "conditional", "note": "len as u32 + 1 加法；实际不可达 u32::MAX 但形式需 PO" },
+      { "id": "PO-anchor-idx", "function": "evidence::chain::verify_against_anchor", "kind": ["no_panic"], "evidence": [], "status": "gapped", "note": "(anchor.len as usize)-1 下溢；anchor.len==0 需防御" },
+      { "id": "PO-redact-slice", "function": "core::redact::*", "kind": ["no_panic"], "evidence": [], "status": "gapped", "note": "切片 n-4 / [..6] 边界" }
+    ]
+  }
+  ```
+- `kind ∈ {no_panic, no_wrap}`；`status ∈ {proved, conditional, gapped}`；`gapped` 须在 `gaps.json` 有对应（R-PERC-4 联动）。
+
+#### 2.17.6.3 合取纪律（if-it-returns 定理须 ∧ PO）
+
+- **纪律**：任何**条件性结论**（「若函数正常返回，则性质 P 成立」）**必须与对应 PO（「函数必正常返回 / 不回绕」）合取**，才可宣称 P 无条件成立。
+- **落地**：`promises.tsv`/receipt 中，凡依赖某 PO 的声明，其 `statement` 或 `assumed` 栏须显式引用 PO id；PO 未 `proved` 时该声明标 `conditional`（不得标无条件 `PROVED`）。
+- **验收（R-PERC-6 a）**：PO 清单覆盖全部潜在 panic / unchecked 算术点；任一 PO 无证据 → 依赖结论降级 `conditional`；构造溢出/panic 输入 → 对应 PO 红或结论被标条件性。
+
+#### 2.17.6.4 PO 覆盖范围（据实初版清单）
+
+- **判定内核** `decide_code`/`decide_with_cap_code`：**无算术，no-wrap 平凡**；no-panic 由 K01/K09 total proof 覆盖 → `proved`。
+- **证据链** `evidence::chain`：`len() as u32 + 1`（加法）、`(anchor.len as usize) - 1`（减法下溢）→ 需 no-wrap/no-panic PO。
+- **core::redact / core::cmdguard**：字符串切片索引（`&chars[start..i]`、`digits[n-4..]`、`cur[14..]`）→ 需 no-panic PO；若属规则层不进 Kani，可标 `gapped` 挂属性测试兜底（诚实标 gapped-not-proved）。
+- PO 脚本 `scripts/po_check.py`（零依赖）校验「清单覆盖 + 与 gaps 一致 + 合取引用齐」。
+
+### 2.17.7 R-PERC-7 逐函数变更检测（可选 · 默认暂缓）→ 12.5 补强
+
+- **默认假设·待确认（C7 暂缓）**：现 `source_hash`（整份聚合）**已保证「变了就重证、绝不误用旧证明」**（保守正确）。逐函数精化仅**省重证成本**，增维护面，**默认暂缓**，视重证耗时再决定。
+- **设计思路（若启用）**：`scripts/changed_fns.py` 记录每个函数 `{name, signature_hash, body_hash, callees}` 到 `proofs/fn_fingerprint.json`；改版后逐函数比对：
+  - **未变函数** → 其旧证明可复用（跳过重跑）；
+  - **入口类型/契约变更** → 依赖证明标「需重建」；
+  - **fail-closed**：无法确定「未变」即按「已变」处理（保守重录）。
+- **诚实口径**：此项**非正确性必需**；`source_hash` 全量校验始终作为最终兜底；逐函数仅作增量优化，不改变 N8 的 stale 判定基线。
+- **验收（R-PERC-7 a，若启用）**：改无关函数→其证明可复用、相关函数重验；改入口类型→依赖证明标「需重建」；无法判定→保守重录。
+
+### 2.17.8 R-PERC-8 跨端 ABI/错误码共享 fixture（回指 · 不预设多语言 ABI）→ 20.2
+
+- 三态/错误码/封签规范字节的**共享 fixture 须由 Rust 判定核心单一源导出**，供 CLI/MCP/Web(WASM)/HTTP/SDK 逐字节对账；前端仅消费/渲染，**不自生成**。
+- **默认假设·待确认（C8 不做多语言）**：本设计**不为 SDK 预生成多语言 fixture 链**（拒绝 X-PERC-3 的 TS 生成源；不预设 ABI 多语言导出），仅内部三端对账用 Rust 单源 fixture，回指 **20.2** 的 e2e 逐字节 + golden + `storage_parity`。此项**无新增门禁义务**（已由现有 `three-way-e2e`/`golden` 覆盖）。
+
+### 2.17.9 与既有门禁 / 产物的集成（fail-closed）
+
+`scripts/proof_honesty.sh` 聚合流水线**新增/插入**下列步（严格 fail-closed，任一失败 exit≠0）：
+
+| 步 | 命令 | 校验 | 失败语义 |
+|---|---|---|---|
+| a | `python3 scripts/expected_check.py` | R-PERC-2：期望表 ↔ 实测；`UNVERIFIED>0` 或 INTRACTABLE 未登 gap → 红 | exit≠0 |
+| b | `python3 scripts/kani_reach.py --check` | R-PERC-3：无覆盖且无兜底 → GAP 红 | exit≠0 |
+| c | `python3 scripts/po_check.py` | R-PERC-6：PO 覆盖 + 合取引用 + 与 gaps 一致 | exit≠0 |
+| d | `python3 scripts/proof_roadmap.py --check` | R-PERC-1：ROADMAP 陈旧（手改/台账变）→ 红 | exit≠0 |
+| e | `python3 scripts/gaps_check.py` | R-PERC-4：gaps.json 四要素 + gapped 承诺非 PROVED | exit≠0 |
+
+- **`proof-manifest.json` 扩展（向后兼容）**：在原 `{version, claims, allowed_axioms, allowed_trusted_extensions}` 上增 `kani.expected[]`（与期望表同源）、`gaps_ref: "proofs/gaps.json"`、`po_ref: "proofs/po.json"`、`roadmap_ref: "proofs/roadmap.json"`（**引用式**，不内嵌，单处维护）。
+- **`gates.toml`**：不新增独立 gate，统一由既有 `proof`（`cmd=bash scripts/proof_honesty.sh`, `stage=ci`, `required=true`, `slow=true`）覆盖——**新增步即自动纳入 CI required**（守 E10 单一事实源）。
+- **`scripts/proof_receipt.py`**：`build()` 增 `gaps[]`/`po_summary`（读 gaps.json/po.json）；不改绑定哈希语义。
+- **`--selftest` 扩展**：新增 a–e 步各配至少一个变异体（如伪造 harness 期望、构造无覆盖无兜底、伪造 PO 缺证据、手改 ROADMAP、伪造 gapped 承诺标 PROVED），**必须令门禁红**（防门禁摆设）。
+
+### 2.17.10 待拍板取舍的推荐默认（默认假设 · 待最终确认）
+
+> 用户本轮要求「按推荐默认写入并标注待确认」，未逐条拍板。以下 6 项以**推荐默认**写入设计并落地；任一项改判仅影响对应小节。
+
+| # | 拍板点（spec §5.14.5） | 推荐默认 | 理由 | 影响面 |
+|---|---|---|---|---|
+| 1 | C5 function contracts 迁移粒度 | **仅内核两函数 `decide_code`/`decide_with_cap_code` 先契约化**，其余保留 plain，逐步收敛 | 风险最小、复用收益最大；不一次性全改 | §2.17.5、R-PERC-5 |
+| 2 | C6 overflow-checks 强度 | **依据 `Cargo.toml` 实况（无 `[profile.release]`→默认关闭）定 PO 强度为 no-panic ∧ no-wrap 双列** | 实况优先；关闭下 wrap 不 panic，必须单列 no-wrap | §2.17.6、R-PERC-6 |
+| 3 | C2 可达性/覆盖工具形态 | **零依赖自写 python（`kani_reach.py`），不引 cargo-llvm-cov** | 守红线①断网 build、不增构建面 | §2.17.3、R-PERC-3 |
+| 4 | C3 gap 登记归属 | **独立 `proofs/gaps.json`（与 simplifications 分栏）** | 想证证不了 vs 主动简化，语义清晰 | §2.17.4、R-PERC-4 |
+| 5 | C7 逐函数变更检测 | **默认暂缓**（`source_hash` 全量已保证正确性），仅留设计思路 | 非正确性必需、仅成本优化、增维护面 | §2.17.7、R-PERC-7 |
+| 6 | C8 fixture 多语言导出 | **不预设多语言 ABI**；仅内部三端 Rust 单源 fixture | 避免过度设计；前端纯壳，拒绝 TS 生成链 | §2.17.8、R-PERC-8 |
+
+> **默认假设 · 待最终确认**：以上 6 项均为推荐值，最终以用户确认或评审为准；对应小节已就地标注「默认假设·待确认」。
+
+### 2.17.11 文件级改动清单与 tasks 映射
+
+**文件级改动清单（均限 文档 / 门禁脚本 / 证据期产物 / `gates.toml`，不碰 `core`/`evidence` 运行时依赖）**：
+
+| 文件 | 改动要点 | 关联 |
+|---|---|---|
+| `proofs/ROADMAP.md`（新） | 机读块（按层/领域/阶段 已证/总数/待证 + 证据类型计数）+ 诚实边界块；由 `--write` 生成 | R-PERC-1 / 12.9 |
+| `scripts/proof_roadmap.py`（新） | `--write`/`--check`（陈旧即红）；读 promises/ledger/kani_results/gaps/expected | R-PERC-1 |
+| `proofs/EXPECTED_KANI.md` + `proofs/expected_kani.json`（新） | 每 harness 期望 verdict 机读块 + 机读伴生 | R-PERC-2 / 11.6 |
+| `scripts/expected_check.py`（新） | 期望↔实测比对；`UNVERIFIED`/INTRACTABLE→gap 门禁 | R-PERC-2 |
+| `scripts/kani_reach.py`（新） | 零依赖可达性/覆盖统计 + gap map（`KANI_COVERAGE.md`/`reachability.json`） | R-PERC-3 / 11.7 |
+| `proofs/gaps.json`（新） | gapped-not-proved 机读登记（id/area/reason/impact/owner/status/fallback/linked_promise） | R-PERC-4 / 12.10 |
+| `scripts/gaps_check.py`（新） | gaps 四要素 + gapped 承诺非 PROVED + fallback 指向真实证据 | R-PERC-4 |
+| `crates/core/tests/proofs_gate.rs`（扩） | 内核两函数 `#[kani::requires/ensures]` + `contract_check_*` + plain proof 改 `stub_verified` | R-PERC-5 / 11.5 |
+| `crates/core/kani-list.json`（扩） | 登记 `contract_check_*` harness；与 `kani.expected[]` 同源 | R-PERC-2/5 |
+| `proofs/po.json`（新）+ `scripts/po_check.py`（新） | PO 清单（no_panic/no_wrap）+ 合取纪律校验 | R-PERC-6 / 11.8 |
+| `scripts/proof_honesty.sh`（扩） | 聚合增 a–e 五步（expected/reach/po/gaps/roadmap）+ selftest 变异体 | R-PERC-1~4/6 |
+| `proof-manifest.json`（扩） | 增 `kani.expected[]`/`gaps_ref`/`po_ref`/`roadmap_ref`（引用式） | 全 |
+| `scripts/proof_receipt.py`（扩） | `build()` 增 `gaps[]`/`po_summary`；不改绑定哈希 | R-PERC-4 |
+| `gates.toml` | 不新增 gate，`proof` 门自动覆盖新步（E10 单一事实源） | 19.8 |
+| `docs/FORMAL_GUARANTEES.md` / §3（扩） | 增「证明进度/Expected/可达性/gap/PO」小节，与四层证据对齐 | 20.3 |
+
+**tasks 映射（建议新增 + 补充；不改既有编号语义）**：
+
+| 任务 | 类型 | 本设计小节 | 需求 | 验收要点 |
+|---|---|---|---|---|
+| **11.5 Kani function contracts（内核两函数）** | 新增 | §2.17.5 | R-PERC-5 | `contract_check_decide_code`/`_with_cap_code` 证成；plain proof 用 `stub_verified`；篡改实现→契约红；scope=bounded_model |
+| **11.6 Expected Kani 表 + UNVERIFIED 非通过** | 新增 | §2.17.2 | R-PERC-2 | 每 harness 有期望；超时/无结论→UNVERIFIED 红；INTRACTABLE→必在 gaps |
+| **11.7 可达性/覆盖 + gap map（零依赖）** | 新增 | §2.17.3 | R-PERC-3 | 每个 proof 有覆盖结论；无覆盖无兜底→GAP 红；不引 cargo-llvm-cov |
+| **11.8 panic/溢出 PO 清单 + 合取纪律** | 新增 | §2.17.6 | R-PERC-6 | PO 覆盖潜在 panic/unchecked 算术；无证据→结论 conditional；`po.json` 机读 |
+| **12.9 证明进度路线图（ROADMAP 机读）** | 新增 | §2.17.1 | R-PERC-1 | 计数==台账；`--write`/`--check`；手改/过期→红 |
+| **12.10 gaps 机读登记（gapped-not-proved）** | 新增 | §2.17.4 | R-PERC-4 | `gaps.json` 四要素；gapped 承诺非 PROVED；与 simplifications 分栏 |
+| 12.5（补强·可选）逐函数变更检测 | 补强 | §2.17.7 | R-PERC-7 | 默认暂缓；启用时 changed_fns 比对 + fail-closed 保守重录 |
+| 20.3（补强）honesty 矩阵增列 | 补强 | §2.17.1/2/3/4/6 | R-PERC-1~6 | 增进度/Expected/可达性/gap/PO 节；无「gap 冒充已证」表述 |
+
+### 2.17.12 文档-实现漂移校对说明（据实核对，避免设计落空）
+
+> 本节据实核对现有仓库，列出 spec §5.14 描述与本设计落地所依赖的**既有事实偏差**；本设计**以实际仓库为准**，不建立在漂移声明之上。
+
+1. **`kani/` 目录与 `parse_harness` 不存在**：`tasks.md` 11.1 标 `[x]`（`kani/parse_harness.rs`），但实际**无 `kani/` 目录、无 `parse_harness`、`kani-list.json` 未登记**（`rg proof_parse|parse_harness` 全空）；design §2.1.3 目录树也画了 `kani/ [P3]`。→ 本设计以 `kani-list.json`（真实 12 条 `proofs_gate.rs` harness）为唯一事实源，**不依赖 11.1 的虚勾产物**；11.1 的真实性应另核。
+2. **`proof_check.py` 无 `--write-chain`**：12.7 `[x]` 声称有 `--write-chain`，实际 `proof_check.py` 仅 `--write-readme`/`--selftest`；`PROOF_CHAIN.md` 机读块存在但非该命令生成。→ 本设计 §2.17.1 引入**独立的 `proof_roadmap.py --write/--check`**，不依赖并不存在的 `--write-chain`（补 `--write-chain` 可作 12.7 补强，不在本节展开）。
+3. **层数漂移 L0–L5 vs L0–L6**：`PROOF_CHAIN.md`/`proof-receipt.json` 实际 **6 层（L0–L5）**，§2.16.1 设计图 **7 层（L0–L6）**。→ ROADMAP「按层」以**实际层号（L0–L5）**为准，不硬编码层数，避免二次漂移。
+4. **`proof-manifest.json` 结构简化**：实际 `{version, note, claims(字符串说明), allowed_axioms:[], allowed_trusted_extensions:[]}`，与 §2.16.3.2 设计 `{schema_version, claims{id→{lean[],kani[],parity}}, lean{}, kani{}, tools{}, offline_archives[]}` **不同**（缺 tools/offline_archives/结构化 claims）。→ 本设计 §2.17.9 以**增字段引用**（`expected_ref`/`gaps_ref`/`po_ref`/`roadmap_ref`）方式扩展，不强推重构既有 manifest，避免漂移扩大。
+5. **`simplifications[]` 语义错位**：`proof_receipt.py::SIMPLIFICATIONS` 与 `docs/FORMAL_GUARANTEES.md` S1–S7 现为 **Solana/svm-antt 风**（PDA/SPL/rent/CPI），与 factseal 合规闸门业务不完全贴合。→ 本设计新增**独立 `gaps.json`（贴合真实 intractable 点）**承接，`simplifications` 保持不动；建议后续（非本节）按 factseal 真实简化重写，标为待办。
+6. **`proof_honesty.sh` 非严格 `set -euo pipefail`**（实际 `set -u` + 手动 `fail=1` 累加）：§2.16.3 描述的严格模式未落地。→ §2.17.9 新步沿用现有 `fail=1` 累加模式即等价 fail-closed（不强制改 `set -e`，避免与既有 `continue`/命令返回码语义冲突）。
+7. **`decide_code` 无算术**：C6 关切「unchecked 算术」在**内核不成立**（仅比较 `amount_cents > cap_cents`、`amount_cents < 0`）；真实 unchecked 算术/切片在 `evidence::chain`（`len as u32 + 1`、`anchor.len - 1`）/`core::redact`/`core::cmdguard`。→ PO 清单 §2.17.6.4 **据实定位**，不虚构内核溢出风险。
+
+### 2.17.13 六条红线一致性核对
+
+| 红线 | 是否触碰 | 说明 |
+|---|---|---|
+| ①核心零依赖 / 断网可 build | **不破** | 全部落在 `proofs/`+`scripts/`+`gates.toml`+文档；`core`/`evidence` 依赖仍为空；不引 cargo-llvm-cov/Aristotle/AnTT/Rattle/fuzz 框架（X-PERC-1/2/3）；Kani 属现有工具 |
+| ②三端同判定同封签 | **不破** | 只声明/核对「证了什么」，不改 `core::decide`/`canonical_op`/`evidence`；R-PERC-8 fixture 由 Rust 单源导出反而强化同源 |
+| ③封签唯一权威 / 零 panic | **不破且增强** | R-PERC-5 内核契约 + R-PERC-6 PO 清单与合取纪律**强化**零 panic/无 wrap；脚本非生产代码 |
+| ④前端纯壳 | **不破** | 不涉前端；R-PERC-8 前端只消费 fixture、不自生成 |
+| ⑤执行前钩子强制 + fail-closed | **不破且增强** | `UNVERIFIED`=非通过、`GAP`/PO 缺证据/ROADMAP 陈旧/期望不符 → 门禁 exit≠0，无「默认放行」路径 |
+| ⑥诚实边界 | **本组核心强化** | 进度不虚增、`UNVERIFIED`/`INTRACTABLE`/`gapped-not-proved` 显式、PO 合取防「条件当无条件」、量化范围不夸大，使「证了什么/证不了什么/假设了什么」可机器核对 |
+
+> **本节诚实边界**：进度路线图、Expected 表、可达性覆盖、gap 登记、function contracts、PO 清单均为**强化诚实边界与防假绿**的工程/证据机制；它们**不扩大**形式化保证范围（L2 仍有界、L5 仍样例级），**不证明规则本身合法**，也**不改变**判定与封签语义。对外仍严格遵守：「证明通过」≠「合规无疑」。**`UNVERIFIED` 绝不冒充 `PASS`；`gapped` 绝不冒充 `PROVED`。**
 
 ---
 
