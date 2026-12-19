@@ -26,6 +26,8 @@ AI 执行敏感操作前，先过一道**用形式化证明过的合规/安全�
 ## 差异化
 同类(cc-safety-net/avakill/laya-guard/invariant)是"规则/ML 拦截"；factseal = 规则拦截 **+ 形式化证明 + 可复核收据 + 三端一致封签 + 证据门禁 + 服务端权威 + 签名/锚定**。
 
+外部佐证（Rust 基金会圆桌：**memory safe≠secure**、**Rust 只给安全底线**、**AI 生成代码需形式化验证**）见 `docs/EXTERNAL_EVIDENCE.md`。
+
 ## 快速开始
 ```bash
 cargo build --offline
