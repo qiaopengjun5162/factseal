@@ -39,10 +39,10 @@ async function decide(kind, amt, pii){
   const seal = await sha256hex(canonical);           // 浏览器当场重算封签（与 CLI 同格式）
   card.className = 'card '+tag;
   card.textContent = name;
-  detail.innerHTML = `<div><b>命中原因：</b>${reason(code,kind,amt,pii)}</div>`+
-    `<div><b>规范字节：</b><code>${canonical}</code></div>`+
-    `<div><b>SHA-256 封签：</b><code>${seal}</code></div>`+
-    `<div class="hint">判定来自 WASM 同构内核；封签可用 CLI 复核。</div>`;
+  detail.textContent = '命中原因：' + reason(code,kind,amt,pii) + '\n' +
+    '规范字节：' + canonical + '\n' +
+    'SHA-256 封签：' + seal + '\n' +
+    '（判定来自 WASM 同构内核；封签可用 CLI 复核）';
   seq += 1;
   const li = document.createElement('li');
   li.innerHTML = `<span class="tag ${tag}">${name}</span> #${seq} ${OP[kind]} ${amt}分 pii=${pii?1:0} seal=${seal.slice(0,12)}…`;
