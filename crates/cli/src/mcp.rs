@@ -235,7 +235,7 @@ fn handle_gate_call(req: &J, id: &Option<J>) -> String {
 
 
 fn tools_json() -> &'static str {
-    r#"[{"name":"gate_decide","description":"执行前合规判定：放行/拦截/待复核","inputSchema":{"type":"object","properties":{"op_type":{"type":"string"},"amount_cents":{"type":"integer"},"contains_pii":{"type":"boolean"}}}},{"name":"guard_cmd","description":"危险 shell 命令检测（命令链拆分/语义解析）","inputSchema":{"type":"object","properties":{"command":{"type":"string"}}}},{"name":"guard_flow","description":"跨工具数据流检测（读敏感->外发拦截）","inputSchema":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"}}}}},{"name":"guard_file","description":"敏感文件路径保护（.env/.ssh/.git/hooks）","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"path":{"type":"string"}}}}]"#
+    r#"[{"name":"gate_decide","description":"执行前合规判定：放行/拦截/待复核","inputSchema":{"type":"object","properties":{"op_type":{"type":"string"},"amount_cents":{"type":"integer"},"contains_pii":{"type":"boolean"}}}},{"name":"guard_cmd","description":"危险 shell 命令检测（命令链拆分/语义解析）","inputSchema":{"type":"object","properties":{"command":{"type":"string"}}}},{"name":"guard_flow","description":"跨工具数据流检测（读敏感->外发拦截）","inputSchema":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"}}}}},{"name":"guard_file","description":"敏感文件路径保护（.env/.ssh/.git/hooks）","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"path":{"type":"string"}}}},{"name":"gate_receipt","description":"结构化判定收据(JSON)","inputSchema":{"type":"object","properties":{"op_type":{"type":"string"},"amount_cents":{"type":"integer"},"contains_pii":{"type":"boolean"}}}}]"#
 }
 
 fn arg_str(o: &J, key: &str) -> String {
@@ -301,6 +301,29 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
                 .collect();
             let v = factseal_core::flowguard::check(&steps);
             mk_result(id, &flow_text(&v), matches!(v, factseal_core::flowguard::FlowVerdict::Block(_)))
+        }
+        "gate_receipt" => {
+            let op_type = args.map(|a| arg_str(a, "op_type")).unwrap_or_else(|| "other".into());
+            let amount = args
+                .and_then(|a| get(a, "amount_cents"))
+                .and_then(|v| if let J::Num(n) = v { Some(*n) } else { None })
+                .unwrap_or(0);
+            let pii = args
+                .and_then(|a| get(a, "contains_pii"))
+                .and_then(|v| if let J::Bool(b) = v { Some(*b) } else { None })
+                .unwrap_or(false);
+            let op = factseal_core::gate::OperationRequest {
+                kind: factseal_core::gate::OpKind::from_str(&op_type),
+                amount_cents: amount,
+                contains_pii: pii,
+                channel: "mcp".into(),
+            };
+            let canon = factseal_core::gate::canonical_op(&op);
+            let s = seal(canon.as_bytes()).0;
+            let d = factseal_core::gate::decide(&op);
+            let tag = factseal_core::receipt::decision_tag(&d);
+            let j = factseal_core::receipt::receipt_json(&op, factseal_evidence::SEAL_ALGO_V1, &s, tag, &d.to_string());
+            mk_result(id, &j, matches!(d, factseal_core::gate::Decision::Block(_)))
         }
         "guard_file" => {
             let action = args.map(|a| arg_str(a, "action")).unwrap_or_default();

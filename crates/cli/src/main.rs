@@ -231,7 +231,7 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
             factseal_core::gate::Decision::Block(_) => "block",
             factseal_core::gate::Decision::Review(_) => "review",
         };
-        println!("{}", receipt_json(&op, factseal_evidence::SEAL_ALGO_V1, &seal, tag, &d.to_string()));
+        println!("{}", factseal_core::receipt::receipt_json(&op, factseal_evidence::SEAL_ALGO_V1, &seal, tag, &d.to_string()));
         return ExitCode::SUCCESS;
     }
 
@@ -517,24 +517,3 @@ fn parse_csv(text: &str) -> Claim {
     }
 }
 
-/// 结构化收据 JSON（便于程序消费）。
-fn receipt_json(
-    op: &factseal_core::gate::OperationRequest,
-    algo: &str,
-    seal: &str,
-    tag: &str,
-    decision: &str,
-) -> String {
-    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
-    format!(
-        "{{\"operation\":{{\"op\":\"{}\",\"amount_cents\":{},\"contains_pii\":{},\"channel\":\"{}\"}},\"verdict\":\"{}\",\"decision\":\"{}\",\"seal\":{{\"algo\":\"{}\",\"sha256\":\"{}\"}},\"proven\":[\"纯函数内核确定\",\"Kani 证内核 total\",\"Lean 独立规格+穷举对账\",\"封签 SHA-256 可复算\"],\"assumed\":[\"规则由合规官/法务给出\",\"执行前钩子被调用、AI 未绕过\"],\"not_covered\":[\"规则现实正确性\",\"工具链自身缺陷\"]}}",
-        op.kind.as_str(),
-        op.amount_cents,
-        op.contains_pii,
-        esc(&op.channel),
-        tag,
-        esc(decision),
-        algo,
-        seal
-    )
-}
