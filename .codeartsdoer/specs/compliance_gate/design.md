@@ -1091,3 +1091,11 @@ const { canonical, sha256, algo } = JSON.parse(
 8. **诚实边界**：形式化只保证「规则定好后，实现忠实、执行无漏、代码健壮」，**不证明规则符合现实业务/法律**；「证明通过」≠「合规无疑」，此为贯穿全文档的不可妥协红线。
 9. **前端纯壳（本次修订新增）**：Web 前端只做 DOM 与调用，判定/canonical/封签/审计链/策略/guard/收据 JSON **全部在 Rust、编成 WASM**；CLI/MCP/Web 由同一份 Rust 核心多 target 编译保证同源一致，前端不另起算法；现状 `web/index.html` 的 JS 业务逻辑列为 P0 迁移待办（见 2.11）。
 
+## 附录 Z：架构决策（可伪造 / 截断 / 完整性 / 客户端绕过）
+
+1. **证据签名（Ed25519）**：P4 在**服务层**引入 `ed25519` 对 receipt/证据包签名（HMAC 可选，密钥走环境）。核心 `core/evidence` 保持零依赖，仅产出 hash+链。
+2. **审计链锚定**：P4（可提前）在**核心**实现纯 hash 锚定——`AuditEntry`/`receipt` 增加 `chain_len`+`head_seal`；`verify(anchor)` 校验"链包含锚点 head 且长度≥锚定值"，防删尾。不引依赖。
+3. **WASM 完整性**：P4/P5 **构建**脚本 `wasm-pack build` 后计算 sha256 → `web/integrity.json`；前端 `init` 前 fetch 比对，不符 fail-closed（校验属准入，不是业务算法）。生产层补 CSP/SRI。
+4. **服务端权威判定**：P1 鉴权 + P2 HTTP/OpenAPI **服务端**做权威判定；CLI/MCP/Web 客户端仅发起；MCP 钩子在**宿主**执行前拦截。前端只展示（与"前端纯壳"一致）。
+
+> 红线：以上均**不破核心零依赖**；需要依赖/密钥的放服务层，需要自动化的放构建/部署。
