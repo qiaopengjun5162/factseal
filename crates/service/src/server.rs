@@ -149,7 +149,14 @@ async fn governance_mw(State(st): State<AppState>, req: Request, next: Next) -> 
         let (tenant, user) = tenant_user(req.headers());
         match st.auth.can("tenant", &tenant, "member", &user) {
             Ok(true) => {}
-            _ => return StatusCode::FORBIDDEN.into_response(),
+            _ => {
+                // 鉴权失败留痕（3.3）：把失败写入审计链（不含敏感信息），再 fail-closed 403。
+                let _ = st
+                    .storage
+                    .append(&tenant, &format!("auth_failure user={user}"))
+                    .await;
+                return StatusCode::FORBIDDEN.into_response();
+            }
         }
     }
     next.run(req).await
