@@ -81,6 +81,7 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    static INSTALL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     fn temp_path() -> PathBuf {
         let p = std::env::temp_dir().join(format!(
             "factseal_install_{}_{}.json",
