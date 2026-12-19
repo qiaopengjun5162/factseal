@@ -58,3 +58,5 @@ metadata:
 - `references/trust-and-tcb.md`：可信基(TCB)、never fail open、规格与实现分离、诚实边界（借鉴 google/anneal）。
 - `references/spec-authoring.md`：怎么写**非空洞、非回声**的形式化规格 + 突变自检（裁剪自 google/anneal spec-authoring）。
 - `references/trust-review.md`：对闸门变更做**对抗式信任边界审查**（TCB 面映射 / Pass1-2 / never fail open，裁剪自 google/anneal trust-review）。
+- `references/boundary-audit.md`：**发货前边界审计**（证明结论 vs 实际发货 九轴 + 判定分级，裁剪自 google/anneal boundary-audit）。
+- （google/anneal 的 `proof-scaling` 绑定其 MIR/Lean 证明器，本 skill 用 Assay 式独立规格+对账，故不吸收；仅当你真的用 Anneal 工具链时才参考。）

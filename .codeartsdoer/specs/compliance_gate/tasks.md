@@ -50,7 +50,7 @@ P2 外延：9.3/9.4(策略台/审计台) · 3.3(发布门禁自动化)
 
 - [ ] **1.3 精读 assay 的 `FiresSpec/Parity/ruleparity` 对账模板**（P0）：精读 `~/Code/Rust/assay/lean/FiresSpec.lean`、`Parity.lean`、`crates/gates/src/ruleparity.rs`，提炼「独立规格只写 Bool → Parity 打印全组合 CSV → Rust 逐行比对 + 形状校验 + `--selftest` 负向」完整范式，映射到本项目合规事实域。**验收**：产出对账范式映射表（assay 域→本项目域）；明确 `scripts/check-rule-parity` 三段式与 `--selftest` 负向自测要求。
 
-- [ ] **1.4 精读其余参考仓库，标注各模块借用点**（P1）：逐个精读并记录借用点——`yucun`（`lean/` + 保管链 + 可自验时间线 → 存证/审计/复核参考）、`taiyin-guqin`（Rust WASM + Next.js → WASM 前端参考）、`moonpub`（纯 Rust CLI → CLI 骨架参考）、`roselet`（Rust + Next.js 全栈 → Web 结构参考，仅借结构不引后端）、tyrchen `openfga-rs`/`simple-zanzibar`（策略/授权模型 → 操作类型授权建模）、`postgres-mcp`（MCP server → 执行前钩子形态）、`rust-lib-template`（CI 模板）、`termstage`（浏览器终端/wasm 交互）、`better-qs`/`curl-parser`（Rust 解析器写法 → Kani 验解析的对象参考）。**验收**：形成《参考/移植清单》并逐条标注「借鉴什么 / 落在哪个任务 / 不移植什么」，供后续任务回查。
+- [ ] **1.4 精读其余参考仓库，标注各模块借用点**（P1）：逐个精读并记录借用点——`yucun`（`lean/` + 保管链 + 可自验时间线 → 存证/审计/复核参考）、`taiyin-guqin`（Rust WASM + Next.js → WASM 前端参考）、`moonpub`（纯 Rust CLI → CLI 骨架参考）、`roselet`（Rust + Next.js 全栈 → Web 结构参考，仅借结构不引后端）、tyrchen `openfga-rs`/`simple-zanzibar`（策略/授权模型 → 操作类型授权建模）、`postgres-mcp`（MCP server → 执行前钩子形态）、`tyrchen/sbe`（内核沙箱的安全边界/失败处理/CLI 契约/供应链工程 → 见 task 13.x）、`rust-lib-template`（CI 模板）、`termstage`（浏览器终端/wasm 交互）、`better-qs`/`curl-parser`（Rust 解析器写法 → Kani 验解析的对象参考）。**验收**：形成《参考/移植清单》并逐条标注「借鉴什么 / 落在哪个任务 / 不移植什么」，供后续任务回查。
 
 - [ ] **1.5 配置零外部依赖构建与网络规避双保险**（P0）：在 `.cargo/config.toml` 配置 rsproxy sparse 镜像；`parse/core/rules/evidence` 严格零第三方依赖（不引 `serde`/`serde_json`/`chrono`/`bigdecimal`）；准备 vendor 方案供赛前有网机器 `cargo vendor`。**验收**：`cargo build -p factseal-core -p factseal-evidence` 断网可成；仅 `wasm-web` 引 `wasm-bindgen`；`cargo build --offline` 路径凭 vendor 可通。
 
@@ -213,3 +213,21 @@ P2 外延：9.3/9.4(策略台/审计台) · 3.3(发布门禁自动化)
 | §5.6 Web 控制台三屏 | 9.x |
 | §6 数据约束 | 2.1、3.1、4.1 |
 | 参考/移植（anneal/assay/yucun/taiyin-guqin/moonpub/roselet/tyrchen 系列） | 1.2、1.3、1.4、6.1、7.x、8.1、9.1、5.x |
+
+---
+
+## 13. 借鉴 tyrchen/sbe 的加固项（P1/P2，来源 https://github.com/tyrchen/sbe）
+
+> 领域不同，只借其"安全边界工程"做法，不移植沙箱实现。对应 design.md 第三章。
+
+- [ ] **13.1 显式 fail-closed 清单与启动自检**（P1）：列出策略未加载/解析失败/证明缺失/存证失败等所有必须 fail-closed 的前置条件，启动逐项自检，缺失即拒绝进入判定（绝不 allow）。**验收**：逐条构造缺失场景均不返回 allow；自检报告列出生效/缺失项。
+
+- [ ] **13.2 策略分层合并 + 加载即校验**（P1）：政策支持内置→组织→个人/项目→CLI 分层合并；加载拒绝未知/缺字段、非法阈值、规则 id 冲突、版本环、超大策略。**验收**：分层覆盖生效；脏策略（未知字段/环/非法阈值）加载即报错且 fail-closed。
+
+- [ ] **13.3 低信任来源只能收紧**（P2）：来自不可信渠道的规则只能加严（新增 block/review），不能放宽（改 allow/抬阈值）；放宽须显式 --trust + proof_ref。**验收**：构造"被审方自带策略试图放宽"→ 被拒；显式 trust 后才生效。
+
+- [ ] **13.4 三端能力诚实报告**（P2）：CLI/MCP/WASM 与 proof 子命令输出结构化能力报告（生效/降级/不保证），不 overclaim。**验收**：降级项（Kani 存档、WASM 不可用）与不保证项（规则合法性）显式可见。
+
+- [ ] **13.5 CLI 退出码契约**（P1）：gate exec 采用 `--` 分隔；固定退出码 0/1/125/126/3 语义。**验收**：各退出码用例符合契约并写入 --help。
+
+- [ ] **13.6 工程化基线**（P2）：just ci 跑 fmt/clippy(-D)/test/audit/deny；发布附 SHA-256+SBOM。**验收**：CI 一键跑通；核心 crate 仍零第三方依赖。

@@ -923,3 +923,34 @@ cargo vendor vendor/
 4. **不可绕过**：三重卡口——宿主 PreToolUse 钩子强制 + 一次性 allow ticket（无 ticket 下游 fail-closed 拒执）+ 绕过检测留痕。这是「事中拦截 vs 事后建议」的分水岭。
 5. **复用与新建清晰**：`evidence` SHA-256 100% 复用；`core` 复用「纯函数/可穷举」哲学但重写领域（`Claim/Audit` → `OperationRequest/Policy`，`Pass/Fail` → `allow/block/review`）；Lean/Kani 方法论复用 assay。
 6. **构建不卡死**：核心零外部依赖 + rsproxy 镜像 / vendor 双保险，规避本机 `github.com`、`index.crates.io` 不可达。
+
+
+---
+
+# 三、借鉴 tyrchen/sbe 的加固项（外部参考，来源：https://github.com/tyrchen/sbe）
+
+> sbe（Sandbox Exec）是"内核沙箱执行开发命令"的 Rust 项目。本项目领域不同（合规判定闸门），但它在**安全边界工程**上的做法值得吸收，用于加固本闸门的策略加载、失败处理、边界诚实与供应链。**只借设计做法，不移植其沙箱实现。**
+
+## 3.1 fail-closed 显式化（借鉴 sbe `--strict`：能力缺失即拒绝启动）
+- sbe：严格模式"无法强制的能力直接拒绝运行"，不降级放行。
+- 落点：把"策略未加载/解析失败/证明缺失/存证写失败"等所有必须 fail-closed 的前置条件**列成显式清单并在启动自检时验证**，缺失即拒绝进入判定，绝不 allow（强化 §2.1.3(C)）。
+
+## 3.2 策略分层合并 + 加载即校验（借鉴 sbe 配置优先级与严格校验）
+- sbe：内置→~/.config→项目 .sbe.yaml→--config→CLI 合并；拒绝未知字段、不安全路径、环状 extends、超大输入。
+- 落点：`Policy` 支持分层合并（内置→组织→个人/项目→CLI 覆盖）；**加载即校验**：拒未知/缺字段、非法阈值（负值/超界）、规则 id 冲突、版本环、超大策略；校验失败 fail-closed。
+
+## 3.3 不可信来源只能收紧、不能放宽（借鉴 sbe untrusted-config 模型）
+- sbe：项目 `.sbe.yaml` 默认不可信，只能加严（deny*）或加 registry 域名；放宽须显式 `--trust-project-config`。
+- 落点：来自**低信任渠道**（被审 AI 工具自带策略、项目内策略）的规则**只能加严（新增 block/review），不能放宽（不能把 block 改 allow、不能抬阈值上限）**；放宽须显式 `--trust <source>` 且由 proof_ref 生效。防止"被审对象自己改松规则"。
+
+## 3.4 能力诚实报告，不 overclaim（借鉴 sbe "does not claim unavailable enforcement"）
+- sbe：明确报告每条强制是否真生效，不支持就说不支持。
+- 落点：三端（CLI/MCP/WASM）与 `factseal proof` 输出**结构化能力报告**：哪些规则/证明/钩子真生效、哪些降级（Kani 走离线存档、WASM 不可用）、哪些不保证（规则合法性）。与 §0.2 一致，杜绝"证明通过=合规无疑"。
+
+## 3.5 CLI 契约规范化（借鉴 sbe 的 `--` 分隔与退出码语义）
+- sbe：`sbe run -- <cmd>`，`--` 前是工具参数、后原样透传；退出码 125=自身错误、126=沙箱/exec 失败、其余透传。
+- 落点：`gate exec --ticket <t> -- <命令>` 同契约；固定：`0=放行执行成功 / 1=业务失败 / 125=闸门自身错误 / 126=校验失败拒绝执行 / 3=策略不可用(fail-closed)`，让"拒绝执行"与"命令失败"可区分，便于审计。
+
+## 3.6 供应链与工程化基线（借鉴 sbe 的 CI/发布流程）
+- sbe：SHA-256 校验、build provenance、SPDX SBOM、fmt/clippy(-D)/test/audit/deny/machete、全 SHA 钉版。
+- 落点：`just ci` 固定跑 fmt/clippy(-D warnings)/test/audit/deny；发布产物附 SHA-256 与 SBOM，与"证据包可复核"叙事互证。核心 crate 仍保持零第三方依赖，deny/audit 主要约束边缘 crate 与 CI 工具链。
