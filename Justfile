@@ -107,6 +107,10 @@ evidence:
 bench:
 	bash scripts/bench_http.sh
 
+# 从 tasks.md 勾选重新计算进度 -> web/progress.json（刷新看板即最新）
+progress:
+	python3 scripts/progress.py
+
 # 交付验收（一键 PASS/FAIL）
 accept:
 	bash scripts/acceptance.sh
