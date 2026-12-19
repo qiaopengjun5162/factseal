@@ -43,3 +43,4 @@
 - 尽量全部用 Rust实现（含前端逻辑）；WASM 为唯一逻辑载体。
 - **`tyrchen/simple-zanzibar`（Rust, crates.io 0.2.1）**：本地 in-memory Zanzibar ReBAC 授权引擎（schema DSL / 关系元组 / check·expand·lookup / 一致性 token / 快照）。→ **P1 鉴权/多租户直接作为服务层依赖**（允许依赖；不破核心零依赖）。
 - **`qintopia-agent-studio/qintopia-agent-os`（TS monorepo）**：agent profile(allowed skills / forbidden actions)、registry(agents/skills/mcp/workflows/deploy 的 yaml 索引)、MCP adapters、workflows、deploy(smoke/rollback)。→ **P2/P4 借鉴治理结构**（不搬 TS 代码）。其"branch + Conventional Commits + PR + Release Please"协作模型与本项目 CONTRIBUTING 一致。
+- **`aeyakovenko/percolator`（Rust/Solana 风险引擎）**：Kani 证明工程化标杆——`[workspace.metadata.kani]` 配置、`kani-list.json` 清单、分解证明 + 诚实 INTRACTABLE-TIER 标注、property/fuzz 兜底、独立 `spec.md`(source of truth)。→ 借鉴其 **Kani 工程化与"独立规格+分解证明+诚实边界"**（见 `docs/KANI.md`、`scripts/kani.sh`）。
