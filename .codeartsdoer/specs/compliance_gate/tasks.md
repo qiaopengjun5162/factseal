@@ -293,7 +293,7 @@ P0（已完成基线，守护零退步）
 > **阶段 Done（EARS）**：可复现构建产物/容器镜像；部署脚本与文档齐备（依赖/配置/升级/回滚）；钉死 toolchain+lock+镜像 digest；P0 零退步。
 
 - [x] **17.1 【移植】roselet/chime `rust-toolchain` + 多阶段 Dockerfile**（P5）｜依赖：2.3｜来源：**roselet** 工程化 / **chime** toolchain 锁。多阶段：`build`（固定 toolchain + `--locked`）→`runtime`（slim 仅二进制+静态 Web）。验收：`docker build` 可复现、产物附 SHA-256。
-- [ ] **17.2 `deploy/compose`（server+sqlite 卷+可选 postgres+nginx）**（P5）｜依赖：9.1、4.1｜来源：**必须新写**。验收：compose 一键起、SQLite 卷持久化。
+- [x] **17.2 `deploy/compose`（server+sqlite 卷+可选 postgres+nginx）**（P5）｜依赖：9.1、4.1｜来源：**必须新写**。验收：compose 一键起、SQLite 卷持久化。
 - [x] **17.3 部署脚本 `init/start/upgrade/rollback` + `docs/DEPLOY.md`**（P5）｜依赖：17.2｜来源：**必须新写**。升级前自动备份、前向迁移、回滚退二进制+schema。验收：脚本按文档跑通升级/回滚。**【§2.15.4 补强 · PID 启停 + 端口占用兜底强杀】**：`deploy/start.sh` 记录服务进程 PID 到 `deploy/run/factseal.pid`、进程存活时重复启动**幂等拒绝**、启动后端口探测确认监听（超时报错并清理）；`deploy/stop.sh` 读 PID→`SIGTERM`（触发优雅关闭 §2.15.3）→等 `grace_period`→仍存活则 `SIGKILL`，**且无论 PID 文件是否存在都按端口兜底强杀残留进程**（`lsof -ti tcp:$PORT`（macOS/Linux）或 `fuser -k $PORT/tcp`（Linux，探测可用工具））、最后清理 PID 文件；`upgrade`/`rollback` 先 `stop`（含端口兜底）再操作。补充验收：`stop` 后端口已释放；即便 PID 文件丢失，`stop` 仍能按端口清理残留进程；`start` 后无端口冲突；重复 `start` 被安全拒绝。（纯部署脚本/文档层，不动服务代码、不影响判定。）
 
 ---
