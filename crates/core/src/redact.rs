@@ -59,6 +59,19 @@ pub fn redact(s: &str) -> String {
     out
 }
 
+/// URL 去敏：抹掉 `scheme://user:pass@host` 的凭据段，保留 scheme 与 host。
+pub fn redact_url(u: &str) -> String {
+    let Some(scheme_end) = u.find("://") else {
+        return u.to_string();
+    };
+    let rest = &u[scheme_end + 3..];
+    if let Some(at) = rest.find('@') {
+        let host = &rest[at + 1..];
+        return format!("{}://***@{}", &u[..scheme_end], host);
+    }
+    u.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +95,15 @@ mod tests {
         let r = redact("mail alice@example.com");
         assert!(!r.contains("alice@"));
         assert!(r.contains("a****@example.com"));
+    }
+
+    #[test]
+    fn redacts_url_credentials() {
+        assert_eq!(
+            redact_url("postgres://user:secret@host:5432/db"),
+            "postgres://***@host:5432/db"
+        );
+        assert_eq!(redact_url("http://plain.host/x"), "http://plain.host/x");
     }
 
     #[test]

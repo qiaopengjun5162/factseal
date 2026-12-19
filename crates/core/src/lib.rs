@@ -8,6 +8,7 @@
 pub mod cmdguard;
 pub mod flowguard;
 pub mod gate;
+pub mod media;
 pub mod policy;
 pub mod receipt;
 pub mod redact;
