@@ -1,9 +1,9 @@
 {
-  "done": 9,
+  "done": 57,
   "total": 133,
-  "pct": 6.8,
-  "commit": "1e4c852",
-  "updated_at": "2026-12-19 21:29",
+  "pct": 42.9,
+  "commit": "6026a19",
+  "updated_at": "2026-12-19 21:34",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -13,33 +13,33 @@
     },
     {
       "name": "1A. P0 修正：Web 逻辑迁 WASM —— 前端纯壳化（高优先级 · 最先执行）",
-      "done": 0,
+      "done": 4,
       "total": 10,
-      "pct": 0.0
+      "pct": 40.0
     },
     {
       "name": "2. P1-① 输入模型补齐与服务层骨架",
-      "done": 0,
+      "done": 5,
       "total": 6,
-      "pct": 0.0
+      "pct": 83.3
     },
     {
       "name": "3. P1-② 身份鉴权与多租户（`auth` + `store`）",
-      "done": 0,
+      "done": 2,
       "total": 4,
-      "pct": 0.0
+      "pct": 50.0
     },
     {
       "name": "4. P1-③ 持久化审计存储与检索/导出（`store`）",
-      "done": 0,
+      "done": 2,
       "total": 6,
-      "pct": 0.0
+      "pct": 33.3
     },
     {
       "name": "5. P1-④ 策略管理（`rules` 状态机 + 在线编辑）",
-      "done": 0,
+      "done": 3,
       "total": 6,
-      "pct": 0.0
+      "pct": 50.0
     },
     {
       "name": "6. P1-⑤ 配置中心与结构化可观测",
@@ -49,9 +49,9 @@
     },
     {
       "name": "7. P2-① 一键安装（`install`，写配置+备份+diff+撤销）",
-      "done": 0,
+      "done": 3,
       "total": 4,
-      "pct": 0.0
+      "pct": 75.0
     },
     {
       "name": "8. P2-② 真实客户端联调（非 printf 模拟）",
@@ -61,9 +61,9 @@
     },
     {
       "name": "9. P2-③ HTTP/OpenAPI 服务端 + 客户端 SDK",
-      "done": 0,
+      "done": 2,
       "total": 5,
-      "pct": 0.0
+      "pct": 40.0
     },
     {
       "name": "10. P3-① 更多规则纳入 Lean + 对账扩展（可与 P1/P2 并行）",
@@ -85,45 +85,45 @@
     },
     {
       "name": "13. P4-① 危险命令规则库数据化（`cmdguard` 改造）",
-      "done": 0,
+      "done": 2,
       "total": 4,
-      "pct": 0.0
+      "pct": 50.0
     },
     {
       "name": "14. P4-② 跨会话行为追踪（`flow-state`，承接 guard-flow）",
-      "done": 0,
+      "done": 2,
       "total": 3,
-      "pct": 0.0
+      "pct": 66.7
     },
     {
       "name": "15. P4-③ PII 脱敏 + 防绕过解码",
-      "done": 0,
+      "done": 3,
       "total": 4,
-      "pct": 0.0
+      "pct": 75.0
     },
     {
       "name": "16. P4-④ 前端加固 + Ed25519 证据签名 + 边界加固",
-      "done": 0,
+      "done": 3,
       "total": 4,
-      "pct": 0.0
+      "pct": 75.0
     },
     {
       "name": "17. P5-① 容器化 + 可复现构建 + 部署脚本/文档",
-      "done": 0,
+      "done": 1,
       "total": 3,
-      "pct": 0.0
+      "pct": 33.3
     },
     {
       "name": "18. P5-② 健康检查 / 限流 / 超时 + P99 基准 + 故障演练",
-      "done": 0,
+      "done": 1,
       "total": 4,
-      "pct": 0.0
+      "pct": 25.0
     },
     {
       "name": "19. 横切：验证证据与门禁可信度（贯穿 P1–P5）",
-      "done": 0,
+      "done": 2,
       "total": 7,
-      "pct": 0.0
+      "pct": 28.6
     },
     {
       "name": "20. 最终验收与需求覆盖对照",
@@ -133,15 +133,15 @@
     },
     {
       "name": "21. P1 MVP · A0：引入 `Storage` 抽象，消除「每请求 open Connection」（最高优先 · P1 首个落地）",
-      "done": 0,
+      "done": 3,
       "total": 5,
-      "pct": 0.0
+      "pct": 60.0
     },
     {
       "name": "22. P1 MVP · B0：WorkflowGuard 3 步闭环（按序逐步判 + 整链留痕 + 整体收据）",
-      "done": 0,
+      "done": 6,
       "total": 8,
-      "pct": 0.0
+      "pct": 75.0
     },
     {
       "name": "23. P1 MVP · A1：PostgreSQL 后端落地（`sqlx-postgres` 池 + migrations + fail-closed）",
@@ -157,15 +157,15 @@
     },
     {
       "name": "附录 C：架构决策新增任务",
-      "done": 0,
+      "done": 3,
       "total": 4,
-      "pct": 0.0
+      "pct": 75.0
     },
     {
       "name": "附录 D：来源补充任务（simple-zanzibar / qintopia-agent-os）",
-      "done": 0,
+      "done": 1,
       "total": 3,
-      "pct": 0.0
+      "pct": 33.3
     }
   ]
 }
