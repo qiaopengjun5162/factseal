@@ -33,3 +33,11 @@ factseal 的工程治理纪律（借鉴 qintopia-agent-os / percolator-cli 结�
 - 只证「实现忠实（对规格）、执行无漏（强制闸门）、代码健壮（无 panic/溢出）」，**不证规则本身合法**。
 - trusted base：Rust 工具链、Lean4/Lake、SHA-256、sqlx/rusqlite 与 DB 引擎语义。
 - Blocked/Moot/Optional 项见 `docs/PHASE_DONE.md`，绝不虚勾。
+
+## 借 qintopia-agent-os 结构映射（不搬 agent 运行时）
+
+- **registry**：`registry/components.toml`（等价 qintopia 的机读索引；`scripts/registry_check.py` 校验）。
+- **allowed / forbidden 操作类**：factseal 以策略表达 —— `Policy.allowed_ops`（允许操作）+ `Policy.cmd_extra_deny`（额外禁用），并用 `core::policytighten::can_only_tighten` 限定低信任来源只收紧（见 `crates/core/src/policy.rs`）。
+- **workflow**：多步编排由 `crates/service/src/workflow.rs`（WorkflowGuard）+ `/workflow/check` 覆盖（整体结论持久化/幂等 `workflow_run`）。
+- **deploy smoke / rollback**：`scripts/{preflight,rollback,monitor,canary}.sh` + `deploy/DEPLOY.md`（preflight 六闸 + DRY 彩排 + 只读监控 + 回滚）。
+- **不搬**：agent profile/memory/personality、Node/TS 工具链（`§5.18 X-QOS-1/X-QOS-2` 拒绝）。
