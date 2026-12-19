@@ -1,9 +1,9 @@
 {
-  "done": 130,
+  "done": 132,
   "total": 145,
-  "pct": 89.7,
-  "commit": "a5796fd",
-  "updated_at": "2026-12-20 00:05",
+  "pct": 91.0,
+  "commit": "e63dc6f",
+  "updated_at": "2026-12-20 00:07",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -139,9 +139,9 @@
     },
     {
       "name": "22. P1 MVP · B0：WorkflowGuard 3 步闭环（按序逐步判 + 整链留痕 + 整体收据）",
-      "done": 6,
+      "done": 8,
       "total": 8,
-      "pct": 75.0
+      "pct": 100.0
     },
     {
       "name": "23. P1 MVP · A1：PostgreSQL 后端落地（`sqlx-postgres` 池 + migrations + fail-closed）",
