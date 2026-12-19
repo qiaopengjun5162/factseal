@@ -1,61 +1,65 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>鉴真·合规闸门 · 项目进度</title>
+<title>鉴真·合规闸门 · 项目进度（实时）</title>
 <style>
-:root{--bg:#050506;--fg:#EDEDEF;--mut:#8A8F98;--line:rgba(255,255,255,.08);--acc:#6366F1;--acc2:#A855F7;--ok:#22C55E;--warn:#EAB308;--bad:#EF4444;--panel:rgba(12,12,15,.66)}
+:root{--bg:#050506;--fg:#EDEDEF;--mut:#8A8F98;--line:rgba(255,255,255,.08);--acc:#6366F1;--acc2:#A855F7;--ok:#22C55E;--panel:rgba(12,12,15,.66)}
 *{box-sizing:border-box}body{margin:0;color:var(--fg);font:14px/1.55 Inter,-apple-system,"PingFang SC",sans-serif;
  background:radial-gradient(900px 500px at 10% -10%,rgba(99,102,241,.15),transparent 60%),radial-gradient(800px 460px at 96% 0,rgba(168,85,247,.12),transparent 60%),var(--bg)}
 .wrap{max-width:1080px;margin:0 auto;padding:26px}
 h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bottom:18px}
-.top{display:grid;grid-template-columns:230px 1fr;gap:18px;align-items:center;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
-.ring{--p:60;width:180px;height:180px;border-radius:50%;display:grid;place-items:center;margin:0 auto;
+.top{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:center;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.ring{--p:0;width:180px;height:180px;border-radius:50%;display:grid;place-items:center;margin:0 auto;
  background:conic-gradient(var(--acc) calc(var(--p)*1%),rgba(255,255,255,.06) 0);position:relative}
 .ring::before{content:"";position:absolute;inset:14px;border-radius:50%;background:#0b0b12}
 .ring b{position:relative;font-size:40px;font-weight:800}.ring b small{font-size:14px;color:var(--mut)}
-.bigtxt b{color:var(--acc)}.bigtxt{color:var(--mut);font-size:13px;line-height:1.9}
-.ms{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
-.m{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--panel)}
-.m h3{margin:0 0 6px;font-size:13px;display:flex;justify-content:space-between}
-.m .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden;margin:8px 0}
-.m .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
-.m.done .bar i{background:linear-gradient(90deg,#22C55E,#4ade80)}.m.wip .bar i{background:linear-gradient(90deg,#EAB308,#6366F1)}
-.m p{color:var(--mut);font-size:12px;margin:6px 0 0}
-.st{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
-.st.done{color:var(--ok);border-color:rgba(34,197,94,.4)}.st.wip{color:var(--warn);border-color:rgba(234,179,8,.4)}.st.todo{color:var(--bad);border-color:rgba(239,68,68,.4)}
-.todo-list{margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
-.todo-list h2{font-size:14px;margin:0 0 10px}
-.todo-list ul{margin:0;padding-left:18px;color:var(--mut);font-size:13px;line-height:2}
+.big{color:var(--mut);font-size:13px;line-height:1.9}.big .k{color:var(--acc)}
+.groups{margin-top:16px;border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:8px 16px}
+.g{display:grid;grid-template-columns:1fr 120px 54px;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.g:last-child{border-bottom:0}.g .n{color:var(--fg);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:8px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.bar i.full{background:linear-gradient(90deg,#22C55E,#4ade80)}
+.g .p{text-align:right;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
 .note{margin-top:14px;color:var(--mut);font-size:12px}
 </style></head><body><div class="wrap">
-<h1>鉴真 · 合规闸门 — 项目进度看板</h1>
-<div class="sub">人工盘点 · 2026-12-19 ｜ 口径：按"可交付能力"估，100% = 生产就绪</div>
+<h1>鉴真 · 合规闸门 — 项目进度（实时）</h1>
+<div class="sub" id="sub">加载 progress.json…（由 <code>just progress</code> 从 tasks.md 勾选自动生成）</div>
 
 <div class="top">
-  <div class="ring" style="--p:60"><b>60<small>%</small></b></div>
-  <div class="bigtxt">
-    <div><b>能演示的产品雏形：已成立（M0–M2）</b></div>
-    <div><b>生产就绪：还差真实联调 + 全量证明 + 运维硬化 + 多租户策略/SDK</b></div>
-    <div>nextest 87 · evidence 8 门禁全绿 · 端到端已打通</div>
-    <div style="margin-top:6px">详细清单见 <code>docs/ROADMAP.md</code></div>
+  <div class="ring" id="ring" style="--p:0"><b id="pct">—<small>%</small></b></div>
+  <div class="big">
+    <div>完成：<span class="k" id="done">—</span> / <span class="k" id="total">—</span> 项（数据源：<code>tasks.md</code> 勾选）</div>
+    <div>commit：<span class="k" id="commit">—</span></div>
+    <div>更新时间：<span class="k" id="updated">—</span></div>
+    <div style="margin-top:6px">跑 <code>just progress</code> 重新统计；刷新本页即最新。</div>
   </div>
 </div>
 
-<div class="ms">
-  <div class="m done"><h3>M0 演示骨架 <span class="st done">100%</span></h3><div class="bar"><i style="width:100%"></i></div><p>判定三态/封签/审计链/Lean对账/Kani/guard/CLI·MCP·Web(WASM)/evidence</p></div>
-  <div class="m wip"><h3>M1 服务端化 <span class="st wip">85%</span></h3><div class="bar"><i style="width:85%"></i></div><p>鉴权/审计SQLite/axum/策略持久化版本回滚/proof_ref/CORS｜缺：策略按租户、可观测</p></div>
-  <div class="m wip"><h3>M2 端到端闭环 <span class="st wip">75%</span></h3><div class="bar"><i style="width:75%"></i></div><p>Web↔服务端↔鉴权↔策略↔审计(租户隔离)｜缺：策略按租户、SDK、TLS</p></div>
-  <div class="m todo"><h3>M3 真实集成 <span class="st todo">35%</span></h3><div class="bar"><i style="width:35%"></i></div><p>接入包已备；缺：在真实 Claude/Cursor/码道 联调（需环境）</p></div>
-  <div class="m wip"><h3>M4 形式化 &amp; CI <span class="st wip">55%</span></h3><div class="bar"><i style="width:55%"></i></div><p>Lean/Kani 本地通过；CI 仅轻量门禁｜缺：CI 跑全量证明、更多规则入 Lean</p></div>
-  <div class="m todo"><h3>M5 部署运维 <span class="st todo">35%</span></h3><div class="bar"><i style="width:35%"></i></div><p>Dockerfile/文档/健康/P99；缺：TLS/反代/演练/观测实装</p></div>
-  <div class="m todo"><h3>M6 规则/多租户/SDK <span class="st todo">30%</span></h3><div class="bar"><i style="width:30%"></i></div><p>规则库扩充、策略按租户、SDK、审计导出</p></div>
+<div class="groups" id="groups"></div>
+<div class="note">进度 = tasks.md 里已勾选 `[x]` / 全部任务；勾一项、跑一次 <code>just progress</code>、刷新即可。</div>
 </div>
-
-<div class="todo-list">
-  <h2>还差什么（按优先级）</h2>
-  <ul>
-    <li><b>P0 上线必做：</b>真实客户端联调 · CI 跑全量 Lean/Kani · TLS/反代+持久化卷 · 策略按租户 · 审计导出</li>
-    <li><b>P1 产品化：</b>SDK · 更多规则入 Lean · 可观测实装 · 故障演练/并发压测 · 前端按租户/策略diff/审计导出</li>
-    <li><b>P2：</b>文档随能力更新 · 更多示例场景</li>
-  </ul>
-</div>
-<div class="note">参考/吸收来源：assay、yucun、moonpub、roselet、chime、cc-safety-net、avakill、laya-guard、invariant、google/anneal、tyrchen/simple-zanzibar、qintopia-agent-os（详见 docs/DEV_PRINCIPLES.md）。</div>
-</div></body></html>
+<script>
+async function load(){
+  const el=id=>document.getElementById(id);
+  try{
+    const r=await fetch("progress.json",{cache:"no-store"});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const d=await r.json();
+    el("pct").innerHTML=d.pct+"<small>%</small>";
+    el("ring").style.setProperty("--p",d.pct);
+    el("done").textContent=d.done; el("total").textContent=d.total;
+    el("commit").textContent=d.commit; el("updated").textContent=d.updated_at;
+    el("sub").textContent="进度看板 · 数据源 tasks.md 勾选 · 更新于 "+d.updated_at+" · commit "+d.commit;
+    const box=el("groups"); box.innerHTML="";
+    (d.groups||[]).forEach(g=>{
+      const row=document.createElement("div"); row.className="g";
+      row.innerHTML='<div class="n" title="'+g.name.replace(/"/g,"&quot;")+'">'+g.name+'</div>'+
+        '<div class="bar"><i class="'+(g.pct>=100?"full":"")+'" style="width:'+g.pct+'%"></i></div>'+
+        '<div class="p">'+g.done+'/'+g.total+'</div>';
+      box.appendChild(row);
+    });
+  }catch(e){
+    el("sub").textContent="加载 progress.json 失败："+e+"（先运行 just progress）";
+  }
+}
+load();
+</script></body></html>
