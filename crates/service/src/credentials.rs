@@ -95,3 +95,236 @@ mod tests {
         assert!(s.contains("mallory"));
     }
 }
+
+// ================= 3.5 认证与凭据接入（HTTP 鉴别） =================
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+/// 鉴权模式（默认 credential，fail-closed）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthMode {
+    /// 必须 `Authorization` 凭据认证；身份取自凭据。
+    Credential,
+    /// 仅本地/测试：信任 `x-tenant/x-user` 头（生产禁用）。
+    Header,
+}
+
+impl AuthMode {
+    /// 解析 env 字符串（非法值 → Err，调用方启动 fail-closed）。
+    pub fn parse(s: &str) -> Result<Self, AuthError> {
+        match s {
+            "credential" => Ok(AuthMode::Credential),
+            "header" => Ok(AuthMode::Header),
+            other => Err(AuthError::StoreLoad(format!(
+                "非法 FACTSEAL_AUTH_MODE：{other}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum AuthError {
+    Missing,
+    Malformed,
+    UnknownId,
+    DigestMismatch,
+    Revoked,
+    StoreLoad(String),
+}
+
+impl std::fmt::Display for AuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AuthError::Missing => write!(f, "缺少凭据"),
+            AuthError::Malformed => write!(f, "凭据格式非法"),
+            AuthError::UnknownId => write!(f, "未知凭据 id"),
+            AuthError::DigestMismatch => write!(f, "凭据摘要不符"),
+            AuthError::Revoked => write!(f, "凭据已撤销"),
+            AuthError::StoreLoad(e) => write!(f, "凭据加载失败：{e}"),
+        }
+    }
+}
+impl std::error::Error for AuthError {}
+
+/// 只读凭据存储（仅摘要，无明文 secret）。
+#[derive(Debug, Clone, Default)]
+pub struct CredentialStore {
+    map: HashMap<String, Credential>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CredFile {
+    credentials: Vec<CredEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CredEntry {
+    id: String,
+    tenant: String,
+    secret_digest: String,
+    #[serde(default)]
+    revoked: bool,
+}
+
+fn is_sha256_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl CredentialStore {
+    /// 空存储（header 模式/测试）。
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// 由显式凭据列表构造（测试/程序化加载）。
+    pub fn from_credentials(list: Vec<Credential>) -> Self {
+        let mut map = HashMap::new();
+        for c in list {
+            map.insert(c.id.clone(), c);
+        }
+        Self { map }
+    }
+
+    /// 从 JSON 文件加载（仅 id/tenant/secret_digest/revoked）；坏数据 → Err（fail-closed）。
+    pub fn load(path: &str) -> Result<Self, AuthError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| AuthError::StoreLoad(format!("读 {path}: {e}")))?;
+        let file: CredFile = serde_json::from_str(&text)
+            .map_err(|e| AuthError::StoreLoad(format!("解析 {path}: {e}")))?;
+        let mut map = HashMap::new();
+        for e in file.credentials {
+            if e.id.trim().is_empty() || e.tenant.trim().is_empty() {
+                return Err(AuthError::StoreLoad("凭据缺 id/tenant".into()));
+            }
+            if !is_sha256_hex(&e.secret_digest) {
+                return Err(AuthError::StoreLoad(format!(
+                    "凭据 {} 的 secret_digest 非 64 位 hex",
+                    e.id
+                )));
+            }
+            if map.contains_key(&e.id) {
+                return Err(AuthError::StoreLoad(format!("凭据 id 重复：{}", e.id)));
+            }
+            map.insert(
+                e.id.clone(),
+                Credential {
+                    id: e.id,
+                    tenant: e.tenant,
+                    secret_digest: e.secret_digest,
+                    created_at: String::new(),
+                    revoked: e.revoked,
+                },
+            );
+        }
+        Ok(Self { map })
+    }
+
+    /// 从 `FACTSEAL_CREDENTIALS` 指定的文件加载；未设置 → Err（credential 模式启动失败）。
+    pub fn from_env() -> Result<Self, AuthError> {
+        let path = std::env::var("FACTSEAL_CREDENTIALS")
+            .map_err(|_| AuthError::StoreLoad("未设置 FACTSEAL_CREDENTIALS".into()))?;
+        Self::load(&path)
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Credential> {
+        self.map.get(id)
+    }
+
+    /// 解析并校验 `Authorization` 头：`Bearer <id>.<secret>` / `<id>:<secret>`。
+    pub fn authenticate(&self, header: &str) -> Result<Credential, AuthError> {
+        let (id, secret) = parse_authorization(header)?;
+        let cred = self.map.get(&id).ok_or(AuthError::UnknownId)?;
+        if cred.revoked {
+            return Err(AuthError::Revoked);
+        }
+        if verify(&secret, cred) {
+            Ok(cred.clone())
+        } else {
+            Err(AuthError::DigestMismatch)
+        }
+    }
+}
+
+/// 解析 `Authorization` 头（Bearer 优先；点/冒号都收，分隔符须恰好一个）。
+pub fn parse_authorization(h: &str) -> Result<(String, String), AuthError> {
+    let raw = h.trim();
+    let raw = raw.strip_prefix("Bearer ").unwrap_or(raw);
+    let dots = raw.matches('.').count();
+    let colons = raw.matches(':').count();
+    let sep = if dots == 1 && colons == 0 {
+        '.'
+    } else if colons == 1 && dots == 0 {
+        ':'
+    } else {
+        return Err(AuthError::Malformed);
+    };
+    let (id, secret) = raw.split_once(sep).ok_or(AuthError::Malformed)?;
+    if id.is_empty() || secret.is_empty() {
+        return Err(AuthError::Malformed);
+    }
+    Ok((id.to_string(), secret.to_string()))
+}
+
+#[cfg(test)]
+mod store_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn parse_authorization_variants() {
+        assert_eq!(
+            parse_authorization("Bearer a.b").unwrap(),
+            ("a".to_string(), "b".to_string())
+        );
+        assert_eq!(
+            parse_authorization("a:b").unwrap(),
+            ("a".to_string(), "b".to_string())
+        );
+        assert_eq!(parse_authorization("a.b.c"), Err(AuthError::Malformed));
+        assert_eq!(parse_authorization("a:b:c"), Err(AuthError::Malformed));
+        assert_eq!(parse_authorization(".b"), Err(AuthError::Malformed));
+    }
+
+    #[test]
+    fn authenticate_ok_wrong_revoked_unknown() {
+        let cred = issue("c1", "default", "s3cret");
+        let store = CredentialStore::from_credentials(vec![cred.clone()]);
+        assert_eq!(
+            store.authenticate("Bearer c1.s3cret").unwrap().tenant,
+            "default"
+        );
+        assert_eq!(
+            store.authenticate("c1.wrong"),
+            Err(AuthError::DigestMismatch)
+        );
+        assert_eq!(store.authenticate("nope.x"), Err(AuthError::UnknownId));
+        let revoked = revoke(cred);
+        let store = CredentialStore::from_credentials(vec![revoked]);
+        assert_eq!(store.authenticate("c1.s3cret"), Err(AuthError::Revoked));
+    }
+
+    #[test]
+    fn load_file_valid_and_bad() {
+        let dir = std::env::temp_dir();
+        let ok = dir.join(format!("cred_ok_{}.json", std::process::id()));
+        let digest = digest_secret("s3cret");
+        let body = format!(
+            "{{\"credentials\":[{{\"id\":\"c1\",\"tenant\":\"default\",\"secret_digest\":\"{digest}\",\"revoked\":false}}]}}"
+        );
+        std::fs::write(&ok, body).unwrap();
+        let store = CredentialStore::load(ok.to_str().unwrap()).unwrap();
+        assert_eq!(store.get("c1").unwrap().tenant, "default");
+        let _ = std::fs::remove_file(&ok);
+
+        let bad = dir.join(format!("cred_bad_{}.json", std::process::id()));
+        std::fs::write(
+            &bad,
+            "{{\"credentials\":[{{\"id\":\"c1\",\"tenant\":\"d\",\"secret_digest\":\"xx\"}}]}}",
+        )
+        .unwrap();
+        assert!(CredentialStore::load(bad.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_file(&bad);
+    }
+}
