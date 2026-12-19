@@ -3,6 +3,23 @@
 
 use serde::{Deserialize, Serialize};
 
+/// 响应体读取上限（防不可信服务端无限流 OOM）。
+const MAX_RESP_BYTES: u64 = 8 * 1024 * 1024;
+
+fn safe_key(key: &str) -> Result<(), SdkError> {
+    let ok = !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(SdkError::Transport(format!(
+            "非法配置 key（仅 [A-Za-z0-9_.-]）：{key}"
+        )))
+    }
+}
+
 #[derive(Debug)]
 pub enum SdkError {
     Transport(String),
@@ -110,6 +127,7 @@ impl<T: Transport> SdkClient<T> {
     }
 
     pub fn get_config(&self, key: &str) -> Result<serde_json::Value, SdkError> {
+        safe_key(key)?;
         let (code, resp) = self.transport.request(
             "GET",
             &self.url(&format!("/v1/config/{key}")),
@@ -123,6 +141,7 @@ impl<T: Transport> SdkClient<T> {
     }
 
     pub fn put_config(&self, key: &str, value: &str) -> Result<serde_json::Value, SdkError> {
+        safe_key(key)?;
         let body = serde_json::json!({ "value": value }).to_string();
         let (code, resp) = self.transport.request(
             "PUT",
@@ -172,6 +191,9 @@ impl Transport for StdHttpTransport {
         let mut req =
             format!("{method} {path} HTTP/1.1\r\nHost: {hostport}\r\nConnection: close\r\n");
         for (k, v) in headers {
+            if v.contains('\r') || v.contains('\n') {
+                return Err(SdkError::Transport("非法头部值（含 CR/LF）".to_string()));
+            }
             req.push_str(&format!("{k}: {v}\r\n"));
         }
         let b = body.unwrap_or("");
@@ -180,7 +202,8 @@ impl Transport for StdHttpTransport {
             .write_all(req.as_bytes())
             .map_err(|e| SdkError::Transport(e.to_string()))?;
         let mut buf = Vec::new();
-        stream
+        let mut limited = stream.take(MAX_RESP_BYTES);
+        limited
             .read_to_end(&mut buf)
             .map_err(|e| SdkError::Transport(e.to_string()))?;
         let text = String::from_utf8_lossy(&buf).to_string();
