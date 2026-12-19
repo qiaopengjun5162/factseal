@@ -476,5 +476,5 @@ P0（已完成基线，守护零退步）
 ## 附录 D：来源补充任务（simple-zanzibar / qintopia-agent-os）
 
 - [x] **P1-3.x（鉴权）**：引入 `simple-zanzibar = "0.2.1"`（服务层），封装 `ZanzibarEngine`——租户/角色/资源 check/lookup/expand；schema DSL 定义 factseal 的 tenant/role/resource/relation。
-- [ ] **P2/P4（治理）**：参考 `qintopia-agent-os` 的 registry(yaml)、agent allowed/forbidden、workflow、deploy smoke/rollback 结构（借结构，不搬 TS）。
+- [x] **P2/P4（治理）**：参考 `qintopia-agent-os` 的 registry(yaml)、agent allowed/forbidden、workflow、deploy smoke/rollback 结构（借结构，不搬 TS）。
 - [x] （可选）接 `release-please` 自动 changelog（借鉴 qintopia）。
