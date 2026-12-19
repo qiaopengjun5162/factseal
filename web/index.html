@@ -88,6 +88,7 @@
     <span class="chip ok">Proof passed</span>
     <span class="chip">三端一致：CLI = MCP = Web</span>
     <span class="chip">封签 v1 · 本地 SHA-256</span>
+    <span class="chip" id="evBadge">证据：加载中…</span>
   </div>
 </header>
 <main>
@@ -204,6 +205,23 @@ document.querySelectorAll(".quick button").forEach(b=>{
     decideAndLog(op, amt, pii);
   });
 });
+async function loadEvidence(){
+  const el = document.getElementById("evBadge");
+  try {
+    const r = await fetch("evidence.json", {cache: "no-store"});
+    if (!r.ok) throw 0;
+    const ev = await r.json();
+    if (ev.required_all_pass) {
+      el.className = "chip ok";
+      el.textContent = "✓ 本次运行已被验证（" + ev.gates.map(g => g.name).join(" · ") + " 全绿 · " + String(ev.commit).slice(0,7) + "）";
+    } else {
+      el.className = "chip"; el.textContent = "证据：门禁未全过"; el.style.color = "var(--bad)";
+    }
+  } catch (e) {
+    el.className = "chip"; el.textContent = "证据：未生成（跑 just evidence）";
+  }
+}
+loadEvidence();
 boot();
 </script>
 </body>

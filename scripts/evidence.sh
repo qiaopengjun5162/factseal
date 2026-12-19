@@ -36,4 +36,5 @@ ALLPASS=$([ "$fail" -eq 0 ] && echo true || echo false)
 echo "---- evidence.json ----"
 cat evidence.json
 echo "-----------------------"
+[ -d web ] && cp evidence.json web/evidence.json && echo "已复制 -> web/evidence.json"
 [ "$fail" -eq 0 ]
