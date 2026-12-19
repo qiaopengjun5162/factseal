@@ -323,6 +323,34 @@ impl AuditStore {
     }
 }
 
+impl AuditStore {
+    /// 检索（4.3）：按租户、游标 `after_seq`、页大小 `limit` 顺序返回；
+    /// 调用方以最后一条 `seq` 作为下一页游标（`after_seq`）。
+    pub fn query_page(
+        &self,
+        tenant: &str,
+        after_seq: u32,
+        limit: usize,
+    ) -> Result<Vec<AuditEntry>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT seq,prev_seal,action,seal FROM audit WHERE tenant=?1 AND seq>?2 ORDER BY seq ASC LIMIT ?3",
+        )?;
+        let it = st.query_map(params![tenant, after_seq as i64, limit as i64], |r| {
+            Ok(AuditEntry {
+                seq: r.get::<_, i64>(0)? as u32,
+                prev_seal: r.get(1)?,
+                action: r.get(2)?,
+                seal: r.get(3)?,
+            })
+        })?;
+        let mut v = Vec::new();
+        for e in it {
+            v.push(e?);
+        }
+        Ok(v)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -375,5 +403,24 @@ mod tests {
         assert_eq!(got.overall_verdict, "block");
         assert_eq!(got.anchor_len, 2);
         assert!(s.get_workflow_run("other", "run-1").unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod query_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn cursor_pagination() {
+        let s = AuditStore::open_in_memory().unwrap();
+        for i in 0..5 {
+            s.append(&format!("op {i}"), "t").unwrap();
+        }
+        let seqs = |v: &[AuditEntry]| v.iter().map(|e| e.seq).collect::<Vec<_>>();
+        assert_eq!(seqs(&s.query_page("t", 0, 2).unwrap()), vec![1, 2]);
+        assert_eq!(seqs(&s.query_page("t", 2, 2).unwrap()), vec![3, 4]);
+        assert_eq!(seqs(&s.query_page("t", 4, 2).unwrap()), vec![5]);
+        assert!(s.query_page("t", 5, 2).unwrap().is_empty());
     }
 }
