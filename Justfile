@@ -110,3 +110,9 @@ bench:
 # 交付验收（一键 PASS/FAIL）
 accept:
 	bash scripts/acceptance.sh
+
+# 安装 git pre-commit 钩子（启用 .githooks：fmt-check + golden 零退步）
+install-hooks:
+	cp .githooks/pre-commit .git/hooks/pre-commit
+	chmod +x .git/hooks/pre-commit
+	@echo "pre-commit 已安装到 .git/hooks/pre-commit"

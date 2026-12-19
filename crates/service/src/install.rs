@@ -21,7 +21,10 @@ pub struct InstallReport {
 }
 
 fn unique_ts() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
 }
 
 /// 安装/合并 MCP 配置到 `path`。
@@ -29,7 +32,8 @@ pub fn install(path: &Path, exe: &str) -> Result<InstallReport, String> {
     let entry = mcp_config(exe);
     if path.exists() {
         let text = fs::read_to_string(path).map_err(|e| format!("读文件失败: {e}"))?;
-        let mut v: Value = serde_json::from_str(&text).map_err(|e| format!("现有文件不是合法 JSON: {e}"))?;
+        let mut v: Value =
+            serde_json::from_str(&text).map_err(|e| format!("现有文件不是合法 JSON: {e}"))?;
 
         // 备份
         let bak = format!("{}.bak.{}", path.display(), unique_ts());
@@ -40,12 +44,20 @@ pub fn install(path: &Path, exe: &str) -> Result<InstallReport, String> {
         let smap = servers.as_object_mut().ok_or("mcpServers 不是对象")?;
         let mut added = false;
         if !smap.contains_key("factseal-gate") {
-            smap.insert("factseal-gate".into(), entry["mcpServers"]["factseal-gate"].clone());
+            smap.insert(
+                "factseal-gate".into(),
+                entry["mcpServers"]["factseal-gate"].clone(),
+            );
             added = true;
         }
         let pretty = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
         fs::write(path, pretty).map_err(|e| format!("写文件失败: {e}"))?;
-        Ok(InstallReport { path: path.display().to_string(), created: false, backup: Some(bak), added })
+        Ok(InstallReport {
+            path: path.display().to_string(),
+            created: false,
+            backup: Some(bak),
+            added,
+        })
     } else {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -54,7 +66,12 @@ pub fn install(path: &Path, exe: &str) -> Result<InstallReport, String> {
         }
         let pretty = serde_json::to_string_pretty(&entry).map_err(|e| e.to_string())?;
         fs::write(path, pretty).map_err(|e| format!("写文件失败: {e}"))?;
-        Ok(InstallReport { path: path.display().to_string(), created: true, backup: None, added: true })
+        Ok(InstallReport {
+            path: path.display().to_string(),
+            created: true,
+            backup: None,
+            added: true,
+        })
     }
 }
 
@@ -65,7 +82,11 @@ mod tests {
     use std::path::PathBuf;
 
     fn temp_path() -> PathBuf {
-        let p = std::env::temp_dir().join(format!("factseal_install_{}_{}.json", std::process::id(), unique_ts()));
+        let p = std::env::temp_dir().join(format!(
+            "factseal_install_{}_{}.json",
+            std::process::id(),
+            unique_ts()
+        ));
         let _ = std::fs::remove_file(&p); // 防御：清掉可能残留的同名文件
         p
     }
@@ -90,7 +111,9 @@ mod tests {
         let v: Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
         assert!(v["mcpServers"]["other"].is_object());
         assert!(v["mcpServers"]["factseal-gate"].is_object());
-        if let Some(b) = r.backup { let _ = fs::remove_file(b); }
+        if let Some(b) = r.backup {
+            let _ = fs::remove_file(b);
+        }
         let _ = fs::remove_file(&p);
     }
 }

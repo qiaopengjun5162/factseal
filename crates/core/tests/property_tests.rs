@@ -48,7 +48,12 @@ fn decide_code_always_in_range() {
     let mut rng = Rng::new(0xFAC7_5EA1);
     for _ in 0..20_000 {
         let op = rand_op(&mut rng);
-        let c = decide_code(op.kind, op.amount_cents, op.contains_pii, DEFAULT_REFUND_CAP_CENTS);
+        let c = decide_code(
+            op.kind,
+            op.amount_cents,
+            op.contains_pii,
+            DEFAULT_REFUND_CAP_CENTS,
+        );
         assert!(c <= 2, "code 必须 ∈{{0,1,2}}，实际 {c}");
     }
 }

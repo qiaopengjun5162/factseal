@@ -1,0 +1,12 @@
+{
+  "name": "factseal-web-wasm",
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "factseal_web_wasm_bg.wasm",
+    "factseal_web_wasm.js",
+    "factseal_web_wasm.d.ts"
+  ],
+  "main": "factseal_web_wasm.js",
+  "types": "factseal_web_wasm.d.ts"
+}

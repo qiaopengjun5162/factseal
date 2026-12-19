@@ -33,7 +33,9 @@ fn from_hex(s: &str) -> Option<Vec<u8>> {
 impl EvidenceSigner {
     /// 用 32 字节种子构造（生产密钥由 KMS/env 提供，不入库）。
     pub fn from_seed(seed: [u8; 32]) -> Self {
-        Self { key: SigningKey::from_bytes(&seed) }
+        Self {
+            key: SigningKey::from_bytes(&seed),
+        }
     }
     pub fn public_key_hex(&self) -> String {
         to_hex(&self.key.verifying_key().to_bytes())
