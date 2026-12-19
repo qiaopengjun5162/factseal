@@ -23,3 +23,7 @@ workspace = true
 [[bin]]
 name = "factseal-server"
 path = "src/bin/server_main.rs"
+
+[[bin]]
+name = "factseal-admin"
+path = "src/bin/admin_main.rs"
