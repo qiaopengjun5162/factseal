@@ -1144,6 +1144,98 @@ CODEARTS --> GATE : 交付已证明策略/机器可读证明 receipt
 
 ---
 
+## 5.18 借鉴 qintopia-agent-os 的包契约与工程纪律增补（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `qintopia-agent-studio/qintopia-agent-os`（能力/插件式 monorepo，按 Agent OS 域而非语言组织的能力操作系统）的候选**包契约与工程纪律**逐条评估后的取舍结论。与 §5.12–§5.17 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（17.x / 19.x / 20.x / 12.x）内「新增 / 补强 / 无需采纳」，不另起平行体系。
+> **重要边界（务必贯穿）**：qintopia-agent-os 是 **Agent OS 运行时**（托管 agent 的 profile / memory / skills、registry 机读索引、按 reviewed commit 发布、Node 工具链 + release-please 协作流）；factseal 是**操作闸门**（执行前拦截判定，不托管、不运行 agent，前端为 WASM 纯壳）。故**只借其「组件/包契约的结构化与机读化、发布-部署的来源可信绑定、变更路由与运维边界等工程纪律」，不搬其 agent profile/memory/personality、不引 Node/npm 工具链、不做 Agent OS 域组织**；凡属 Agent 运行时或破坏零依赖/离线偏好的部分**拒绝或判 moot**（见 §5.18.3）。
+> **已覆盖的事实（避免重复造轮子，务必回指）**：qintopia 的 **deploy manifests / smoke checks / rollback notes**（Q3）与 §5.15 已采纳的**部署期 manifest 单一事实源（R-PCLI-1 / 17.4）／preflight（R-PCLI-2 / 17.5）／DRY 彩排（R-PCLI-3 / 17.6）／release-smoke（19.6）／只读 monitor-canary（R-PCLI-6 / 18.6）**高度重叠，**主体一律回指、不重造**；Q3 唯一**增量**是「按 reviewed commit SHA 发布/部署准入」落到 deploy manifest + preflight + 既有 provenance（§5.17 R-RATTLE-1 / 19.9）。Q6 的「无密钥/无 live 状态入 git」已由 `gitleaks`（19.5）+ `.gitignore` 覆盖（增量仅为「live 状态/服务器非编辑区」的显式声明）。Q8 的「CI 权威不可绕过」已由 19.8 单一门禁事实源 + `ci.yml --all-files` 覆盖。Q2 的「allowed/forbidden」精神已由 guard-cmd/flow/file 规则库数据化（13.x）覆盖。Q5 的 document-first 已由 spec/design/tasks 三件套 + `DEV_PRINCIPLES.md`（§7.4 六红线）覆盖。**本节只增补「组件 registry 与包契约模板、reviewed-commit 部署准入、变更路由索引、运维边界声明」四项尚未覆盖的轻量增量**。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12–§5.17 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳（业务逻辑全在 Rust/WASM）；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；**Agent 运行时/profile/Node 工具链**一律判"拒绝/moot"；**组件契约与工程纪律**层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.18.1 判定总表（来源 → 可迁移实践 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移实践 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| Q1 | qintopia · `registry/` | **能力/组件机读索引**（agent/skill/workflow/deploy 的可检索清单，单一事实源） | **适配后采纳（与 Q4 合并为 R-QOS-1 · 真增补）** | factseal 无统一「组件 registry」；现有 `gates.toml`/`kani-list.json`/`proof-manifest.json`/`coverage.toml` 是零散的事实源，缺「有哪些组件 + 入口/依赖方向/契约/证据/生产边界/退役」的集中机读清单。重映射为「组件(crate)→契约→门禁→部署产物」索引，衔接 §5.16 blast radius（12.12）与 §5.15 deploy manifest（17.4） | 建议新增 **25.1**（组件 registry）、衔接 20.3 / 12.12 / 17.4 |
+| Q2 | qintopia · `agents/` | **每 agent profile**（personality/prompt/memory policy/allowed skills/**forbidden actions**/profile 级测试） | **拒绝（agent 运行时·领域不符）+ 已覆盖（allowed/forbidden 精神→13.x）** | factseal 是**操作闸门**非 agent 运行时，无 agent/memory/personality/profile 概念；其"allowed/forbidden actions"已由 `guard-cmd/flow/file` 规则库数据化（`allowed_ops` 白名单 + 危险动作拦截，13.x）覆盖。引入 agent profile 属过度设计 | —（拒绝，见 X-QOS-2；精神回指 13.x） |
+| Q3 | qintopia · `deploy/` | **按 reviewed commit SHA 发布 + smoke checks + rollback notes + deployment manifests** | **已覆盖（主体，回指 §5.15）+ 适配后采纳·增量（reviewed SHA 部署准入 → R-QOS-2）** | manifests→17.4、smoke→19.6/18.6、rollback notes→17.3/`DEPLOY.md` 均已覆盖；**唯一增量**=「部署/发布绑定到 reviewed commit SHA」并作 preflight 准入项（provenance 采集已由 §5.17 R-RATTLE-1/19.9 覆盖，本节只做部署侧准入绑定） | 17.4 / 17.5 / 19.9 |
+| Q4 | qintopia · 包契约 | **每包 README + manifest.yaml（机读元数据）+ tests/fixtures + production boundary notes + rollback/decommission notes** | **适配后采纳（与 Q1 合并为 R-QOS-1 · 真增补）** | factseal 各 crate 无统一「包契约模板」与门禁；建立组件契约模板（README+机读 manifest+tests 指针+生产边界+退役说明），与 Q1 registry 同载体、与 R-LEAN-2 blast radius 分工互补 | 建议新增 **25.2**（包契约模板+门禁）、衔接 12.12 / 20.3 |
+| Q5 | qintopia · 协作纪律 | **document-first + change-routing-index + programming-agent guardrails** | **document-first 已覆盖 + change-routing 适配后采纳·轻量（R-QOS-3）+ guardrails 部分已覆盖（§5.17 R-RATTLE-2）** | spec/design/tasks 三件套 + `DEV_PRINCIPLES`（六红线）已 document-first；缺「改 X → 同步哪些文档/门禁/证据重录」的**变更路由索引**（可机械发现"改了忘了同步"）；agent 护栏由 §5.17 R-RATTLE-2（脚本-产品输入信任边界）+ `commit-msg` 覆盖 | 建议新增 **25.3**（变更路由）、衔接 19.x / 12.x / 20.3 / 20.4 |
+| Q6 | qintopia · 运维边界 | **无密钥/无 live 状态入 git；服务器是部署目标不是编辑工作区** | **已覆盖（密钥，gitleaks+gitignore）+ 适配后采纳·轻量（live 状态/服务器非编辑区声明 → R-QOS-4）** | 密钥不入库已由 19.5 `gitleaks` + `.gitignore`（`.env`/`*.key`/`*.pem`）覆盖；缺**显式声明**「live 运行态(PID/live DB/.backups/out/dist)不入库 + 服务器为部署目标非编辑工作区、禁手改绕过版本与证明」 | 17.x（`DEPLOY.md` 补强）、19.5 回指；`.gitignore` 补 `*.pid`/live DB |
+| Q7 | qintopia · Node 工具链 | **Release Please + Conventional Commits + commitlint/husky/prettier** | **拒绝（工具链）+ 可选（Conventional Commits 文案约定，自写零依赖 commit-msg）** | 引入 npm/Node 依赖链与联网安装，破「零依赖、断网可 build」偏好；husky/commitlint 为既有 `.githooks`（`core.hooksPath=.githooks`）**平行第二套钩子路径**，会重现 19.8 要根治的"安装漂移/静默失效"；release-please 需联网/action 生态。**只可选采纳提交信息文案约定**（可由现有零依赖 `commit-msg` 轻量校验） | —（拒绝工具链，见 X-QOS-1；文案约定可选，覆盖 tasks 附录 D release-please 工具侧） |
+| Q8 | qintopia · 协作流 | **不从 master 直接改 / PR doctor/create / PR-Agent 仅建议 / CI·CODEOWNERS 权威** | **已覆盖（CI 权威=19.8）+ moot（CODEOWNERS/PR-Agent/PR doctor 单仓个人无对象）** | factseal 已以 `gates.toml` 单一事实源 + `ci.yml` `--all-files` 使 CI 成为**唯一不可绕过防线**（19.8）；个人/单仓无多人 review、无外部 PR-Agent/CODEOWNERS 适用对象 → moot | 19.8（回指）；其余 moot |
+
+> 统计：**适配后采纳 4 组**（Q1+Q4→R-QOS-1、Q3 增量→R-QOS-2、Q5→R-QOS-3、Q6→R-QOS-4）、**已覆盖/回指 3 项**（Q3 主体、Q6 密钥部分、Q8 CI 权威）、**拒绝 2 项**（Q2 agent 运行时、Q7 Node 工具链；Q8 除 CI 外 moot）。
+
+### 5.18.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**组件清单/文档/门禁脚本/部署清单层**产物，采用 shell / 标准库 / 现有零依赖工具实现，**不进 `core`/`evidence` 运行时依赖**。
+
+**R-QOS-1 组件 registry 机读清单 + 每组件包契约模板（Q1+Q4 · 真增补）** `[适配 · 来自 registry/ + 包契约]` → 映射 建议新增 25.1（registry）/25.2（契约模板+门禁），衔接 20.3 / 12.12 / §5.15 17.4
+- 系统**必须**提供一份**组件机读清单**（单一事实源、版本化入仓），逐项登记每个部署/构建组件（至少 `core` / `evidence` / `service` / `web-wasm` / `mcp` / `cli` / `storage`）的：组件名、类型（纯函数内核 / 证据层 / 服务 / 前端纯壳 / 传输端 / 存储）、源码入口（crate 路径）、依赖方向（谁可依赖谁；核心不得反向依赖服务层）、对外契约（CLI 命令 / MCP 工具 / HTTP 端点 / WASM 导出 ABI）、证据入口（对应 `PROOF_CHAIN` 层号 / `ledger` id / `gates.toml` 门禁名）、**production boundary（生产边界 / 明确不承诺什么）**、**退役/decommission 说明**。该清单须与 §5.16 blast radius（12.12 可选 `blast_radius.json`）、§5.15 deploy manifest（17.4）、`gates.toml` **互相链接、不重复维护**。
+- 每个组件**必须**遵循统一**包契约模板**：README（职责/边界）+ 机读 manifest（上述元数据）+ `tests`/`fixtures` 指针 + production boundary notes + rollback/decommission notes；**缺失字段即文档门禁红**。
+- **诚实/分工（防夸大）**：registry 管「组件是什么、契约、入口、退役」，blast radius（R-LEAN-2）管「组件被攻破能/不能破坏什么」，二者互补、交叉链接；**禁止**把"有 registry 条目/契约齐备"表述为"该组件已被证明安全"（红线⑥）。
+- **fail-closed**：清单缺失 / 解析失败 / 必填字段缺 → 引用它的文档门禁**红**，不得静默跳过。
+- a. 验收条件：每个组件在 registry 有条目且七类元数据齐；门禁校验每条**证据入口可达**（引用的层号 / ledger id / gate 名实际存在，悬空即红）；缺组件或缺字段 → 文档门禁红；registry 不引入 `core`/`evidence` 运行时依赖。
+
+**R-QOS-2 按 reviewed commit SHA 发布/部署绑定（Q3 增量 · 真增补）** `[适配 · 来自 deployed-by-reviewed-commit]` → 映射 17.4（deploy manifest `reviewed_commit_sha`）、17.5（preflight 校验）、19.9（provenance 回指）
+- 部署期运维清单（§5.15 R-PCLI-1 / 17.4）**必须**登记本环境**应部署产物的 source commit（reviewed SHA）**；发布/部署流程**必须**记录发布产物的**构建来源 commit**（来源 provenance 已由 §5.17 R-RATTLE-1 / 19.9 采集 `git commit + 源码树摘要 + lock + toolchain`，**本节只做"部署准入绑定"，不重造 provenance**）。
+- 改状态运维操作的 **preflight 安全闸（§5.15 R-PCLI-2 / 17.5）必须增一项校验**：待部署产物的 `provenance.commit` **必须等于** deploy manifest 声明的 `reviewed_commit_sha`，且该产物的 proof receipt 未 stale；任一不符即**中止**（fail-closed），不得"先部署再查"。
+- **诚实边界**：本项只保证「部署的产物来自被指定的 reviewed commit 且与证明收据一致」，**不保证**该 commit 的代码/规则业务合法（红线⑥）。
+- a. 验收条件：部署产物 `provenance.commit` ≠ manifest `reviewed_commit_sha` → preflight 失败、部署未执行、指出不符 commit；一致 → 允许并留读回记录；对外材料无「reviewed commit 一致 = 业务合规」表述。
+
+**R-QOS-3 变更路由索引（change-routing · 轻量增补）** `[适配 · 来自 change-routing-index]` → 映射 建议新增 25.3（变更路由文档）；衔接 `gates.toml` `scope`/`stage`、12.x stale、§5.16/§5.17 诚实边界更新、20.3/20.4
+- 系统**必须**提供一份**变更路由索引**：按变更类型（改判定内核 / 改规则数据 / 改证据·封签 / 改服务·存储 / 改前端 / 改证明 harness / 改策略语义 / 改部署脚本）给出「须同步更新哪些文档（spec/design/tasks/HONESTY_MATRIX/PROOF_CHAIN/gaps/promises）/ 须重跑哪些门禁与证明（对应 `gates.toml` 项）/ 须重录哪些证据（proof receipt / stale 校验）」的映射，使"改了 X 忘了同步 Y"可被机械发现。
+- 该索引**必须**与 `gates.toml`（单一门禁事实源）、12.x 的证据 stale、12.9 进度路线图**互相引用、不各自维护第二套清单**；document-first 纪律（spec/design/tasks 三件套，已具备）为其前提，本项只补"变更→同步项"的路由。
+- a. 验收条件：文档含"变更类型 → 文档/门禁/证据"映射表；任一「改了内核/规则却未按路由重跑对应 proof/parity gate 或未更新对应诚实边界文档」可被路由表指认（列该情形）；路由表引用的 gate 名/文档路径均真实存在（悬空即红）；不新增运行时依赖。
+
+**R-QOS-4 运维边界声明：无 live 状态/密钥入 git、服务器为部署目标非编辑工作区（Q6 轻量增补）** `[适配 · 来自 no-secrets/no-live-state-in-git]` → 映射 17.x（`DEPLOY.md` 补强）、19.5（`gitleaks` 回指）、`.gitignore` 补 `*.pid`/live DB
+- 部署/运维文档**必须**显式声明**运维边界纪律**：①**密钥/凭据/私钥绝不入库**（已由 19.5 `gitleaks` + `.gitignore` 覆盖，回指）；②**live 运行态不入库**——PID 文件、运行期 DB/审计库、`.backups/`、`out/`、`dist/`、构建缓存等运行/发布产物一律不入 git（`.gitignore` 须覆盖 `*.pid` / live DB / 备份，构造 `git status` 不含这些 live 产物）；③**服务器/生产环境是部署目标，不是编辑工作区**——变更须经版本化产物 + R-QOS-2 reviewed-commit 部署准入 + preflight 落地，**禁止**直接在服务器手改文件/手改策略绕过版本与证明。
+- 该声明与 §5.17 R-RATTLE-2（脚本-产品输入信任边界）**分栏并列、不混用**：前者=「什么不入库 / 服务器非编辑区」，后者=「脚本 vs 产品的输入信任假设」，二者共同构成完整边界。
+- a. 验收条件：文档含上述三条声明；`.gitignore` 覆盖 `*.pid` / live DB / `.backups/` / `out/` / `dist/`（`git status` 不含这些 live 产物）；文档明确"服务器手改绕过版本化/证明"为违规；无密钥入库（`gitleaks` 门禁回指）。
+
+### 5.18.3 拒绝项与理由（含红线依据）
+
+**X-QOS-1 拒绝：引入 Node/npm 工具链（commitlint / husky / prettier / release-please）**（来自 qintopia Q7）
+- 理由：①这些工具需 **npm/Node 依赖链与联网安装**，与「核心零依赖、断网可 build」偏好及「已用零依赖 `.githooks` + `gates.toml` 单一门禁事实源 + `rustfmt` + 自写 `commit-msg`」的既有治理**重复且冲突**；②husky/commitlint 属对既有 `.githooks`（`core.hooksPath=.githooks`）的**平行第二套钩子安装路径**，会重现 19.8 要根治的"钩子安装漂移/静默失效"；③release-please 需联网 / action 生态，非断网可复现偏好内。**只可选采纳「Conventional Commits 文案约定」，并由现有零依赖 `commit-msg` 钩子做轻量校验，不引上述 npm 工具链**（据此收敛 tasks 附录 D 中"可选接 release-please"的工具侧，保留文案约定）。
+
+**X-QOS-2 拒绝：agent 运行时 / 每 agent profile（personality / prompt / memory policy / allowed skills）**（来自 qintopia Q2）
+- 理由：qintopia `agents/` 面向「Agent OS 运行时」托管 agent 的个性/记忆/技能；factseal 定位是**操作闸门**（执行前拦截判定），**不托管、不运行 agent**，无 agent profile / memory / personality 概念，照搬属**领域不符 + 过度设计**。其可迁移的"allowed/forbidden actions"精神**已由** `guard-cmd` / `guard-flow` / `guard-file` 规则库数据化（13.x：`allowed_ops` 白名单 + 危险动作拦截）覆盖，**无需引入 agent profile**。若未来 factseal 增加"agent 编排"形态再重估。
+
+### 5.18.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| qintopia 实践 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| deploy manifest 单一清单（Q3） | §5.15 R-PCLI-1 部署期 manifest 单一事实源 | 17.4（建议）、`deploy/` | **已规划，勿重造**（Q3 增量仅 reviewed-commit 准入，见 R-QOS-2） |
+| deploy smoke checks（Q3） | `scripts/release.sh` release-smoke + §5.15 R-PCLI-6 只读 monitor-canary | 19.6、18.6、`fault_drill.sh` | **已覆盖** |
+| rollback notes（Q3） | `scripts/{upgrade,rollback}.sh` + `docs/DEPLOY.md` / `deploy/README.md` | 17.3 | **已覆盖** |
+| 无密钥入 git（Q6） | `gitleaks` 门禁 + `.gitignore`（`.env`/`*.key`/`*.pem`/`id_rsa`）+ `.gitleaks.toml` | 19.5、`.gitignore` | **已覆盖**（live 状态/服务器非编辑区声明见 R-QOS-4） |
+| CI 权威不可绕过（Q8） | `gates.toml` 单一事实源 + `ci.yml` `--all-files` + `scripts/gates.py ci` | 19.8、`.github/workflows/ci.yml` | **已覆盖**（CODEOWNERS/PR-Agent/PR doctor moot） |
+| allowed / forbidden actions（Q2 精神） | `guard-cmd/flow/file` 规则库数据化 + `allowed_ops` 白名单 | 13.x | **已覆盖**（agent profile 拒绝，X-QOS-2） |
+| document-first（Q5） | `spec.md`/`design.md`/`tasks.md` 三件套 + `DEV_PRINCIPLES.md` 六红线 | §7.4、`docs/DEV_PRINCIPLES.md` | **已覆盖**（change-routing 见 R-QOS-3） |
+| programming-agent guardrails（Q5 部分） | §5.17 R-RATTLE-2 脚本-产品输入信任边界 + `.githooks/commit-msg` 拒 AI 署名 | 20.3、`.githooks/commit-msg` | **已覆盖/部分**（回指，勿重造） |
+
+### 5.18.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build / 可编 WASM）：R-QOS-1/2/3/4 全部落在**组件清单 / 文档 / 门禁脚本 / 部署清单**层，shell / 标准库 / 现有零依赖工具实现，**不进 `core`/`evidence` 运行时依赖**；**拒绝** Node/npm 工具链（X-QOS-1）与 agent 运行时（X-QOS-2）。→ 不破。
+- 红线②（三端同判定同封签）：R-QOS-1 的组件 registry **显式声明**"判定唯一权威在 `core`、任一前端/工具端不得各自决定判定"，R-QOS-2 部署绑定只涉产物来源、不改判定语义。→ 不破且增强。
+- 红线③（封签唯一权威 / 零 panic）：本组为清单/文档/部署纪律，不改 `canonical_op`/`seal` 算法；运维脚本非生产代码。→ 不破。
+- 红线④（前端纯壳）：R-QOS-1 明确 `web-wasm` 为纯壳组件、其 ABI 由 Rust 单源导出；不涉前端业务逻辑。→ 不破。
+- 红线⑤（fail-closed）：registry/契约缺失、证据入口悬空、reviewed commit 不符、preflight 不通过 → **红 / 中止**，无"默认通过/默认放行"路径。→ 增强。
+- 红线⑥（诚实边界）：**本组强化红线⑥**——registry production boundary + blast radius 分工杜绝"有契约=已证安全"夸大、reviewed-commit 准入不冒充业务合规、运维边界声明杜绝"服务器手改/CI 绿=防恶意输入"误用。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **registry 载体与粒度**：独立 `registry/components.{toml,json}`（单处维护组件元数据）还是并入现有 `gates.toml`/`proof-manifest.json`？**推荐独立 registry 文件 + 引用现有事实源**（与 `gates.toml` 门禁事实源、`proof-manifest` 证明事实源分层，避免职责蔓延）。
+2. **包契约模板适用范围**：全部 crate 还是仅"部署/发布涉及的组件"？**推荐先覆盖部署/发布涉及的 7 组件（core/evidence/service/web-wasm/mcp/cli/storage），其余按需扩展**。
+3. **reviewed-commit 部署准入强度**：preflight 硬拒绝 vs 仅告警？**推荐发布默认硬拒绝、调试显式标注降级**（与 §5.15 拍板点⑤、§5.17 拍板点③一致）。
+4. **change-routing 形态**：独立 `docs/CHANGE_ROUTING.md`（人读）+ 最小机读映射，还是并入 `REQUIREMENTS_COVERAGE.md`/`DEV_PRINCIPLES.md`？**推荐独立轻量文档 + 最小机读映射，先文档后转硬门禁**。
+5. **`.gitignore` 补全**：是否补 `*.pid` / live DB 路径到 `.gitignore`（当前已忽略 `.backups/`、`out/`、`dist/`，未显式列 PID/live DB）？**推荐补（低成本、直接满足 R-QOS-4 ②）**。
+6. **Q7 边界复核**：确认"不引 npm 工具链、仅保留 Conventional Commits 文案约定 + 自写零依赖 `commit-msg`"满足预期（据此将 tasks 附录 D 的"可选 release-please"收敛为"可选文案约定、不引工具"）。
+
+---
+
 # 6. 核心能力
 
 > 本章按业务功能模块组织。每模块标题后标状态：`[P0 已实现]` 为基线；`[P1]`…`[P5]` 为增量。业务规则用规范用语 + 验收条件（触发场景 → 预期行为）。
