@@ -106,3 +106,7 @@ evidence:
 # 端到端时延基准（P50/P99）
 bench:
 	bash scripts/bench_http.sh
+
+# 交付验收（一键 PASS/FAIL）
+accept:
+	bash scripts/acceptance.sh

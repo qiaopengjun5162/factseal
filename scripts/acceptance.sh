@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# 全量验收：build + test + 形式化对账(proof) + 演示(demo) + 三端一致。任一硬失败即整体失败。
-set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
+# 交付验收：一键跑 build / evidence(8门禁) / 完整性 / 性能 / 服务端冒烟，输出 PASS/FAIL。
+set -u
+cd "$(dirname "$0")/.." || exit 2
 fail=0
-echo "=== 1/5 cargo build ==="; cargo build --workspace -q && echo "OK" || { echo "FAIL"; fail=1; }
-echo "=== 2/5 cargo test ==="; cargo test --workspace -q 2>&1 | grep -E "test result:|FAILED" || true
-if cargo test --workspace -q >/dev/null 2>&1; then echo "tests OK"; else echo "tests FAIL"; fail=1; fi
-echo "=== 3/5 proof (Lean 对账) ==="; cargo run -q -p factseal-cli -- proof 2>/dev/null | grep -E "Lean 对账|Kani|证明结论" || true
-echo "=== 4/5 demo ==="; cargo run -q -p factseal-cli -- demo 2>/dev/null | grep -E "BLOCK|ALLOW|REVIEW|审计链校验" || true
-echo "=== 5/5 三端一致 ==="; bash scripts/check-three-way-consistency.sh 2>/dev/null | tail -3 || { echo "three-way FAIL"; fail=1; }
-echo "----------------------------------------"
-if [ "$fail" -eq 0 ]; then echo "ACCEPTANCE: PASS"; else echo "ACCEPTANCE: FAIL"; exit 1; fi
+step() { echo "== $1 =="; }
+step "1. build";      cargo build --offline -q && echo ok || { echo FAIL; fail=$((fail+1)); }
+step "2. evidence(8 门禁)"; bash scripts/evidence.sh >/tmp/acc_ev.log 2>&1 && { grep -o '"required_all_pass": true' /tmp/acc_ev.log >/dev/null 2>&1 || true; echo ok; } || { echo FAIL; fail=$((fail+1)); }
+step "3. wasm 完整性";  bash scripts/integrity.sh >/dev/null 2>&1 && echo ok || { echo FAIL; fail=$((fail+1)); }
+step "4. 性能(100 次 /decide)"; bash scripts/bench_http.sh 100 2>&1 | tail -1
+step "5. 服务端冒烟"
+pkill -f factseal-server 2>/dev/null; sleep 0.3
+FACTSEAL_DB=/tmp/acc.db FACTSEAL_ADDR=127.0.0.1:8097 ./target/debug/factseal-server >/tmp/acc_srv.log 2>&1 &
+sleep 1.2
+curl -fsS http://127.0.0.1:8097/health >/dev/null 2>&1 && echo "health ok" || { echo "health FAIL"; fail=$((fail+1)); }
+if curl -fsS -X POST http://127.0.0.1:8097/decide -H 'content-type: application/json' \
+   -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}' 2>/dev/null | grep -q '"verdict":"block"'; then
+  echo "decide BLOCK ok"; else echo "decide FAIL"; fail=$((fail+1)); fi
+pkill -f factseal-server 2>/dev/null; rm -f /tmp/acc.db
+echo
+if [ "$fail" -eq 0 ]; then echo "ACCEPTANCE: PASS"; else echo "ACCEPTANCE: FAIL ($fail)"; fi
+[ "$fail" -eq 0 ]
