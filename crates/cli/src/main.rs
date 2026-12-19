@@ -47,7 +47,7 @@ fn main() -> ExitCode {
         Some("guard-file") => cmd_guard_file(&args[1..]),
         Some("integrate") => cmd_integrate(&args[1..]),
         Some("demo") => cmd_demo(),
-        Some("proof") => cmd_proof(),
+        Some("proof") => cmd_proof(&args[1..]),
         Some("mcp") => {
             mcp::serve();
             ExitCode::SUCCESS
@@ -196,7 +196,23 @@ fn cmd_demo() -> ExitCode {
 }
 
 /// 展示离线证明结论（Lean 独立规格对账 + Kani 离线存档），不实时运行 Lean/Kani。
-fn cmd_proof() -> ExitCode {
+fn cmd_proof(args: &[String]) -> ExitCode {
+    if args.iter().any(|a| a == "--json") {
+        let p = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../proofs/proof-receipt.json"
+        );
+        return match std::fs::read_to_string(p) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("缺证明收据 {p}：{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
 
     fn tag(d: &Decision) -> &'static str {
