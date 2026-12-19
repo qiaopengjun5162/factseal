@@ -1099,3 +1099,9 @@ const { canonical, sha256, algo } = JSON.parse(
 4. **服务端权威判定**：P1 鉴权 + P2 HTTP/OpenAPI **服务端**做权威判定；CLI/MCP/Web 客户端仅发起；MCP 钩子在**宿主**执行前拦截。前端只展示（与"前端纯壳"一致）。
 
 > 红线：以上均**不破核心零依赖**；需要依赖/密钥的放服务层，需要自动化的放构建/部署。
+
+## 附录 Y：鉴权与治理的来源复用（simple-zanzibar / qintopia-agent-os）
+
+1. **P1 鉴权/多租户**：**直接依赖 `simple-zanzibar`（Rust, crates.io 0.2.1）** 做 ReBAC——租户/角色/资源关系用 `check / lookup_resources / lookup_subjects / expand`，在**服务层**薄封装，不自研关系授权。核心 `core/evidence` 零依赖不变。
+2. **P2/P4 治理**：参考 `qintopia-agent-os` 的 **agent profile(allowed skills / forbidden actions)**、**registry(yaml 索引)**、**MCP adapters**、**workflow**、**deploy(smoke/rollback)** 结构（TS 不搬，借结构与治理思想）；其 agent 的"允许技能/禁止动作"与 factseal 闸门策略同构，可互相映射。
+3. **协作**：其 branch+Conventional Commits+PR+Release Please 已与 `CONTRIBUTING.md` 一致，后续可选接 `release-please` 自动 changelog。
