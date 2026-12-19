@@ -47,25 +47,28 @@ if [ "${1:-}" = "--selftest" ]; then
   exit 0
 fi
 
-echo "== [1/5] Lean 无 sorry/admit + axiom 白名单 =="
+echo "== [1/6] Lean 无 sorry/admit + axiom 白名单 =="
 light_check || fail=1
-echo "== [2/5] 证据反注水 proof_check =="
+echo "== [2/6] 证据反注水 proof_check =="
 python3 scripts/proof_check.py || fail=1
-echo "== [3/5] 证据门禁自测（变异体必红） =="
+echo "== [3/6] 证据门禁自测（变异体必红） =="
 python3 scripts/proof_check.py --selftest || fail=1
-echo "== [4/5] Lean 编译 =="
+echo "== [4/6] Lean 编译 =="
 if command -v lake >/dev/null 2>&1; then
   (cd lean && lake build) || fail=1
 else
   echo "  [skip] lake 未安装"
 fi
-echo "== [5/5] Kani 证明清单存在 =="
+echo "== [5/6] Kani 证明清单存在 =="
 if [ -f crates/core/kani-list.json ]; then
   echo "  ok: crates/core/kani-list.json"
 else
   echo "  缺 crates/core/kani-list.json"
   fail=1
 fi
+
+echo "== [6/6] 证明↔版本绑定（receipt 新鲜度） =="
+python3 scripts/proof_receipt.py verify || fail=1
 
 echo "== 汇总：fail=$fail（期望 0；任何失败即 fail-closed） =="
 [ "$fail" -eq 0 ]
