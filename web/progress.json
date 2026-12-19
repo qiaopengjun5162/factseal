@@ -1,8 +1,8 @@
 {
-  "done": 138,
+  "done": 139,
   "total": 155,
-  "pct": 89.0,
-  "commit": "6a8ec47",
+  "pct": 89.7,
+  "commit": "a969177",
   "updated_at": "2026-12-20 00:35",
   "groups": [
     {
@@ -79,9 +79,9 @@
     },
     {
       "name": "12. P3-③ CI 化证明 + 机器可读 proof receipt",
-      "done": 10,
+      "done": 11,
       "total": 12,
-      "pct": 83.3
+      "pct": 91.7
     },
     {
       "name": "13. P4-① 危险命令规则库数据化（`cmdguard` 改造）",
