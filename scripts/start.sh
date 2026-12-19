@@ -13,6 +13,7 @@ if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null; t
   echo "已在运行 (PID $(cat "$PID_FILE"))"
   exit 0
 fi
+export FACTSEAL_AUTH_MODE="${FACTSEAL_AUTH_MODE:-header}"
 FACTSEAL_ADDR="$ADDR" nohup "$BIN" >/tmp/factseal-server.log 2>&1 &
 echo $! >"$PID_FILE"
 sleep 1

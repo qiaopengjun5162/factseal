@@ -8,6 +8,7 @@ use factseal_core::policy::Policy;
 use factseal_core::receipt::decision_tag;
 use factseal_evidence::{seal, SEAL_ALGO_V1};
 use factseal_service::auth::Auth;
+use factseal_service::credentials::{AuthMode, CredentialStore};
 use factseal_service::observe::{Metrics, RateLimiter};
 use factseal_service::resilience::{BreakerConfig, CircuitBreaker};
 use factseal_service::server::{build_router, AppState};
@@ -25,6 +26,8 @@ async fn http_decide_matches_core_kernel_and_seal() {
         breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
         metrics: Arc::new(Metrics::new()),
         limiter: Arc::new(RateLimiter::new(1000, 1)),
+        creds: Arc::new(CredentialStore::empty()),
+        auth_mode: AuthMode::Header,
         backend: "sqlite".into(),
     };
     let app = build_router(state);

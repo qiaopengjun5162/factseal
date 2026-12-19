@@ -23,6 +23,7 @@ use tower_http::cors::CorsLayer;
 
 use crate::alerts::{evaluate, AlertConfig, MetricsSnapshot};
 use crate::auth::Auth;
+use crate::credentials::{AuthMode, CredentialStore};
 use crate::observe::{Metrics, RateLimiter};
 use crate::resilience::{Admission, BreakerConfig, CircuitBreaker, CircuitState};
 use crate::storage::{SqliteStore, Storage, StoreError};
@@ -88,6 +89,8 @@ pub struct AppState {
     pub breaker: Arc<Mutex<CircuitBreaker>>,
     pub metrics: Arc<Metrics>,
     pub limiter: Arc<RateLimiter>,
+    pub creds: Arc<CredentialStore>,
+    pub auth_mode: AuthMode,
     /// 当前存储后端标识（`sqlite` / `postgres`），供健康/就绪端点标注。
     pub backend: String,
 }
@@ -135,7 +138,43 @@ fn record_failure(st: &AppState) {
 }
 
 /// 入口治理中间件（9.2）：限流(429) + 租户/鉴权(403) 下沉到中间件链，失败一律 fail-closed。
-async fn governance_mw(State(st): State<AppState>, req: Request, next: Next) -> Response {
+async fn governance_mw(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
+    // 认证先于限流（3.5）：credential 模式先校验 Authorization，身份取自凭据并覆盖写回头。
+    if st.auth_mode == AuthMode::Credential {
+        let header = req
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        match st.creds.authenticate(header) {
+            Ok(cred) => {
+                let t = axum::http::HeaderValue::from_str(&cred.tenant);
+                let u = axum::http::HeaderValue::from_str(&cred.id);
+                match (t, u) {
+                    (Ok(t), Ok(u)) => {
+                        req.headers_mut().remove("x-tenant");
+                        req.headers_mut().remove("x-user");
+                        req.headers_mut().insert("x-tenant", t);
+                        req.headers_mut().insert("x-user", u);
+                    }
+                    _ => {
+                        let _ = st
+                            .storage
+                            .append("__auth__", "auth_failure invalid credential")
+                            .await;
+                        return StatusCode::UNAUTHORIZED.into_response();
+                    }
+                }
+            }
+            Err(_) => {
+                let _ = st
+                    .storage
+                    .append("__auth__", "auth_failure invalid credential")
+                    .await;
+                return StatusCode::UNAUTHORIZED.into_response();
+            }
+        }
+    }
     if !st.limiter.check() {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -144,13 +183,11 @@ async fn governance_mw(State(st): State<AppState>, req: Request, next: Next) -> 
             .into_response();
     }
     let path = req.uri().path().to_string();
-    // 受保护判定端点：中间件层先做 tenant 提取 + 成员鉴权（handler 内再校验，纵深防御）。
     if path.ends_with("/decide") || path.ends_with("/workflow/check") {
         let (tenant, user) = tenant_user(req.headers());
         match st.auth.can("tenant", &tenant, "member", &user) {
             Ok(true) => {}
             _ => {
-                // 鉴权失败留痕（3.3）：把失败写入审计链（不含敏感信息），再 fail-closed 403。
                 let _ = st
                     .storage
                     .append(&tenant, &format!("auth_failure user={user}"))
@@ -767,10 +804,29 @@ pub fn build(db_path: &str) -> Result<Router, String> {
 /// 以注入的存储后端构造 Router（供 factory / 测试选择后端）。
 /// 中间件洋葱（外→内）：CORS → 请求级超时(504) → panic 兜底(500) → 业务 handler。
 pub fn build_with_storage(storage: Arc<dyn Storage>, backend: &str) -> Result<Router, String> {
+    // 默认 header 模式（本地/测试/后向兼容）；生产由 serve() 走 credential。
+    build_with_storage_auth(
+        storage,
+        backend,
+        Arc::new(CredentialStore::empty()),
+        AuthMode::Header,
+    )
+}
+
+/// 带认证模式构造 Router（credential/header）；credential 模式为凭据主体授予 member。
+pub fn build_with_storage_auth(
+    storage: Arc<dyn Storage>,
+    backend: &str,
+    creds: Arc<CredentialStore>,
+    auth_mode: AuthMode,
+) -> Result<Router, String> {
     let mut auth = Auth::new_default()?;
     auth.grant("tenant:default#member@user:alice")?;
     auth.grant("tenant:default#member@user:bob")?;
     auth.grant("tenant:other#member@user:bob")?;
+    for c in creds.all() {
+        let _ = auth.grant(&format!("tenant:{}#member@user:{}", c.tenant, c.id));
+    }
     let policy = Policy::default();
     let state = AppState {
         storage,
@@ -779,6 +835,8 @@ pub fn build_with_storage(storage: Arc<dyn Storage>, backend: &str) -> Result<Ro
         breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
         metrics: Arc::new(Metrics::new()),
         limiter: Arc::new(RateLimiter::new(1000, 1)),
+        creds,
+        auth_mode,
         backend: backend.to_string(),
     };
     Ok(build_router(state))
@@ -821,7 +879,19 @@ pub async fn serve(addr: &str) -> std::io::Result<()> {
         .await
         .map_err(std::io::Error::other)?;
     eprintln!("[factseal-server] storage backend = {backend}");
-    let app = build_with_storage(storage, &backend).map_err(std::io::Error::other)?;
+    let mode_str = std::env::var("FACTSEAL_AUTH_MODE").unwrap_or_else(|_| "credential".to_string());
+    let auth_mode = AuthMode::parse(&mode_str).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let creds = match auth_mode {
+        AuthMode::Credential => {
+            Arc::new(CredentialStore::from_env().map_err(|e| std::io::Error::other(e.to_string()))?)
+        }
+        AuthMode::Header => {
+            eprintln!("[factseal-server] WARNING auth_mode=header（仅本地/测试；生产禁用）");
+            Arc::new(CredentialStore::empty())
+        }
+    };
+    let app = build_with_storage_auth(storage, &backend, creds, auth_mode)
+        .map_err(std::io::Error::other)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -884,6 +954,8 @@ mod tests {
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
             limiter: Arc::new(RateLimiter::new(1000, 1)),
+            creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            auth_mode: crate::credentials::AuthMode::Header,
             backend: "sqlite".into(),
         }
     }
@@ -1251,6 +1323,8 @@ mod tests {
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
             limiter: Arc::new(RateLimiter::new(1000, 1)),
+            creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            auth_mode: crate::credentials::AuthMode::Header,
             backend: "failing".into(),
         };
         // 阈值 5：前 5 次因存储失败返回 503，第 6 次熔断短路同样 fail-closed。

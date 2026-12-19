@@ -48,3 +48,12 @@ scripts/rollback.sh  # 恢复最近备份二进制 → 停止 → 替换 → 启
 
 - 请求级超时（10s→504）、存储语句级超时（3s→503）、固定窗口限流（超限 429）、熔断（连续失败打开→短路 503）。
 - 所有失败路径 **fail-closed**，绝不返回 allow。
+
+## 7. 认证与凭据（3.5）
+
+- 环境变量：`FACTSEAL_AUTH_MODE=credential|header`（**默认 credential**，fail-closed）；`FACTSEAL_CREDENTIALS` 指向凭据 JSON（**仅摘要**）。
+- 凭据文件格式：`deploy/credentials.example.json`（`id/tenant/secret_digest/revoked`）。**只提交 example**，真实 `deploy/credentials.json` 已被 .gitignore 忽略。
+- 请求头：`Authorization: Bearer <id>.<secret>`（或 `<id>:<secret>`）；身份取自凭据（`tenant/user=id`），忽略 `x-tenant/x-user` 伪造头。
+- 失败：缺失/无效/撤销凭据 → 401；已认证但无权限 → 403；写 `auth_failure`（不含 secret）。
+- **生产禁用 `header` 模式**（仅本地/测试）；`header` 会打印 WARNING。摘要生成用 `credentials::digest_secret`（sha256）。
+- 诚实边界：本服务不证网关/TLS/防重放；生产务必部署在可信网关/反向代理之后。

@@ -47,3 +47,5 @@ lean/parity_table.csv
 /dist/
 /out/
 /.backups/
+# 真实凭据（仅摘要）不入库；只提交 example
+/deploy/credentials.json

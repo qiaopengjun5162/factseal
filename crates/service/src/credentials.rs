@@ -232,6 +232,11 @@ impl CredentialStore {
         self.map.get(id)
     }
 
+    /// 遍历全部凭据（用于为凭据主体授予 member）。
+    pub fn all(&self) -> impl Iterator<Item = &Credential> {
+        self.map.values()
+    }
+
     /// 解析并校验 `Authorization` 头：`Bearer <id>.<secret>` / `<id>:<secret>`。
     pub fn authenticate(&self, header: &str) -> Result<Credential, AuthError> {
         let (id, secret) = parse_authorization(header)?;
