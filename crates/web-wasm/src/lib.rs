@@ -6,7 +6,9 @@ use std::cell::RefCell;
 
 use factseal_core::cmdguard::{check as cmd_check, check_file, CmdVerdict};
 use factseal_core::flowguard::{check as flow_check, FlowVerdict, Step};
-use factseal_core::gate::{canonical_op, decide, Decision, OpKind, OperationRequest};
+use factseal_core::gate::{
+    canonical_op, decide, decide_with_cap, Decision, OpKind, OperationRequest,
+};
 use factseal_core::policy::Policy;
 use factseal_core::receipt::{decision_tag, receipt_json};
 use factseal_evidence::chain::{append as chain_append, verify as chain_verify, AuditEntry};
@@ -52,6 +54,20 @@ fn json_str(s: &str) -> String {
 #[wasm_bindgen]
 pub fn gate_decide(op_type: &str, amount_cents: i64, contains_pii: bool) -> i32 {
     code(&decide(&mk_op(op_type, amount_cents, contains_pii)))
+}
+
+/// 判定（自定义上限 cap_cents，分）：0 allow / 1 block / 2 review。
+#[wasm_bindgen]
+pub fn gate_decide_cap(
+    op_type: &str,
+    amount_cents: i64,
+    contains_pii: bool,
+    cap_cents: i64,
+) -> i32 {
+    code(&decide_with_cap(
+        &mk_op(op_type, amount_cents, contains_pii),
+        cap_cents,
+    ))
 }
 
 /// canonical 封签（v1:hex），与 CLI/MCP 同源。
@@ -165,4 +181,17 @@ pub fn audit_verify() -> bool {
 #[wasm_bindgen]
 pub fn audit_len() -> usize {
     CHAIN.with(|c| c.borrow().len())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn gate_decide_cap_uses_custom_cap() {
+        assert_eq!(gate_decide_cap("refund", 5_000_000, false, 1_000_000), 1);
+        assert_eq!(gate_decide_cap("refund", 5_000_000, false, 10_000_000), 0);
+        assert_eq!(gate_decide_cap("refund", -1, false, 10_000_000), 2);
+    }
 }
