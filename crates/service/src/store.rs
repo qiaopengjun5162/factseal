@@ -58,18 +58,20 @@ impl AuditStore {
                 created_at TEXT NOT NULL
             );",
         )?;
+        // 兼容旧库：无 tenant 列则补列（已存在则忽略）
+        let _ = self.conn.execute("ALTER TABLE audit ADD COLUMN tenant TEXT NOT NULL DEFAULT 'default'", []);
         Ok(())
     }
 
     /// 追加一条操作留痕，自动接上一条封签。
-    pub fn append(&self, action: &str) -> Result<AuditEntry, StoreError> {
+    pub fn append(&self, action: &str, tenant: &str) -> Result<AuditEntry, StoreError> {
         let action = &redact(action); // PII 脱敏后再落库/封签
         let (last_seq, prev) = self.head()?;
         let seq = last_seq + 1;
         let seal = chain::entry_seal(seq, &prev, action);
         self.conn.execute(
-            "INSERT INTO audit(seq,prev_seal,action,seal,created_at) VALUES(?1,?2,?3,?4,datetime('now'))",
-            params![seq as i64, &prev, action, &seal],
+            "INSERT INTO audit(seq,prev_seal,action,seal,created_at,tenant) VALUES(?1,?2,?3,?4,datetime('now'),?5)",
+            params![seq as i64, &prev, action, &seal, tenant],
         )?;
         Ok(AuditEntry { seq, prev_seal: prev, action: action.to_string(), seal })
     }
@@ -104,6 +106,15 @@ impl AuditStore {
         Ok(v)
     }
 
+    /// 按租户查询（物理隔离：WHERE tenant）。
+    pub fn all_by_tenant(&self, tenant: &str) -> Result<Vec<AuditEntry>, StoreError> {
+        let mut st = self.conn.prepare("SELECT seq,prev_seal,action,seal FROM audit WHERE tenant=?1 ORDER BY seq ASC")?;
+        let it = st.query_map(params![tenant], |r| {
+            Ok(AuditEntry { seq: r.get::<_, i64>(0)? as u32, prev_seal: r.get(1)?, action: r.get(2)?, seal: r.get(3)? })
+        })?;
+        let mut v = Vec::new(); for e in it { v.push(e?); } Ok(v)
+    }
+
     /// 校验整链一致性（复用 evidence::chain::verify）。
     pub fn verify(&self) -> Result<(), StoreError> {
         let v = self.all()?;
@@ -119,8 +130,8 @@ mod tests {
     #[test]
     fn append_and_verify() {
         let s = AuditStore::open_in_memory().unwrap();
-        s.append("refund 5000 -> ALLOW").unwrap();
-        s.append("refund 50000 -> BLOCK").unwrap();
+        s.append("refund 5000 -> ALLOW", "default").unwrap();
+        s.append("refund 50000 -> BLOCK", "default").unwrap();
         assert_eq!(s.all().unwrap().len(), 2);
         assert!(s.verify().is_ok());
         let (seq, seal) = s.head().unwrap();

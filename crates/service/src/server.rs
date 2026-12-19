@@ -69,17 +69,15 @@ pub async fn decide_handler(
     let tag = decision_tag(&d);
     let receipt = receipt_json(&op, SEAL_ALGO_V1, &s, tag, &d.to_string());
     let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    store.append(&format!("[{}] {} {} -> {}", tenant, op.kind.as_str(), op.amount_cents, tag))
+    store.append(&format!("{} {} -> {}", op.kind.as_str(), op.amount_cents, tag), &tenant)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(DecideResp { verdict: tag.to_string(), decision: d.to_string(), seal: format!("{SEAL_ALGO_V1}:{s}"), receipt }))
 }
 
 pub async fn audit_handler(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<serde_json::Value>, StatusCode> {
     let (tenant, _) = tenant_user(&headers);
-    let prefix = format!("[{tenant}]");
     let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let all = store.all().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let entries: Vec<_> = all.iter().filter(|e| e.action.starts_with(&prefix)).cloned().collect();
+    let entries = store.all_by_tenant(&tenant).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let verified = store.verify().is_ok();
     let items: Vec<serde_json::Value> = entries.iter().map(|e| serde_json::json!({"seq":e.seq,"seal":e.seal,"action":e.action})).collect();
     let head = store.head().ok();
@@ -228,13 +226,13 @@ mod tests {
         decide_handler(State(st.clone()), hb, Json(DecideReq { op_type: "refund".into(), amount_cents: 100, contains_pii: false })).await.ok();
         let a = audit_handler(State(st.clone()), headers("alice")).await.unwrap();
         assert_eq!(a.0["count"], 1);
-        assert!(a.0["entries"][0]["action"].as_str().unwrap().starts_with("[default]"));
+        assert_eq!(a.0["tenant"], "default");
         let mut ho = HeaderMap::new();
         ho.insert("x-tenant", HeaderValue::from_static("other"));
         ho.insert("x-user", HeaderValue::from_str("bob").unwrap());
         let b = audit_handler(State(st), ho).await.unwrap();
         assert_eq!(b.0["count"], 1);
-        assert!(b.0["entries"][0]["action"].as_str().unwrap().starts_with("[other]"));
+        assert_eq!(b.0["tenant"], "other");
         let _ = std::fs::remove_file(db);
     }
 
