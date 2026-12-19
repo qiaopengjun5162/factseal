@@ -2,7 +2,7 @@
   "policy_version": "1",
   "source_hash": "d9bcd95adff36a07c3f42f3e37fba71fac8240ee09a27c9b7ef7b2177e75b0ad",
   "rule_set_hash": "95c43ee5b347587de3acdc781791d159b9b2f5d116980835f2a731da04162329",
-  "manifest_hash": "64299f8cc003c6f703da1dad0b9c6f3513728046a898222a27906be64c047f78",
+  "manifest_hash": "652bba3813ac1c4f93637d45a8ff6935951897883e4659de569f81a8cd9f07a5",
   "proof_tool_version": {
     "lean": "leanprover/lean4:v4.27.0",
     "kani": "0.68.0"

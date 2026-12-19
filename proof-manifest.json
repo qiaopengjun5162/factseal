@@ -10,5 +10,13 @@
     "proof_chain": "docs/PROOF_CHAIN.md"
   },
   "allowed_axioms": [],
-  "allowed_trusted_extensions": ["native_decide", "bv_decide"]
+  "allowed_trusted_extensions": [
+    "native_decide",
+    "bv_decide"
+  ],
+  "allowed_core_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ]
 }

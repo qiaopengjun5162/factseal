@@ -47,19 +47,19 @@ if [ "${1:-}" = "--selftest" ]; then
   exit 0
 fi
 
-echo "== [1/15] Lean 无 sorry/admit + axiom 白名单 =="
+echo "== [1/16] Lean 无 sorry/admit + axiom 白名单 =="
 light_check || fail=1
-echo "== [2/15] 证据反注水 proof_check =="
+echo "== [2/16] 证据反注水 proof_check =="
 python3 scripts/proof_check.py || fail=1
-echo "== [3/15] 证据门禁自测（变异体必红） =="
+echo "== [3/16] 证据门禁自测（变异体必红） =="
 python3 scripts/proof_check.py --selftest || fail=1
-echo "== [4/15] Lean 编译 =="
+echo "== [4/16] Lean 编译 =="
 if command -v lake >/dev/null 2>&1; then
   (cd lean && lake build) || fail=1
 else
   echo "  [skip] lake 未安装"
 fi
-echo "== [5/15] Kani 证明清单存在 =="
+echo "== [5/16] Kani 证明清单存在 =="
 if [ -f crates/core/kani-list.json ]; then
   echo "  ok: crates/core/kani-list.json"
 else
@@ -67,34 +67,37 @@ else
   fail=1
 fi
 
-echo "== [6/15] 证明↔版本绑定（receipt 新鲜度） =="
+echo "== [6/16] 证明↔版本绑定（receipt 新鲜度） =="
 python3 scripts/proof_receipt.py verify || fail=1
 
-echo "== [7/15] gaps 登记一致（INTRACTABLE ⊆ gaps） =="
+echo "== [7/16] gaps 登记一致（INTRACTABLE ⊆ gaps） =="
 python3 scripts/gaps_check.py || fail=1
 
-echo "== [8/15] Expected Kani 一致性（UNVERIFIED 非通过） =="
+echo "== [8/16] Expected Kani 一致性（UNVERIFIED 非通过） =="
 python3 scripts/expected_check.py || fail=1
-echo "== [9/15] 证明进度路线图新鲜度 =="
+echo "== [9/16] 证明进度路线图新鲜度 =="
 python3 scripts/proof_roadmap.py --check || fail=1
 
-echo "== [10/15] Kani 可达性/覆盖报告新鲜度 =="
+echo "== [10/16] Kani 可达性/覆盖报告新鲜度 =="
 python3 scripts/kani_reach.py --check || fail=1
 
-echo "== [11/15] panic/溢出 PO 清单一致 =="
+echo "== [11/16] panic/溢出 PO 清单一致 =="
 python3 scripts/po_check.py || fail=1
 
-echo "== [12/15] 门禁↔负向样本双向对账 =="
+echo "== [12/16] 门禁↔负向样本双向对账 =="
 python3 scripts/coverage_check.py || fail=1
 
-echo "== [13/15] 构建来源 provenance（产物↔provenance↔receipt） =="
+echo "== [13/16] 构建来源 provenance（产物↔provenance↔receipt） =="
 python3 scripts/provenance.py verify || fail=1
 
-echo "== [14/15] 承诺强度/方向标签 =="
+echo "== [14/16] 承诺强度/方向标签 =="
 python3 scripts/promise_strength_check.py || fail=1
 
-echo "== [15/15] 组件 blast radius 权威边界 =="
+echo "== [15/16] 组件 blast radius 权威边界 =="
 python3 scripts/blast_radius_check.py || fail=1
+
+echo "== [16/16] 定理级公理依赖审计（#print axioms ⊆ 核心白名单） =="
+python3 scripts/axiom_audit.py || fail=1
 
 echo "== 汇总：fail=$fail（期望 0；任何失败即 fail-closed） =="
 [ "$fail" -eq 0 ]
