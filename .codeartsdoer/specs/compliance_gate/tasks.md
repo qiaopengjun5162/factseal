@@ -146,7 +146,7 @@ P0（已完成基线，守护零退步）
 
 > **阶段 Done（EARS）**：合规官在线编辑→校验→存草稿→版本→下发→原子回滚全程留痕；缺 proof_ref 任一层禁止 active；`Active` 须绑本版本专属 receipt（`policy_version`/`rule_set_hash` 一致）、禁跨版本/跨规则组合复用；形式化保证章节（证明链分层/量化范围/简化清单）成文；低信任来源只收紧；端到端可演示且 P0 零退步。
 
-- [ ] **5.1 `PolicyVersion` 状态机 draft/proven/active/retired**（P1）｜依赖：2.5｜来源：**必须新写**（复用 core `Policy` 解析）。同 policy 唯一 active、`rollback_point` 记录上一 active、retired 保留可复核。验收：两版本可区分、active 唯一、空策略禁 active。
+- [x] **5.1 `PolicyVersion` 状态机 draft/proven/active/retired**（P1）｜依赖：2.5｜来源：**必须新写**（复用 core `Policy` 解析）。同 policy 唯一 active、`rollback_point` 记录上一 active、retired 保留可复核。验收：两版本可区分、active 唯一、空策略禁 active。
 - [x] **5.2 【移植】avakill YAML policy 解析 → `factseal policy.toml` 强校验（`validate_draft`）**（P1）｜依赖：5.1｜来源：**avakill** 的 YAML policy/规则库分类。把 avakill 的规则分类与解析骨架最小适配为 TOML-ish，拒非法阈值（负上限/超界）/未知字段/`rule_id` 冲突/版本环/空策略。验收：负上限策略保存被拒并指出字段。
 - [ ] **5.3 `gate_active` proof_ref 三层门禁**（P1）｜依赖：5.1｜来源：**assay** 三层结论 + **google/anneal** TCB/receipt。`Active` 必须绑 Lean 性质 + 穷举对账 + Kani（或 P3 receipt），缺层拒绝并提示缺哪层。验收：缺任一层无法 active。**【§2.16.4 补强 · N8 本版本 receipt 绑定 · R-SVMA-4】**：`Active` 除三层结论外还须绑定**该策略版本专属** `ProofReceipt`（12.1/12.7/12.8 产出），并同时满足：①`receipt.policy_version == 待激活版本`；②`receipt.rule_set_hash == 待激活规则组合哈希`；③`receipt` 通过 §2.16.4.2 全部绑定校验（12.2/12.5 的 6 项，非 stale）。**禁止跨策略版本/跨规则组合复用旧证明**：用旧版本 receipt 覆盖新版本、或规则组合变更未重证 → 拒绝 active 并明确指出缺「哪一版本/哪一层」证明；规则组合变更即视为**新的证明对象**。补充验收：用 v1 receipt 激活 v2 → 拒绝并报缺 v2 proof；规则组合改动未重证 → 拒绝激活。
 - [x] **5.4 下发 / 原子回滚 + `rollouts` 留痕**（P1）｜依赖：4.1、5.1｜来源：**必须新写**（事务+留痕）。事务写 `policy_versions`+`rollouts`，回滚指向 `rollback_point`；目标不可用保持现版本+告警。验收：下发→目标按新版本；回滚→快速回旧版本且可复核。
