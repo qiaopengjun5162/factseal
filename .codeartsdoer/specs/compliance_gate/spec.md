@@ -1236,6 +1236,128 @@ CODEARTS --> GATE : 交付已证明策略/机器可读证明 receipt
 
 ---
 
+## 5.19 认证与凭据接入（HTTP 鉴别）—— 消除 `x-tenant/x-user` 头伪造冒充（安全审计 High 整改 · EARS）`[横切增补]`
+
+> **定位与背景（问题陈述）**：安全审计判 **High**——`crates/service/src/server.rs` 的 `tenant_user()` 直接从请求头 `x-tenant`/`x-user` 取身份（缺省 `default`/`anonymous`），`governance_mw` 与各 handler 均据此做租户隔离与 `Auth::can` 判定。任何能直连服务端的调用方可任意伪造这两个头冒充他人/跨租户（如把 `x-user` 改成 `alice`、`x-tenant` 改成他人租户），而服务端**从不校验任何凭据**。`crates/service/src/credentials.rs`（任务 3.1/3.3）已实现 `Credential{ id, tenant, secret_digest, created_at, revoked }` 与 `issue/revoke/rotate/verify/digest_secret/auth_failure_action`（**只存 sha256 摘要、绝不含明文**），但**尚未接入 HTTP 鉴别链路**——`server.rs` 未调用 `verify`，`AppState` 无凭据来源。`docs/GOVERNANCE.md` 已声明「生产必须由可信网关鉴权后注入身份（或接入 `Authorization`+`credentials::verify`），禁止直连伪造头」。本节把「credentials 接入 HTTP 鉴别」定为**正式特性**并给出需求，兑现该承诺、关闭该 High 缺口。
+> **诚实边界（务必贯穿，红线⑥）**：本特性只保证「服务端按凭据校验身份、验证通过后租户/用户**取自凭据**、失败一律 fail-closed、`Auth::can` 关系判定不变」；**不证明**网关/传输层安全——**不证** TLS 加密、**不证**不可信网络中的防抓包/防重放、**不证**上游可信网关是否已部署（这些属部署假设，见 §4.3「明确不覆盖」）。凭据明文仅经授权头一次性传输、服务端只落摘要；不证「secret 在客户端/链路侧不泄露」的端到端链路。**本节交付 ≠ 生产可直连公网**。
+> **六条红线（硬依据，沿用 §5.18 同款）**：①`core`/`evidence` 零依赖、断网可 build、可编 WASM——**凭据逻辑只落在 `service` 层**（`credentials.rs` + `server` 中间件），不进 `core`/`evidence`；②CLI/MCP/Web(/HTTP) 三端同判定同封签——HTTP 仅是通道，判定/封签不变；③生产代码零 `panic`/`unwrap` 于不可信输入路径；④前端纯壳；⑤fail-closed——缺失/坏数据/无效凭据**绝不默认放行**；⑥诚实边界（上条）。
+> **不引新依赖**：secret 摘要**复用** `credentials::digest_secret`（内部即 `evidence::seal`，sha256 hex）；`Authorization` 头解析、凭据清单 JSON 解析分别复用 `axum`/`std` 与 service 既有 `serde_json`；**不新增 crate、不新增哈希算法、不改 `evidence::seal`**。
+
+### 5.19.1 范围与取舍（默认假设 · 待用户拍板）
+
+> 判定口径四类（同 §5.18）：**采纳** / **适配后采纳** / **已覆盖（回指）** / **拒绝（附红线）**。下表逐维给出可选方案、**本次默认**与取舍理由；用户可改。
+
+| # | 维度 | 可选方案 | 本次默认 | 取舍/理由 |
+|---|---|---|---|---|
+| C1 | 凭据来源格式 | `Authorization: Bearer <id>.<secret>` / `<id>:<secret>`（冒号）/ 其它自定义头 | **同时支持 Bearer 点分与 `id:secret`，Bearer 优先** | 覆盖常见两种客户端习惯；二者均从**唯一** `Authorization` 头解析，**不**从 `x-*` 头取凭据 |
+| C2 | 存储载体 | 启动加载 `deploy/credentials.json` / DB `credentials` 表 | **默认：文件加载**（路径由 `FACTSEAL_CREDENTIALS` 指定，每项**仅** `id/tenant/secret_digest/revoked`）；**备选：DB 表**（后续） | 文件最简、离线可用、零 schema 变更、贴合当前"仅四字段 + 只存摘要"约束；DB 复用 `Storage`（A1）作生产规模化备选，切换不改鉴别语义 |
+| C3 | 鉴权模式 | 仅凭据（强制）/ 仅头（旧）/ 可切换 | **`FACTSEAL_AUTH_MODE=credential`（默认，fail-closed）**；`header` 仅显式设置用于本地/测试 | `credential` 关闭伪造面；`header` 保留以兼容现有 4 端点测试与本地演示，**文档强警示生产禁用**；非法值 = 启动失败 |
+| C4 | 失败状态码 | 一律 403 / 401+403 区分 / 一律 500 | **401（未认证/凭据无效）** 与 **403（已认证但无权限）** 区分 | 语义清晰、符合 HTTP 规范，便于客户端区分"补凭据"与"申请权限" |
+| C5 | 摘要算法 | 新增 HMAC/argon2 等 / 复用 sha256 | **复用 `credentials::digest_secret`（sha256 hex）** | 守"不引新依赖"与"不改 evidence::seal"红线；HMAC/慢哈希列为将来加固（见拍板点⑥） |
+| C6 | 用户身份来源 | 凭据新增 `user` 字段 / 以 `credential.id` 作主体 | **默认 `user = credential.id`**（严格守"credentials.json 仅四字段"） | 最小改动、无字段扩展；凭据 id 即主体标识。若需"凭据↔用户解耦/一用户多凭据"，扩展 `user` 字段（拍板点④） |
+
+### 5.19.2 核心能力需求（EARS · R-CRED-1~7）
+
+> 以下为「要做什么 + 做到什么算完成」的**需求（What）**，不规定实现细节（How 归 `design.md`、落地归 tasks）。每条用规范用语 + 验收条件（触发场景 → 预期行为）。
+
+**R-CRED-1 凭据来源与解析（仅 `Authorization` 头）** `[采纳 · 关闭伪造面]` → 映射 3.5、9.2
+- 系统**必须**在 `FACTSEAL_AUTH_MODE=credential` 下**仅**从请求 `Authorization` 头解析凭据，接受 `Bearer <id>.<secret>` 与 `<id>:<secret>` 两种形态（Bearer 优先）；**禁止**回退到 `x-tenant`/`x-user` 声明身份。
+- **fail-closed**：头缺失、为空、分隔符缺失/多段、`id` 或 `secret` 为空 → 视为**未认证**（401），绝不降级为匿名/头身份。
+- a. 验收条件：带 `Authorization: Bearer c1.s3cret` → 解析出 id=c1、secret=s3cret；缺头/空/坏格式 → 401；即便同时伪造 `x-tenant=other`，也不会被采纳为身份。
+
+**R-CRED-2 存储载体：默认文件加载 / 备选 DB（只存摘要、fail-closed）** `[适配 · 默认 C2]` → 映射 3.5、17.x、`docs/DEPLOY.md`
+- **默认**：服务启动时从 `FACTSEAL_CREDENTIALS` 指定路径加载凭据清单（JSON，每项**仅** `id/tenant/secret_digest/revoked`），构建只读 `id→凭据` 内存映射（不引入写路径、不做在线变更）。
+- 清单**只含摘要、绝不含明文 secret**；`secret_digest` 必须为 sha256 hex（64 位）。**fail-closed**：文件缺失 / JSON 解析失败 / 缺必填字段 / 摘要格式非法 / `id` 重复 → **启动失败或全端点一律 401**（按 fail-closed 处理，绝不用空/默认凭据集放行）。
+- **备选（后续）**：由 DB `credentials` 表（id/tenant/secret_digest/revoked）承载，经 `Storage` 读取；切换仅换来源、**鉴别语义与身份推导完全一致**。
+- a. 验收条件：清单缺 `tenant` 或 `secret_digest`、JSON 坏、`FACTSEAL_CREDENTIALS` 指向不存在 → 启动失败（非零退出）或请求全 401；正常清单 → 按 id 可查得对应摘要、明文永不加载；`FACTSEAL_CREDENTIALS` 缺省时**不得**静默放行（缺失即 fail-closed）。
+
+**R-CRED-3 凭据校验（摘要比对、撤销即拒、零新依赖）** `[采纳 · 复用 digest_secret]` → 映射 3.1、3.5
+- 系统**必须**以解析出的 `id` 查凭据，对提交 `secret` 求 `digest_secret(secret)`，与存储的 `secret_digest` **比对**；`id` 不存在 / 摘要不符 / `revoked=true` → **校验失败**（401）。
+- 摘要计算**必须复用** `credentials::digest_secret`（= `evidence::seal` 的 sha256 hex），**禁止**新增哈希算法或第三方依赖；`revoke`/`rotate` 语义沿用 3.3（撤销后 `verify` 恒 false）。
+- a. 验收条件：正确 secret 且未撤销 → 校验通过；错误 secret / 已撤销 / 未知 id → 失败；`secret_digest` 恒为 64 hex；`cargo tree` 无新增依赖、`evidence::seal` 未改。
+
+**R-CRED-4 身份推导：验证后取自凭据、忽略可伪造头（防冒充）** `[采纳 · 本特性核心]` → 映射 3.2、3.5、9.2
+- 凭据验证通过后，请求的**租户与用户必须取自凭据记录**（`tenant` 来自凭据；`user = credential.id`，默认 C6），并**忽略** `x-tenant`/`x-user` 头；**未通过验证的请求不得以任何头声明身份**。该身份用于后续 `Auth::can(tenant, member, user)` 与全部持久化读写（`WHERE tenant`）。
+- **全端点一致**：`/decide`、`/audit`、`/policy`、`/policy/versions`、`/policy/rollback`、`/workflow/check`、`/config/*`、`/credentials` **必须**采用同一身份来源；**禁止**某些端点用头、某些用凭据的混用。
+- a. 验收条件：伪造 `x-tenant=other`、`x-user=alice` 但无有效凭据 → 401（头不被采纳）；有效凭据 tenant=default → 判定写入 default 租户、审计可按 default 检索；头与凭据 tenant 冲突时**以凭据为准**；遍历全部端点，身份来源一致（无端点在 credential 模式读头）。
+
+**R-CRED-5 鉴权模式切换（默认 credential · header 仅测试/本地 · 关系判定不变）** `[采纳 · 默认 C3]` → 映射 3.5、9.2、17.x
+- 系统**必须**支持 `FACTSEAL_AUTH_MODE=credential|header`，**默认 `credential`**（未设置即 credential，fail-closed）。`header` 模式**仅允许显式设置**、用于本地/测试，并在启动日志与部署文档**强警示**「生产禁用」。
+- `credential` 模式**禁止**任何头声明身份；`header` 模式保留读 `x-tenant`/`x-user`（供现有 alice/bob 测试）。**非法模式值**（非上述二者）→ **启动失败**（fail-closed，绝不落入默认放行）。
+- 两种模式下 `Auth::can` 的 zanzibar 关系判定（`DEFAULT_SCHEMA` 三元组语义）**完全不变**，仅"身份来源"不同。
+- a. 验收条件：未设置 → credential；显式 `header` → 读头（测试通过）；非法值（如 `foo`）→ 启动失败；同一用户同一关系在两模式下 `can` 结果一致。
+
+**R-CRED-6 失败语义与审计（401≠403 · 留痕不含 secret · fail-closed）** `[采纳 · 默认 C4]` → 映射 3.3、9.2、19.7
+- **未认证**（凭据缺失/格式坏/id 不存在/摘要不符/已撤销）→ **401 Unauthorized**；**已认证但无权限**（通过凭据但不满足 `Auth::can(tenant,member,user)` 或跨租户）→ **403 Forbidden**。二者**不得混淆**。
+- 每次鉴权失败**必须**写审计留痕，复用 `credentials::auth_failure_action`（串含 `auth_failure tenant=… user=…`，**绝不含 secret**）；审计写入失败按 fail-closed（该请求拒绝，绝不因存不了留痕就放行）。
+- 401/403 响应体**不含** `verdict` 字段、**不含** secret/摘要；与 `ApiError`（9.2）统一映射一致。
+- a. 验收条件：无效凭据 → 401 且审计出现 `auth_failure`（无 secret 子串）；有效凭据但非 member → 403；审计可检索且脱敏；响应体无 verdict、无明文。
+
+**R-CRED-7 兼容与零退步（4 端点测试 · 全端点一致 · 三端不变）** `[采纳 · 零退步]` → 映射 3.4、3.5、20.2
+- 现有 **4 个端点回归测试**（`auth_member_allowed_nonmember_403`、`policy_versions_rollback_persist`、`audit_filters_by_tenant`、`policy_requires_proof_ref`，均用 alice/bob 头）**必须**在 `header` 模式或测试态继续通过，断言不变。
+- `decide/audit/policy/workflow/config` 全端点身份来源在 credential 模式下统一自凭据；不破坏 CLI/MCP/Web/HTTP「同输入同策略版本同结论同封签」（HTTP 只是通道）。
+- a. 验收条件：header 测试态 4 端点全绿；credential 模式端到端（带有效凭据）判定与 CLI 同结论同封签；`just check-arch` 绿（core/evidence 依赖为空）。
+
+### 5.19.3 异常与 fail-closed 语义（逐场景）
+
+| # | 触发条件 | 系统行为 | 用户感知 |
+|---|---|---|---|
+| E1 | credential 模式缺 `Authorization` 头 | 视为未认证；写 `auth_failure`（无 secret） | **401** |
+| E2 | 授权头格式坏（无 `/` `.`/`:` 分隔、多段、空 id/secret） | 拒绝解析；写 `auth_failure` | **401** |
+| E3 | `id` 在凭据集不存在 | 校验失败；写 `auth_failure` | **401** |
+| E4 | `secret` 摘要与 `secret_digest` 不符 | 校验失败；写 `auth_failure`（不记明文） | **401** |
+| E5 | 凭据 `revoked=true` | 校验失败；写 `auth_failure` | **401** |
+| E6 | `FACTSEAL_CREDENTIALS` 文件缺失/坏 JSON/缺必填字段/摘要非 64 hex/id 重复 | **启动 fail-closed**（非零退出）或全端点一律 401，绝不空集放行 | 服务不可用/全 401 |
+| E7 | `FACTSEAL_AUTH_MODE` 为非法值 | **启动失败**（绝不默认 credential 或 header 混合） | 启动报错 |
+| E8 | `header` 模式被用于生产 | 启动日志强警示 + 部署文档强警示；不阻断但**显式标注不满足生产安全边界** | 告警/文档警示 |
+| E9 | 凭据有效但用户非 tenant member（或跨租户） | 已认证但无权限；写越权 `auth_failure` | **403**（非 401） |
+| E10 | 凭据加载/校验过程内部异常（含审计写入失败） | fail-closed，拒绝该请求 | 401/503，绝不放行 |
+
+### 5.19.4 验收标准（EARS Done · 建议新增 tasks 3.5 完成判据）
+
+- The system shall：带**有效凭据**的请求，身份取自凭据（tenant/user），判定/审计按该身份落库；伪造 `x-tenant/x-user` 而无有效凭据 → **401**（头不被采纳）。
+- The system shall：**已撤销 / 摘要不符 / 未知 id / 坏格式**凭据一律 **401** 且写 `auth_failure`（不含 secret），**绝不**返回 allow。
+- The system shall：**已认证但无权限**返回 **403**，与 401 明确区分。
+- The system shall：`FACTSEAL_AUTH_MODE` 缺省为 `credential`（fail-closed），非法值启动失败；`header` 模式仅显式启用且文档强警示。
+- The system shall：`FACTSEAL_CREDENTIALS` 缺失/坏数据 → 启动 fail-closed，绝不以空/默认凭据集放行。
+- The system shall：现有 **4 个端点测试**在 `header`/测试态全绿；credential 模式端到端判定与 CLI 同结论同封签；`decide/audit/policy/workflow/config` 身份来源一致。
+- The system shall：`core`/`evidence` 依赖仍为**空**（`just check-arch` 绿）；凭据解析/校验对不可信输入**零 panic**；`Cargo.toml` 无新增依赖；`evidence::seal` 未改。
+- The system shall：HONESTY_MATRIX 增「认证与凭据接入」行，如实标 `TESTED`，诚实边界含「不证网关/TLS/防重放」。
+
+### 5.19.5 与 tasks 的映射（建议新增 3.5 · 补 9.x/17.x/20.3）
+
+| 需求 | 建议 tasks | 与既有任务关系 |
+|---|---|---|
+| R-CRED-1/3/4/5 | **新增 3.5「凭据接入 HTTP 鉴别」**（`credential` 模式默认、`Authorization` 解析、`credentials::verify` 校验、身份取自凭据、`FACTSEAL_AUTH_MODE` 开关） | 依赖 **3.1**（`Credential` 模型 + `digest_secret` 只存摘要）、**3.3**（`issue/revoke/rotate` 生命周期 + `auth_failure` 留痕）、**9.2**（治理中间件）。**3.1=模型/摘要，3.3=生命周期/留痕，3.5=把 `verify` 接入 HTTP 鉴别链路 + 身份推导 + 模式开关**；三者叠加共同关闭 High |
+| R-CRED-6 | 3.5 + 补 **9.2**（`governance_mw`：credential 模式下从凭据推导身份、未认证 401 / 无权限 403、失败留痕） | 9.2 现仅"auth→tenant→rate-limit"，需补 401/403 语义与凭据来源 |
+| R-CRED-2/5 | 补 **17.x** + `docs/DEPLOY.md`：新增 `FACTSEAL_AUTH_MODE`（默认 credential）、`FACTSEAL_CREDENTIALS`（凭据文件路径）环境变量说明；提供 `deploy/credentials.json` **样例（仅 `id/tenant/secret_digest/revoked`）**；生产禁用 `header` 强警示 | 与 17.4 deploy manifest、R-QOS-4 运维边界并列 |
+| R-CRED-2 备选 | 补 **23.x（A1 DB 后端）/ 4.1（CredentialStore）**：DB `credentials` 表作备选来源（切换不改语义） | 与 4.1 `CredentialStore`、23.x PgStore 衔接 |
+| R-CRED-6 审计脱敏 | 补 **19.7**（凭据/URL 去敏）：确保 `auth_failure` 与日志不含 secret | 回指 19.7 |
+| R-CRED-7/红线 | 补 **3.4**（鉴权单测）：增"伪造头→401 / 撤销→401 / 有效但越权→403"用例；补 **20.2**（三端+HTTP 一致）/ **20.3**（诚实边界） | 3.4 现覆盖无凭据/过期/跨租户/越权四类，扩展"凭据接入"用例 |
+| 数据约束澄清 | 补 **§8.8**（见本节末「数据约束附注」，即 §8.8 新增第 6 条）：`credential` 承载 `user` 语义（默认 `user=id`）或扩展 `user` 字段（拍板点④） | §8.8 目标态含 `role/status/expires_at`，现实现为其子集（`id/tenant/secret_digest/created_at/revoked`），本特性不等待完整 RBAC |
+
+> **编号冲突提示（务必核对）**：`tasks.md` 现有 **3.4 已被「鉴权与租户隔离单测」占用**，故本特性建议新增 **3.5**（而非占用 3.4）。若你希望直接叫 3.4，则须把现 3.4 重编号并声明，二者不可同号。
+
+### 5.19.6 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（本特性均不破红线）：
+- 红线①（core/evidence 零依赖、断网 build、可编 WASM）：凭据逻辑**只在 `service` 层**（`credentials.rs` + `server` 中间件），`core`/`evidence` 依赖仍为空、不新增任何 crate、不改 `evidence::seal`。→ **不破**。
+- 红线②（三端同判定同封签）：HTTP 仅是传输通道，鉴权只决定"谁在调"，不改变 `canonical_op`/`decide`/`seal`；同一操作带有效凭据经 HTTP 与 CLI 同结论同封签。→ **不破**。
+- 红线③（封签唯一权威、零 panic）：凭据解析/校验对不可信输入一律 `Result`→401，不用 `unwrap`/`panic`；不触碰封签算法。→ **不破且增强输入健壮性**。
+- 红线④（前端纯壳）：本特性在服务端，前端不涉。→ **不破**。
+- 红线⑤（fail-closed）：缺失/坏数据/无效凭据/非法模式/凭据集加载失败 → 401 或启动失败，**绝不默认放行、绝不回退到头身份**。→ **强化**。
+- 红线⑥（诚实边界）：明确「不证网关/TLS/防重放、交付≠生产可直连公网」；不把"接入凭据"表述为"传输已安全"。→ **强化**。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **凭据格式分隔符**：默认**同时支持** `Bearer id.secret`（点）与 `id:secret`（冒号）、Bearer 优先；是否只保留一种？**推荐两种都收**（兼容常见客户端），拒绝其它自定义头。
+2. **存储默认载体**：默认**文件**（`FACTSEAL_CREDENTIALS`）+ DB 作 A1 后续备选；是否本次就要 DB 表？**推荐先文件**（最简、离线、零 schema 变更），DB 待规模化再上。
+3. **`header` 模式的防护强度**：默认「仅显式设置 + 启动/文档强警示、不硬阻断」；是否额外要求 `FACTSEAL_ENV != prod` 才允许 `header`（越靠生产越硬）？**推荐先"显式+警示"**（避免与现有测试/演示冲突），生产靠文档与前置换网关。
+4. **用户身份来源（关键）**：默认 **`user = credential.id`**（严格守"credentials.json 仅四字段"）；备选**扩展凭据集增 `user` 字段**（支持"凭据↔用户解耦、一用户多凭据"）。**推荐默认 `user=id`**；若未来要做细粒度 RBAC/审计责任人，再扩字段。
+5. **是否本次引入 RBAC role**：默认**否**——本特性只打通"认证 + `member` 鉴权 + 防冒充"；`role(agent/policy_admin/auditor/super_admin)` 属 §8.8 目标态，**后续任务**再做。**推荐先认证后 RBAC**，避免一次引入过多面。
+6. **摘要加固**：默认复用 sha256（`digest_secret`）；是否改用 HMAC/加盐慢哈希（argon2）？**推荐暂维持 sha256**（守"不引新依赖、不改 evidence::seal"），列为将来加固项（会引依赖，需另开红线评估）。
+
+---
+
 # 6. 核心能力
 
 > 本章按业务功能模块组织。每模块标题后标状态：`[P0 已实现]` 为基线；`[P1]`…`[P5]` 为增量。业务规则用规范用语 + 验收条件（触发场景 → 预期行为）。
@@ -1862,6 +1984,7 @@ P0（基线）
 3. **role**：必填，`agent / policy_admin / auditor / super_admin` 之一。
 4. **status**：必填，active/revoked/expired；revoked/expired 请求一律拒绝。
 5. **rotated_at / expires_at**：轮换与到期时间，过期自动失效。
+6. **认证接入（§5.19）**：凭据用于 HTTP 鉴别时，`tenant` 取自凭据记录、`user` **默认取 `credential.id`**（或扩展 `user` 字段，见 §5.19 拍板点④）；`secret_digest` 为 sha256 hex（64 位）、`revoked=true` 者一律拒绝；凭据来源默认 `FACTSEAL_CREDENTIALS` 文件（每项仅 `id/tenant/secret_digest/revoked`，**不含明文**）。认证语义（401 区分 403、fail-closed、忽略可伪造的 `x-tenant/x-user`）详见 §5.19。**注**：现实现 `credentials.rs` 的 `Credential` 为上述字段子集（`id/tenant/secret_digest/created_at/revoked`），`role/status/expires_at/key_id` 属目标态、随 RBAC 任务后续落地。
 
 ## 8.9 工作流与步骤判定（Workflow / Step Verdict，WorkflowGuard）
 
