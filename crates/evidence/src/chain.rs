@@ -180,6 +180,8 @@ impl Anchor {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnchorError {
+    /// 非法锚点（len=0）。
+    EmptyAnchor,
     /// 链自身不自洽。
     Chain(ChainError),
     /// 链比锚点短（被删尾/截断）。
@@ -191,6 +193,7 @@ pub enum AnchorError {
 impl fmt::Display for AnchorError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            AnchorError::EmptyAnchor => write!(f, "非法锚点：len=0"),
             AnchorError::Chain(e) => write!(f, "链不自洽: {e}"),
             AnchorError::TooShort { have, need } => {
                 write!(f, "链被截断：当前 {have} 条 < 锚点 {need} 条")
@@ -211,6 +214,9 @@ impl From<ChainError> for AnchorError {
 /// 用外部锚点校验审计链：先校验链自洽，再校验"包含锚点"（长度≥锚点且锚点处封签一致）。
 pub fn verify_against_anchor(chain: &[AuditEntry], anchor: &Anchor) -> Result<(), AnchorError> {
     verify(chain)?;
+    if anchor.len == 0 {
+        return Err(AnchorError::EmptyAnchor);
+    }
     if (chain.len() as u32) < anchor.len {
         return Err(AnchorError::TooShort {
             have: chain.len(),
@@ -263,6 +269,25 @@ mod anchor_tests {
         assert!(matches!(
             verify_against_anchor(&c, &a),
             Err(AnchorError::HeadMismatch { .. })
+        ));
+    }
+}
+
+#[cfg(test)]
+mod empty_anchor_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn empty_anchor_rejected() {
+        let c = append(&[], "a");
+        let a = Anchor {
+            len: 0,
+            head_seal: GENESIS.to_string(),
+        };
+        assert!(matches!(
+            verify_against_anchor(&c, &a),
+            Err(AnchorError::EmptyAnchor)
         ));
     }
 }
