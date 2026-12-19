@@ -1,7 +1,7 @@
 {
-  "public_fns": 31,
+  "public_fns": 32,
   "referenced": 9,
-  "unreferenced_count": 22,
+  "unreferenced_count": 23,
   "unreferenced": [
     "can_only_tighten",
     "check_file",
@@ -11,6 +11,7 @@
     "decision_tag",
     "default_audit_rules",
     "default_rules",
+    "deobfuscate_bounded",
     "embedded",
     "gate_active",
     "has_metadata",

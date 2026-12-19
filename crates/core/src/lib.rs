@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cmdguard;
+pub mod deobfuscate;
 pub mod flowguard;
 pub mod gate;
 pub mod media;
