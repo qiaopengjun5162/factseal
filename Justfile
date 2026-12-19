@@ -1,0 +1,70 @@
+# 鉴真·合规闸门 —— 统一任务入口（借鉴 roselet justfile 的组织方式）
+
+# 列出所有任务
+default:
+	@just --list
+
+# 构建（离线、零依赖）
+build:
+	cargo build --offline
+
+# 测试（nextest，更快更清晰）
+test:
+	cargo nextest run --offline
+
+# 测试（cargo 原生，含 doc-test）
+test-cargo:
+	cargo test --offline
+
+# Kani 有界模型检查（必须换 target 目录规避沙箱）
+kani:
+	cd crates/core && CARGO_TARGET_DIR=/tmp/factseal-kani cargo kani
+
+# Lean：编译独立规格 + 生成穷举对账表
+lean-build:
+	cd lean && lake build
+
+parity-table:
+	cd lean && lake exe parity > parity_table.csv
+
+# Lean 规格 <-> Rust 实现 逐组合对账
+parity:
+	cargo test -p factseal-core --offline --test rule_parity
+
+# 编译 WASM 判定内核并复制到 web/
+wasm:
+	cargo build -p factseal-web-wasm --target wasm32-unknown-unknown --release --offline
+	cp target/wasm32-unknown-unknown/release/factseal_web_wasm.wasm web/factseal_web_wasm.wasm
+
+# 三端一致性验证（CLI == MCP == WASM 判定 + 封签）
+e2e:
+	node scripts/e2e_parity.js
+
+# Golden 回归门禁（判定 + 封签零退步，借鉴 chime replay-gate）
+golden:
+	cargo test -p factseal-cli --offline --test golden_decisions
+
+# 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
+web-serve:
+	cd web && python3 -m http.server 8765
+
+# CLI 演示：一拦一放 + 审计链
+demo:
+	./target/debug/factseal demo
+
+# 格式检查 / 格式化
+fmt-check:
+	cargo fmt --all -- --check
+
+fmt:
+	cargo fmt --all
+
+# clippy
+clippy:
+	cargo clippy --workspace --all-targets -- -D warnings
+
+# 一键本地门禁（push 前）
+check: fmt-check clippy test parity e2e golden
+
+# 完整：构建 + 测试 + 形式化对账 + 三端一致
+full: build test parity e2e golden

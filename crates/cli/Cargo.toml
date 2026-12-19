@@ -1,0 +1,14 @@
+[package]
+name = "factseal-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "编排层：解析参数、调用 core / evidence，不含业务逻辑"
+
+[[bin]]
+name = "factseal"
+path = "src/main.rs"
+
+[dependencies]
+factseal-core = { workspace = true }
+factseal-evidence = { workspace = true }

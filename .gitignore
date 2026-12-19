@@ -1,0 +1,15 @@
+/target
+**/*.rs.bk
+lean/.lake/
+.DS_Store
+# Agent 工作区（保留 skills/specs 作为项目资产，忽略内部运行态）
+.codeartsdoer/temp/
+.codeartsdoer/agents/
+.codeartsdoer/agent-team/
+.codeartsdoer/mcp/
+.codeartsdoer/rule/
+.codeartsdoer/mem-exp-config.json
+.codeartsdoer/package.json
+# 录屏等大二进制不进 git（用 Release 附件/微信分发）
+*.mov
+*.mp4

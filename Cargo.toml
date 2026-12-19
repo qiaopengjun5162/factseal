@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/web-wasm","crates/core", "crates/evidence", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+factseal-core = { path = "crates/core" }
+factseal-evidence = { path = "crates/evidence" }

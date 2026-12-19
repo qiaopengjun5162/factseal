@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鉴真 · 合规闸门</title>
+<style>
+  :root{
+    --bg:#0a0e14;--bg2:#0f141c;--panel:rgba(22,27,34,.9);--line:#232b36;
+    --fg:#e6edf3;--mut:#8b96a5;--ok:#3fb950;--bad:#ff5c5c;--warn:#e3b341;
+    --acc:#4a9eff;--acc2:#2dd4bf;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;color:var(--fg);font:14px/1.6 -apple-system,"PingFang SC","Segoe UI",Roboto,sans-serif;
+    background:radial-gradient(1200px 600px at 20% -10%,#12233b 0%,transparent 60%),
+               radial-gradient(1000px 500px at 100% 0%,#10302b 0%,transparent 55%),var(--bg);}
+  header{display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:18px 26px;border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--acc),var(--acc2));
+    display:grid;place-items:center;font-weight:800;color:#04121f;box-shadow:0 6px 18px rgba(74,158,255,.35)}
+  .brand h1{font-size:17px;margin:0;letter-spacing:.5px}
+  .brand .s{color:var(--mut);font-size:12px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut);background:#0d131b}
+  .chip.ok{color:var(--ok);border-color:rgba(63,185,80,.35);background:rgba(63,185,80,.08)}
+  main{max-width:1160px;margin:0 auto;padding:20px;display:grid;grid-template-columns:0.9fr 1.1fr;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;
+    box-shadow:0 12px 30px rgba(0,0,0,.28);transition:transform .18s ease,border-color .18s ease}
+  .card:hover{transform:translateY(-2px);border-color:#2f3a48}
+  .card h2{font-size:13px;letter-spacing:.4px;margin:0 0 14px;color:var(--acc);text-transform:uppercase}
+  .rule{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);color:var(--mut)}
+  .rule b{color:var(--fg);font-weight:600}
+  .proof{margin-top:14px;padding:12px 14px;border-radius:10px;color:var(--ok);font-weight:700;
+    background:linear-gradient(180deg,rgba(63,185,80,.12),rgba(63,185,80,.04));border:1px solid rgba(63,185,80,.35)}
+  .proof small{display:block;color:var(--mut);font-weight:400;margin-top:4px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  label{color:var(--mut);font-size:12px;display:block;margin-bottom:4px}
+  select,input[type=number]{width:100%;background:#0b1017;color:var(--fg);border:1px solid var(--line);
+    border-radius:9px;padding:9px 10px;outline:none}
+  select:focus,input:focus{border-color:var(--acc)}
+  .pii{display:flex;align-items:center;gap:8px;margin:8px 0 14px;color:var(--mut);font-size:13px}
+  .quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .quick button{font-size:12px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);
+    background:#0d131b;color:var(--fg);cursor:pointer;transition:.15s}
+  .quick button:hover{border-color:var(--acc);color:var(--acc)}
+  .go{width:100%;padding:12px;border:0;border-radius:11px;cursor:pointer;font-weight:800;font-size:15px;
+    color:#04121f;background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 8px 22px rgba(74,158,255,.3)}
+  .go:active{transform:scale(.99)}
+  #result{margin-top:14px;padding:18px;border-radius:12px;font-size:20px;font-weight:800;text-align:center;
+    min-height:26px;transition:all .18s ease;letter-spacing:.5px}
+  #result.idle{color:var(--mut);background:#0b1017;border:1px dashed var(--line)}
+  #result.allow{color:var(--ok);background:rgba(63,185,80,.1);border:1px solid var(--ok);box-shadow:0 0 26px rgba(63,185,80,.25)}
+  #result.block{color:var(--bad);background:rgba(255,92,92,.1);border:1px solid var(--bad);box-shadow:0 0 26px rgba(255,92,92,.3);animation:shake .3s}
+  #result.review{color:var(--warn);background:rgba(227,179,65,.1);border:1px solid var(--warn);box-shadow:0 0 26px rgba(227,179,65,.25)}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+  .audit{grid-column:1 / -1}
+  .empty{color:var(--mut);padding:14px}
+  table{width:100%;border-collapse:collapse;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--mut);font-weight:500}
+  tbody tr{animation:rowin .25s ease}
+  @keyframes rowin{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  td.seal{color:var(--acc2)} td.prev{color:#5f6b7a}
+  .t-allow{color:var(--ok)} .t-block{color:var(--bad)} .t-review{color:var(--warn)}
+  footer{max-width:1160px;margin:0 auto;padding:4px 24px 26px;color:var(--mut);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">鉴</div>
+    <div><h1>鉴真 · 合规闸门</h1><div class="s">AI 动手前先过闸门 · Rust 判定（WASM 本地执行）· 证据可复核</div></div>
+  </div>
+  <div class="chips">
+    <span class="chip ok">Proof passed</span>
+    <span class="chip">三端一致：CLI = MCP = Web</span>
+    <span class="chip">封签 v1 · 本地 SHA-256</span>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h2>① 策略台</h2>
+    <div class="rule"><span>退款单笔上限</span><b>10000 元</b></div>
+    <div class="rule"><span>含 PII 数据导出</span><b>拦截</b></div>
+    <div class="rule"><span>操作白名单</span><b>refund / export / db_delete / device_cmd</b></div>
+    <div class="rule"><span>拿不准</span><b>转人工复核（不默认放行）</b></div>
+    <div class="proof">Proof passed, no counterexample
+      <small>Lean 独立规格 + 穷举对账（50 组合 Lean==Rust）· Kani 有界验证（2 proof）</small>
+    </div>
+  </section>
+  <section class="card">
+    <h2>② 拦截台</h2>
+    <div class="grid3">
+      <div><label>操作类型</label>
+        <select id="op">
+          <option value="refund">refund 退款</option>
+          <option value="export">export 导出</option>
+          <option value="db_delete">db_delete 删库</option>
+          <option value="device_cmd">device_cmd 设备指令</option>
+          <option value="other">other 未知</option>
+        </select>
+      </div>
+      <div><label>金额（元）</label><input id="amount" type="number" value="50000"></div>
+    </div>
+    <label class="pii"><input id="pii" type="checkbox"> 目标含 PII（身份证 / 手机号）</label>
+    <div class="quick">
+      <button data-op="refund" data-amt="50000">退款 5 万</button>
+      <button data-op="refund" data-amt="5000">退款 5 千</button>
+      <button data-op="export" data-amt="0" data-pii="1">导出含 PII</button>
+      <button data-op="db_delete" data-amt="0">删库脚本</button>
+      <button data-op="other" data-amt="0">未知操作</button>
+    </div>
+    <button class="go" id="run" disabled>过闸门（引擎加载中…）</button>
+    <div id="result" class="idle">等待判定…</div>
+  </section>
+  <section class="card audit">
+    <h2>③ 审计台（浏览器本地 SHA-256 封签，数据不上传，可第三方重算）</h2>
+    <table><thead><tr><th>#</th><th>操作</th><th>结论</th><th>封签 v1（前12）</th><th>前封签</th></tr></thead>
+      <tbody id="log"><tr><td colspan="5" class="empty">（尚无记录）</td></tr></tbody></table>
+  </section>
+</main>
+<footer>判定在浏览器本地由 Rust→WASM 执行，封签用 Web Crypto 的 SHA-256，输入格式与 CLI/MCP 完全相同（canonical_op 唯一权威），任何人可重算出同一封签复核。</footer>
+<script>
+const OP = {refund:0, export:1, db_delete:2, device_cmd:3, other:4};
+let wasm = null, seq = 0, prevSeal = "GENESIS";
+async function boot(){
+  const btn = document.getElementById("run");
+  const res = document.getElementById("result");
+  try {
+    const buf = await (await fetch("factseal_web_wasm.wasm")).arrayBuffer();
+    wasm = (await WebAssembly.instantiate(buf, {})).instance.exports;
+    btn.disabled = false;
+    btn.textContent = "过闸门";
+    res.className = "idle";
+    res.textContent = "等待判定…";
+  } catch (e) {
+    // 安全闸门：引擎不可用必须 fail-closed（禁用操作），绝不降级到 JS 兜底判定
+    btn.disabled = true;
+    btn.textContent = "引擎不可用";
+    res.className = "block";
+    res.textContent = "引擎加载失败：安全闸门不可用，已禁止操作（fail-closed）";
+  }
+}
+const hex = b => [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+const TAG = c => c===1?"BLOCK":c===2?"REVIEW":"ALLOW";
+const CLS = c => c===1?"block":c===2?"review":"allow";
+async function decideAndLog(op, yuan, pii){
+  if(!wasm){ document.getElementById("result").className="idle"; document.getElementById("result").textContent="WASM 尚未就绪…"; return; }
+  const cents = BigInt(yuan) * 100n;
+  const code = wasm.gate_decide_code(OP[op], cents, pii ? 1 : 0);
+  const tag = TAG(code);
+  const res = document.getElementById("result");
+  res.className = CLS(code);
+  res.textContent = tag + (code===1?" — 已拦截，AI 不得执行":code===2?" — 待人工复核（fail-closed）":" — 放行");
+  seq += 1;
+  const canon = "factseal-gate/v1|op=" + op + "|amount_cents=" + cents + "|pii=" + (pii?1:0);
+  const seal = await sha(canon);
+  const prev = prevSeal; prevSeal = seal;
+  const tb = document.getElementById("log");
+  if(tb.dataset.empty !== "0"){ tb.innerHTML=""; tb.dataset.empty="0"; }
+  const tr = document.createElement("tr");
+  tr.innerHTML = "<td>"+seq+"</td><td>"+op+" "+yuan+"元 "+(pii?"PII":"")+"</td><td class='t-"+CLS(code)+"'>"+tag+"</td><td class='seal'>v1:"+seal.slice(0,12)+"</td><td class='prev'>"+(prev==="GENESIS"?"GENESIS":prev.slice(0,12))+"</td>";
+  tb.prepend(tr);
+}
+document.getElementById("run").addEventListener("click", ()=>{
+  const op = document.getElementById("op").value;
+  const yuan = parseInt(document.getElementById("amount").value||"0",10)||0;
+  const pii = document.getElementById("pii").checked;
+  decideAndLog(op, yuan, pii);
+});
+document.querySelectorAll(".quick button").forEach(b=>{
+  b.addEventListener("click", ()=>{
+    const op=b.dataset.op, amt=parseInt(b.dataset.amt||"0",10), pii=b.dataset.pii==="1";
+    document.getElementById("op").value=op;
+    document.getElementById("amount").value=amt;
+    document.getElementById("pii").checked=pii;
+    decideAndLog(op, amt, pii);
+  });
+});
+boot();
+</script>
+</body>
+</html>

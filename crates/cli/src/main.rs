@@ -1,0 +1,311 @@
+//! factseal-cli · 编排层
+//! 只做参数解析和调用，业务逻辑都在 core / evidence。
+
+use std::process::ExitCode;
+
+use factseal_core::{Claim, Verdict};
+use factseal_evidence::Seal;
+
+mod mcp;
+
+fn usage() -> String {
+    [
+        "factseal — 给 AI 的结论打一个可复核的事实封签",
+        "",
+        "用法:",
+        "  factseal decide <op> <金额元> [--pii] [--channel cli|mcp|web]  操作执行前合规判定",
+        "  factseal demo                    一拦一放 + 审计链 演示（可直接录屏）",
+        "  factseal check  <file.csv>        按规则体检：声明字段数 vs 实际列数",
+        "  factseal audit  <answer> <source> 审计 AI 回答：数字必须能在原始材料里找到",
+        "  factseal seal   <file>            给文件算一个封签（十六进制）",
+        "  factseal verify <file> <seal>     复核：重算封签并比对",
+    ]
+    .join("\n")
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        None | Some("-h") | Some("--help") | Some("help") => {
+            println!("{}", usage());
+            ExitCode::SUCCESS
+        }
+        Some("decide") => cmd_decide(&args[1..]),
+        Some("demo") => cmd_demo(),
+        Some("mcp") => {
+            mcp::serve();
+            ExitCode::SUCCESS
+        }
+        Some("check") => cmd_check(&args[1..]),
+        Some("audit") => cmd_audit(&args[1..]),
+        Some("seal") => cmd_seal(&args[1..]),
+        Some("verify") => cmd_verify(&args[1..]),
+        Some(other) => {
+            eprintln!("未知子命令: {other}\n");
+            println!("{}", usage());
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// 操作执行前的合规判定：AI 要动手前先问它，放行 / 拦截 / 待复核。
+fn cmd_decide(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
+
+    let mut op_type: Option<String> = None;
+    let mut amount_yuan: i64 = 0;
+    let mut pii = false;
+    let mut channel = String::from("cli");
+    let mut pos = 0usize;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--pii" => pii = true,
+            "--channel" => {
+                if let Some(v) = it.next() {
+                    channel = v.clone();
+                } else {
+                    eprintln!("--channel 需要一个值：cli | mcp | web");
+                    return ExitCode::from(2);
+                }
+            }
+            other => {
+                if pos == 0 {
+                    op_type = Some(other.to_string());
+                    pos = 1;
+                } else if pos == 1 {
+                    match other.parse::<i64>() {
+                        Ok(v) => {
+                            amount_yuan = v;
+                            pos = 2;
+                        }
+                        Err(_) => {
+                            eprintln!("金额需为整数（元）：{other}");
+                            return ExitCode::from(2);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let Some(op_type) = op_type else {
+        eprintln!("decide 需要 <op_type> <金额元> [--pii] [--channel cli|mcp|web]");
+        return ExitCode::from(2);
+    };
+
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: amount_yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel,
+    };
+    let canon = factseal_core::gate::canonical_op(&op);
+    let seal = factseal_evidence::seal(canon.as_bytes()).0;
+    let decision = decide(&op);
+
+    println!(
+        "操作 {}  金额 {} 分  PII={}  渠道 {}",
+        op.kind.as_str(), op.amount_cents, op.contains_pii, op.channel
+    );
+    println!("封签 {}:{}", factseal_evidence::SEAL_ALGO_V1, seal);
+    match &decision {
+        Decision::Allow => {
+            println!("决策 ALLOW  放行");
+            ExitCode::SUCCESS
+        }
+        Decision::Review(m) => {
+            println!("决策 REVIEW  待人工复核：{m}");
+            ExitCode::from(3)
+        }
+        Decision::Block(m) => {
+            println!("决策 BLOCK  已拦截：{m}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cmd_demo() -> ExitCode {
+    use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
+    use factseal_evidence::chain;
+
+    let ops = [
+        (OpKind::Refund, 500_000i64, false, "客户申请退款 5000 元"),
+        (OpKind::Refund, 5_000_000i64, false, "AI 发起退款 50000 元"),
+        (OpKind::Export, 0i64, true, "导出含身份证号的数据"),
+        (OpKind::Other, 0i64, false, "执行 rm -rf / 删库脚本"),
+    ];
+    println!("=== 鉴真·合规闸门 演示：AI 每次动手前先过闸门 ===\n");
+    let mut log: Vec<chain::AuditEntry> = Vec::new();
+    for (kind, cents, pii, desc) in ops {
+        let op = OperationRequest {
+            kind,
+            amount_cents: cents,
+            contains_pii: pii,
+            channel: "cli".into(),
+        };
+        let d = decide(&op);
+        let tag = match &d {
+            Decision::Allow => "ALLOW ",
+            Decision::Block(_) => "BLOCK ",
+            Decision::Review(_) => "REVIEW",
+        };
+        println!("[{}] {} → {}", tag, desc, d);
+        log = chain::append(&log, &format!("{} | {} -> {}", desc, kind.as_str(), tag.trim()));
+    }
+    println!("\n=== 审计链（追加式，前封签相接，任一环被改即断）===");
+    for e in &log {
+        let head = if e.seal.len() >= 12 { &e.seal[..12] } else { &e.seal[..] };
+        println!(" #{:<2} seal={}  {}", e.seq, head, e.action);
+    }
+    match chain::verify(&log) {
+        Ok(()) => {
+            println!("\n审计链校验: OK（{} 条，首尾封签相连，可复核）", log.len());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            println!("\n审计链校验失败: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cmd_seal(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("seal 需要一个文件路径");
+        return ExitCode::from(2);
+    };
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            println!("{}  {}", factseal_evidence::seal(&bytes), path);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("读文件失败 {path}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cmd_verify(args: &[String]) -> ExitCode {
+    if args.len() < 2 {
+        eprintln!("verify 需要 <file> <seal>");
+        return ExitCode::from(2);
+    }
+    let (path, expected) = (&args[0], &args[1]);
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let expected = Seal(expected.clone());
+            if factseal_evidence::verify(&bytes, &expected) {
+                println!("OK  {path} 封签一致");
+                ExitCode::SUCCESS
+            } else {
+                println!(
+                    "MISMATCH  {path} 当前封签 {}，与给定值不一致",
+                    factseal_evidence::seal(&bytes)
+                );
+                ExitCode::FAILURE
+            }
+        }
+        Err(e) => {
+            eprintln!("读文件失败 {path}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cmd_check(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("check 需要一个 CSV 文件路径");
+        return ExitCode::from(2);
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("读文件失败 {path}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let claim = parse_csv(&text);
+    println!("封签 {}  {path}", factseal_evidence::seal(text.as_bytes()));
+    println!(
+        "声明字段 {} 个，样例行 {} 行\n",
+        claim.declared_fields.len(),
+        claim.sample_rows.len()
+    );
+    let findings = factseal_core::run(&factseal_core::default_rules(), &claim);
+    let mut failed = 0usize;
+    for f in &findings {
+        match &f.verdict {
+            Verdict::Pass => println!("[PASS] {}", f.rule),
+            Verdict::Fail(m) => {
+                failed += 1;
+                println!("[FAIL] {} — {}", f.rule, m);
+            }
+            Verdict::NotEvaluated(m) => println!("[N/A ] {} — {}", f.rule, m),
+        }
+    }
+    if failed > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn cmd_audit(args: &[String]) -> ExitCode {
+    if args.len() < 2 {
+        eprintln!("audit 需要 <answer文件> <source文件>");
+        return ExitCode::from(2);
+    }
+    let (answer_path, source_path) = (&args[0], &args[1]);
+    let answer = match std::fs::read_to_string(answer_path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("读文件失败 {answer_path}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let source = match std::fs::read_to_string(source_path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("读文件失败 {source_path}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let audit = factseal_core::Audit { answer, source };
+    println!(
+        "封签(answer) {}  {answer_path}",
+        factseal_evidence::seal(audit.answer.as_bytes())
+    );
+    println!("审计 AI 回答 vs 原始材料\n");
+    let findings = factseal_core::run_audit(&factseal_core::default_audit_rules(), &audit);
+    let mut failed = 0usize;
+    for f in &findings {
+        match &f.verdict {
+            Verdict::Pass => println!("[PASS] {}", f.rule),
+            Verdict::Fail(m) => {
+                failed += 1;
+                println!("[FAIL] {} — {}", f.rule, m);
+            }
+            Verdict::NotEvaluated(m) => println!("[N/A ] {} — {}", f.rule, m),
+        }
+    }
+    if failed > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// 极简 CSV：按行、按逗号切分，第一行为声明字段。骨架够用，不做引号转义。
+fn parse_csv(text: &str) -> Claim {
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let header = lines.next().unwrap_or("");
+    let declared_fields: Vec<String> = header.split(',').map(|s| s.trim().to_string()).collect();
+    let sample_rows: Vec<Vec<String>> = lines
+        .map(|l| l.split(',').map(|s| s.trim().to_string()).collect())
+        .collect();
+    Claim {
+        declared_fields,
+        sample_rows,
+    }
+}

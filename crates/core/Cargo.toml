@@ -1,0 +1,11 @@
+[package]
+name = "factseal-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "纯判定层：把「声明 vs 实际」变成可核验的结论（无 IO）"
+
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = "allow"

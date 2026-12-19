@@ -1,0 +1,11 @@
+[package]
+name = "factseal-web-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+factseal-core = { path = "../core" }
