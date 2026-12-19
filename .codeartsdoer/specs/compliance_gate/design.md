@@ -3214,6 +3214,322 @@ decommission = "n/a（基线组件）"
 
 > **tasks 新增汇总**：17.4、17.5、17.6、18.6、19.9、12.11、12.12（可选）、25.1、25.2、25.3；**补强**：24.2、20.3、12.8、12.10、19.6、12.1/12.7、§4.2/§4.3；**回指不重造**：17.2/17.3、19.6 基础、12.x、13.x、18.1/6.3/18.4。全部新增门禁以 `--selftest`/负向样本可红，并入 `gates.toml` 与 `coverage.toml`（17 门禁↔负向样本一一对应，必要时同步扩充）。
 
+## 2.22 认证与凭据接入 HTTP 鉴别落地（spec §5.19 采纳项 R-CRED-1~7 · 关闭 `x-tenant/x-user` 头伪造 High）
+
+> **定位**：把 spec §5.19「认证与凭据接入（HTTP 鉴别）」落为可执行技术设计——在服务端**按凭据校验身份**，验证通过后租户/用户**取自凭据**、失败一律 fail-closed，`Auth::can` 关系判定不变。与 §2.15–§2.21 同性质**横切增补**，**不改既有 P0–P5 编号语义**，只在既有 tasks（3.x / 9.x / 17.x / 19.x / 20.x / 23.x）内**新增 3.5**、衔接 3.1/3.3/3.4/9.2/17.x/19.7/20.3。
+> **诚实边界（贯穿，红线⑥）**：本节只保证「服务端按凭据校验身份、验证后 tenant/user 取自凭据、失败 fail-closed、`Auth::can` 不变」；**不证**网关/传输安全——**不证** TLS、**不证**防抓包/防重放、**不证**上游可信网关已部署（属部署假设 §4.3）、**不证** secret 在客户端/链路侧不泄露。**本节交付 ≠ 生产可直连公网。**
+> **落地层次（不破红线）**：凭据解析/校验逻辑仅落 `crates/service`（`credentials.rs` + `server.rs` 中间件），`core`/`evidence` 依赖仍为空、不新增任何 crate、不改 `evidence::seal`；摘要复用 `credentials::digest_secret`（内部即 `evidence::seal` 的 sha256 hex）。
+> **复用底座（不重造）**：模型与摘要 3.1（`credentials.rs::Credential` + `digest_secret`）、生命周期与留痕 3.3（`issue/revoke/rotate/verify` + `auth_failure_action`）、治理中间件 9.2（`server.rs:138 governance_mw`）、统一错误 9.2/§2.15.3（`ApiError::Unauthorized/Forbidden`）。**本节只补「凭据来源加载、`Authorization` 解析、`verify` 接入 HTTP 鉴别链路、身份取自凭据并写回、`FACTSEAL_AUTH_MODE` 开关」四类尚未覆盖的增量。**
+
+### 2.22.0 采纳项 → 设计小节 → tasks 映射总表
+
+| 需求 | 能力 | 本设计小节 | tasks 映射 |
+|---|---|---|---|
+| R-CRED-1 凭据来源与解析（仅 `Authorization`） | `Authorization: Bearer <id>.<secret>` / `<id>:<secret>`，禁回退头 | §2.22.5 | **3.5（新增）**、9.2 |
+| R-CRED-2 存储载体：默认文件 / 备选 DB（只存摘要、fail-closed） | `FACTSEAL_CREDENTIALS` 文件加载 + `CredentialStore` | §2.22.3 | **3.5**、17.x、`docs/DEPLOY.md`；DB 备选回指 23.x/4.1 |
+| R-CRED-3 凭据校验（摘要比对、撤销即拒、零新依赖） | `credentials::verify` + `digest_secret` 复用 | §2.22.5 | 3.1、3.5 |
+| R-CRED-4 身份推导：取自凭据、忽略可伪造头 | mw 覆盖 `x-tenant/x-user` 为可信值；全端点一致 | §2.22.4 | 3.2、3.5、9.2 |
+| R-CRED-5 鉴权模式切换（默认 credential · header 仅测试） | `AuthMode{from_env}` + 启动强警示 | §2.22.3 | 3.5、9.2、17.x |
+| R-CRED-6 失败语义与审计（401≠403 · 留痕不含 secret） | `ApiError::Unauthorized/Forbidden` + `auth_failure` 审计（保留租户 `__auth__`） | §2.22.4 / §2.22.5 | 3.3、3.5、9.2、19.7 |
+| R-CRED-7 兼容与零退步（全端点一致 · 三端不变） | header 测试态零退步 + 测试 helper 改动 | §2.22.8 | 3.4、3.5、20.2 |
+
+> 统计：新增 3.5 + 衔接 3.1/3.2/3.3/3.4/9.2/17.x/19.7/20.2/20.3；DB 备选回指 23.x/4.1（本次不落地）。
+
+### 2.22.1 现状与存量功能关系分析
+
+**已实现（可复用，高度匹配）**
+
+| 需求功能 | 存量功能 | 代码位置 | 匹配度 |
+|---|---|---|---|
+| 凭据模型只存摘要 | `Credential{id,tenant,secret_digest,created_at,revoked}` | `crates/service/src/credentials.rs:7` | 100%（`created_at` 非清单字段，加载时置空） |
+| secret 摘要计算 | `digest_secret`（= `evidence::seal` sha256 hex） | `credentials.rs:18` | 100% |
+| secret 校验（未撤销且摘要匹配） | `verify(secret,&Credential)->bool` | `credentials.rs:47` | 100% |
+| 鉴权失败留痕串（不含 secret） | `auth_failure_action(tenant,user)` | `credentials.rs:52` | 100% |
+| 关系判定（member/owner/viewer） | `Auth::can(obj_type,obj_id,relation,user)` | `auth.rs:70` | 100%（语义不变，仅主体改为凭据 id） |
+| 统一错误 401/403 | `ApiError::Unauthorized`(401)/`Forbidden`(403) + `IntoResponse` | `server.rs:36-60` | 100% |
+| 入口治理中间件（限流/租户/鉴权下沉） | `governance_mw` | `server.rs:138` | **75%（需扩展认证，见 1.1.2）** |
+| 身份提取（读头） | `tenant_user(headers)->(tenant,user)` | `server.rs:227` | **75%（credential 模式下须读到可信值）** |
+| 审计写链 | `Storage::append(tenant,action)` | `storage/mod.rs:77` | 100% |
+| 业务端点按 tenant 隔离读写 | `audit/policy/config/workflow_handler` 用 `tenant_user` | `server.rs:414/445/665/523` 等 | 100%（身份来源统一后可复用） |
+
+**需要扩展（部分匹配）**
+
+| 需求功能 | 存量功能 | 差异说明 | 扩展方向 |
+|---|---|---|---|
+| 凭据来源加载 | 无（`credentials.rs` 仅有签发/校验纯函数，无存储/加载） | 无「id→凭据」只读集合与文件加载、无启动 fail-closed | 新增 `CredentialStore`（`Arc<HashMap>`）+ `load`/`from_env` |
+| 认证接入中间件 | `governance_mw` 仅限流 + 对 `/decide`、`/workflow/check` 做 `auth.can` | 不解析 `Authorization`、不校验凭据、身份直接读头 | mw 前置认证：解析→`verify`→**覆盖写回** `x-tenant/x-user`；401/403 分语义 |
+| AppState 承载凭据与模式 | `AppState` 仅 `storage/auth/policy/...` | 无 `creds`、无 `auth_mode` | 增 `creds: Arc<CredentialStore>`、`auth_mode: AuthMode`（连带测试构造点补字段） |
+| 启动装配 | `build_with_storage` 硬编码 grant alice/bob | 不加载凭据、不按凭据注入成员关系 | 读 `FACTSEAL_AUTH_MODE/FACTSEAL_CREDENTIALS`，加载后按凭据 grant 成员 |
+
+**需要新增（完全没有）**
+
+- `AuthMode{Credential,Header}` 及 `AuthMode::from_env()`；非法值 → 启动失败（fail-closed）。
+- `Authorization` 头解析器 `parse_authorization`（Bearer 优先、点/冒号两种分隔、多段即拒）。
+- `deploy/credentials.example.json` 样例（仅 `id/tenant/secret_digest/revoked`）。
+- `docs/DEPLOY.md` 环境变量说明 + 生产禁用 header 强警示；`docs/HONESTY_MATRIX.md` 能力行。
+
+### 2.22.2 接入点选型：中间件写回可信头（选定）vs `Extension<AuthCtx>`（不选）
+
+**关键约束**：现有 **49 个 service 测试中有大量「直接调用 handler」的单测**（如 `server.rs:908 decide_handler(State(st), headers("alice"), ...)`、`http_parity.rs:21` 手构 `AppState` 后 `build_router`），且 handler 全部以 `headers: HeaderMap` + `tenant_user()` 取身份。
+
+| 方案 | 做法 | handler 签名 | 直接调 handler 单测 | 判定 |
+|---|---|---|---|---|
+| **A（选定）中间件写回可信头** | 认证在 `governance_mw` 内完成；成功后 `req.headers_mut().insert("x-tenant", cred.tenant)`、`insert("x-user", cred.id)`（**先 remove 再 insert 覆盖**任何伪造值）；`tenant_user`/handlers 一行不改 | **不变** | **零改动**（它们不经 mw，等价 header 模式） | **采纳** |
+| B `Extension<AuthCtx>` 提取器 | 认证结果经 `Extension<AuthCtx>` 注入，handler 改为 `Extension(auth): Extension<AuthCtx>` | 破坏（签名变） | **全部破坏**：需改 49 个测试的调用构造或引入测试专用提取器 | 不选 |
+
+**选 A 的理由**：①零改 handler 签名、零破现有直接调 handler 单测（守 R-CRED-7 零退步）；②最小 diff、风险可控；③安全性不降——credential 模式下 mw **先清除再覆盖** `x-tenant/x-user`，认证失败直接 401 不进入 handler，故 handler 读到的永远是 mw 写入的可信值，伪造头无法到达业务层；④纵深防御：`decide_handler` 内既有 `auth.can`/`limiter` 保持不变，mw 再叠一层。**代价/诚实标注**：本质是「用中间件把可信身份注入 header，handler 仍从 header 读」——语义上依赖「mw 先于 handler 且覆盖彻底」这一不变量，故在 §2.22.4 明确「credential 模式下 mw 必须 remove 所有 x-tenant/x-user 后再写回」为硬约束，并在测试中覆盖「伪造头 + 有效凭据 → 以凭据为准」。
+
+### 2.22.3 鉴权模式与凭据来源（`AuthMode` / `CredentialStore` / 启动 fail-closed）
+
+**鉴权模式（默认 credential）**
+
+- `AuthMode` 两态：`Credential`（默认）、`Header`（仅显式本地/测试）。
+- `AuthMode::from_env()`：读 `FACTSEAL_AUTH_MODE`——**未设置 → `Credential`（fail-closed）**；`credential` → `Credential`；`header` → `Header`；**其它值 → `Err` → 启动失败（非零退出）**，绝不落默认放行、绝不混合。
+- `Header` 模式启动时打印**强警示日志**并进入部署文档强警示清单（不硬阻断，与既有测试/演示兼容；生产靠前置网关 + 文档，见 §2.22.9/§2.22.14 拍板点③）。
+
+**凭据载体（默认文件 / DB 备选）**
+
+- 默认：`CredentialStore` 启动时从 `FACTSEAL_CREDENTIALS` 指定路径加载 JSON 清单，构建**只读** `Arc<HashMap<id, Credential>>`（无写路径、无在线变更；`rotate`/`revoke` 为 3.3 纯函数、离线重生成清单）。
+- 清单每项**仅** `id/tenant/secret_digest/revoked`（`CredentialFile` DTO，`revoked` 必填 `bool`）；**绝不含明文 secret**。
+- **启动 fail-closed**（任一即 `Err` → 非零退出）：文件缺失 / 读到不可读 / JSON 解析失败 / 缺必填字段 / `secret_digest` 非 64 位十六进制 / `id` 空 / `tenant` 空 / `id` 重复 / `revoked` 非布尔。**绝不空集/默认凭据集放行**。
+- `FACTSEAL_CREDENTIALS` 未设且 `mode=Credential` → **启动失败**；`mode=Header` → 不读文件，`CredentialStore::empty()`。
+- DB 备选（`credentials` 表作来源、切换不改语义）**本次不落地**，回指 **23.x（A1 PgStore）/ 4.1**；`CredentialStore` 抽象保持「从某来源得 `id→Credential`」契约，后续可加 `from_storage()` 而不改 mw。
+- 样例：新增 `deploy/credentials.example.json`（占位摘要，仅演示结构；真实清单 `deploy/credentials.json` 入 `.gitignore`，只提交 example）。
+
+### 2.22.4 请求处理流程与中间件顺序
+
+**中间件洋葱（认证置顶，选定「认证先于限流」）**：`CORS → observe(access_log) → timeout → [governance_mw: 认证(401) → 限流(429) → decide/workflow 授权(403)] → 熔断 → handler`。
+
+**顺序结论（陷阱⑥结论）：认证先于限流。** 理由：①避免**未认证流量挤占全局限流配额**（当前 `RateLimiter` 为全局固定窗口、不区分已认证/未认证，若限流在前，攻击者可用大量错误 `Authorization` 耗尽配额 → 合法用户 429，属可用性降级）；②凭据 secret 为高熵、摘要 sha256 不可逆，在线暴力猜测本不可行，**防暴破靠「失败即 401 + `auth_failure` 留痕可监控」+ 网关层按来源限速（部署假设，不在本特性）**，不以「限流前置」作为主要防线（诚实标注此取舍）；③认证/限流失败均 fail-closed（401/429 皆非 allow），顺序只影响可用性与成本，不影响安全性方向。
+
+**`governance_mw` 处理流程（credential 模式）**：
+
+```plantuml
+@startuml
+start
+:请求进入 governance_mw;
+if (路径为公开端点?\nhealth/healthz/readyz/metrics/alerts) then (是)
+  :直接 next（不认证、不限流）;
+  stop
+endif
+:先 remove 所有 x-tenant / x-user（清除伪造值）;
+if (解析 Authorization 成功\n且 id/secret 均非空?) then (否)
+  :写 auth_failure 审计(租户=__auth__, subject=unknown);
+  :返回 401 Unauthorized;
+  stop
+endif
+:credential = creds.verify(id, secret);
+if (verify 通过?) then (否\n未知id/摘要不符/revoked)
+  :写 auth_failure 审计(租户=__auth__, subject=id);
+  :返回 401 Unauthorized;
+  stop
+endif
+:headers_mut.insert(x-tenant, cred.tenant)\nheaders_mut.insert(x-user, cred.id);
+:limiter.check();
+if (超限?) then (是)
+  :返回 429 TooManyRequests;
+  stop
+endif
+if (路径为 /decide 或 /workflow/check?) then (是)
+  if (auth.can(tenant,member,cred.id)?) then (否)
+    :写 auth_failure 审计(租户=tenant, subject=id);
+    :返回 403 Forbidden;
+    stop
+  endif
+endif
+:next.run(req)  -> handler 读到可信 x-tenant/x-user;
+stop
+@enduml
+```
+
+**`header` 模式**：跳过认证与「remove 头」步骤，保留 `x-tenant/x-user` 原值（等价改前行为）；其余（限流 / decide·workflow 授权）不变。
+
+**审计 `auth_failure` 的租户填充（陷阱⑥结论）**：未认证请求**无可信租户**，**禁止**用请求头 `x-tenant` 声明（否则伪造头污染审计隔离）。统一写入**保留租户 `__auth__`**：`storage.append("__auth__", auth_failure_action("__auth__", subject))`，`subject` = 能解析出的 `id`，否则 `"unknown"`。认证通过但非 member 的 403 用**凭据真实租户**写越权留痕。`append` 失败 → 仍返回 401/403（拒绝即 fail-closed，绝不因存不了留痕而放行，满足 E10）。
+
+**观测边界（诚实标注）**：最外层 `access_log`（`server.rs:298`）读 `x-tenant` 仅作**日志标注**，其值可能为未认证前的原始头；**不参与判定/审计隔离**，不得将日志 tenant 当作可信身份。
+
+### 2.22.5 解析与校验语义（401 ≠ 403）
+
+**`Authorization` 解析规则（`parse_authorization(headers) -> Result<(id, secret), AuthParseErr>`）**：
+
+1. 取 `Authorization` 头（HTTP 头名大小写不敏感）；缺失/空 → **未认证**。
+2. 若以 `Bearer ` 前缀（scheme 大小写不敏感）→ 取其后 token；否则整值作 token（兼容 `<id>:<secret>` 直传）。**Bearer 优先**。
+3. 分隔符：token 含 `.` 用 `.`、否则含 `:` 用 `:`、两者都无 → 拒绝；**分隔符须在 token 中恰好出现一次**（多段/混合 → 拒绝，满足异常 E2）。
+4. `id`、`secret` 任一为空 → 拒绝。**禁止回退** `x-tenant`/`x-user`。
+
+**校验与失败映射（复用 `credentials::verify`）**：
+
+| 场景（对应 spec §5.19.3） | 行为 | 状态码 |
+|---|---|---|
+| E1 缺 `Authorization` 头 | 未认证；写 `auth_failure`（无 secret） | **401** |
+| E2 格式坏（无分隔/多段/空 id/空 secret） | 拒绝解析；写 `auth_failure` | **401** |
+| E3 `id` 不存在 | `verify` 失败；写 `auth_failure` | **401** |
+| E4 摘要不符 | `verify` 失败；写 `auth_failure`（不记明文） | **401** |
+| E5 `revoked=true` | `verify` 失败；写 `auth_failure` | **401** |
+| E9 有效凭据但非 member / 跨租户 | 已认证但无权限；写越权 `auth_failure`（真实租户） | **403** |
+| E10 校验内部异常 / 审计写失败 | fail-closed，拒绝该请求 | **401/503** |
+
+- **错误体不含凭据/secret/verdict**：复用 `ApiError::into_response`（`{ "error": reason }`），不拼接任何凭据内容；`auth_failure` 串复用 `auth_failure_action`（仅 `tenant`/`user`，**绝不含 secret 子串**），满足 19.7 脱敏。
+- **零 panic**：解析/校验全程 `Result`，不可信输入不 `unwrap`/`panic`（红线③）。
+
+### 2.22.6 接口设计（签名级，不含实现）
+
+```rust
+// crates/service/src/credentials.rs（新增；不改既有 Credential/issue/revoke/rotate/verify）
+pub enum AuthMode { Credential, Header }
+impl AuthMode { pub fn from_env() -> Result<AuthMode, String>; }
+
+#[derive(serde::Deserialize)]
+struct CredentialFile { id: String, tenant: String, secret_digest: String, revoked: bool }
+
+pub struct CredentialStore { /* by_id: HashMap<String, Credential> */ }
+impl CredentialStore {
+    pub fn empty() -> Self;
+    pub fn load(path: &str) -> Result<Self, String>;          // 启动 fail-closed
+    pub fn from_env(mode: &AuthMode) -> Result<Self, String>; // Credential 必读 FACTSEAL_CREDENTIALS
+    pub fn get(&self, id: &str) -> Option<&Credential>;
+    pub fn verify(&self, id: &str, secret: &str) -> Result<&Credential, AuthError>;
+    pub fn members(&self) -> Vec<(String /*tenant*/, String /*id*/)>; // 仅未撤销，供 Auth grant
+}
+
+pub enum AuthError { MissingHeader, Malformed, UnknownId, BadSecret, Revoked } // → 统一 401
+pub fn parse_authorization(headers: &HeaderMap) -> Result<(String, String), AuthError>;
+```
+
+```rust
+// crates/service/src/server.rs（扩展，不改 handler 签名）
+pub struct AppState {
+    // ...既有字段不变...
+    pub creds: Arc<CredentialStore>,   // 新增
+    pub auth_mode: AuthMode,           // 新增
+}
+// build_with_storage(storage, backend)：读 AuthMode::from_env() -> CredentialStore::from_env()，
+//   加载后对每条 members() 执行 auth.grant(format!("tenant:{tenant}#member@user:{id}"))，
+//   使「凭据主体=所在租户 member」可过 Auth::can（R-CRED-4 关系判定不变）。
+```
+
+- **调用示例（HTTP，边界强类型）**：
+
+```bash
+# credential 模式：以凭据鉴别，身份取自凭据（tenant=default, user=c1）
+curl -sS -X POST http://127.0.0.1:8099/v1/decide \
+  -H 'authorization: Bearer c1.s3cret' -H 'content-type: application/json' \
+  -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}'
+# 缺凭据 / 坏凭据 -> 401 {"error":"Unauthorized"}；有效凭据但非 member -> 403 {"error":"Forbidden"}
+```
+
+### 2.22.7 数据模型（领域对象，不含技术字段）
+
+```plantuml
+@startuml
+class Credential {
+  id : String
+  tenant : String
+  secret_digest : String
+  created_at : String
+  revoked : bool
+  + verify(secret) : bool
+}
+class CredentialStore {
+  + load(path)
+  + from_env(mode)
+  + get(id)
+  + verify(id, secret)
+  + members()
+}
+class AuthMode <<enum>> {
+  Credential
+  Header
+}
+CredentialStore "1" o-- "0..*" Credential : by_id
+CredentialStore ..> AuthMode : from_env
+@enduml
+```
+
+- `Credential` 复用 3.1 既有定义（含 `created_at`，从文件加载时置空串）；`CredentialFile` 为仅 `id/tenant/secret_digest/revoked` 的持久化投影（**不落明文**）。`CredentialStore` 只读、`Arc` 共享；生命周期沿用 3.3（`revoke=true` 后 `verify` 恒 false）。
+
+### 2.22.8 兼容与零退步（R-CRED-7）
+
+- **49 个 service 测试（alice/bob 头）在 header 模式/测试态通过**：`server.rs` 内 `state()`（`server.rs:875`）、`fault_drill`（`server.rs:1247`）与 `http_parity.rs:21` 均**手构 `AppState`**，需补 `creds: Arc::new(CredentialStore::empty()), auth_mode: AuthMode::Header`——**断言与用例逻辑不变**（它们直接调 handler 或不涉认证，等价 header 模式）。
+- **`http_parity` / governance 403 测试不受影响**：`http_parity` 以 header 模式 + 带 `x-tenant/x-user` 走 `build_router`，`auth.can` 授权逻辑不变；`auth_member_allowed_nonmember_403` 直接调 `decide_handler`（不经 mw），`decide_handler` 内 `tenant_user`/`auth.can`/`limiter` 保留原样。
+- **全端点身份来源一致**：credential 模式下 mw 对**所有业务端点**（`/decide,/audit,/policy,/policy/versions,/policy/rollback,/workflow/check,/config/*,/credentials`）注入可信 `x-tenant/x-user`，`tenant_user` 读到即凭据身份；新增 `/credentials` 等端点不读伪造头。
+- **三端不变（红线②）**：HTTP 只是通道，`canonical_op`/`decide`/`seal` 不变；同操作带有效凭据经 HTTP 与 CLI 同结论同封签。
+- **公开端点白名单**：`/health,/healthz,/readyz,/metrics,/alerts` 免认证（监控/探针不可因缺凭据挂掉）；`/credentials` 需认证。
+
+### 2.22.9 部署与文档改动
+
+- `deploy/credentials.example.json`（新增）：`[{"id":"c1","tenant":"default","secret_digest":"<64-hex>","revoked":false}, ...]` 占位样例。
+- `.gitignore`：新增 `deploy/credentials.json`（真实清单不入库；保留 `*.example.json`）。
+- `deploy/docker-compose.yml:13`：加 `FACTSEAL_AUTH_MODE: ${FACTSEAL_AUTH_MODE:-header}`（本地演示默认 header 并注释「生产改 credential + 只读挂载 credentials.json」）、`FACTSEAL_CREDENTIALS: /etc/factseal/credentials.json` + 只读 volume（credential 模式示例）。
+- `docs/DEPLOY.md:9` 环境变量表新增 `FACTSEAL_AUTH_MODE`（默认 `credential`，fail-closed）、`FACTSEAL_CREDENTIALS`（凭据文件路径）；**生产禁用 header 强警示**；说明凭据文件只读、只含摘要。
+- `docs/GOVERNANCE.md:49`「认证模型」更新：服务端已支持 `Authorization`+`credentials::verify`（默认 credential），保留「生产须前置可信网关/TLS」诚实边界。
+- `docs/HONESTY_MATRIX.md`：增「认证与凭据接入」行，标 `TESTED`，诚实边界含「不证网关/TLS/防重放」。
+
+### 2.22.10 测试矩阵增行（追加至 §2.14.1）
+
+| 类别 | 用例 | 期望 | 环境 | 关联 |
+|---|---|---|---|---|
+| **凭据加载（R-CRED-2）** | 坏 JSON/缺字段/摘要非 64hex/id 重复/文件缺失；credential 模式未设 `FACTSEAL_CREDENTIALS` | 启动 `Err` 非零退出，绝空集放行 | 单测 | §2.22.3、3.5 |
+| **解析（R-CRED-1）** | 缺头/空/无分隔/多段/空 id/空 secret/`Bearer id.secret`/`id:secret` | 前六 401；后两解析出 (id,secret) | 单测 | §2.22.5、3.5 |
+| **校验（R-CRED-3）** | 未知 id/摘要不符/`revoked=true`/正确未撤销 | 前三种 401 + `auth_failure`；正确放行且身份取自凭据 | 单测 | §2.22.5、3.5 |
+| **防冒充（R-CRED-4）** | 伪造 `x-tenant=other,x-user=alice` 但无有效凭据 / 有效凭据 tenant=default | 401（头不被采纳）；以凭据 tenant 落库 | mw(oneshot) | §2.22.4、9.2 |
+| **401≠403（R-CRED-6）** | 有效凭据但非 member / 跨租户 | 403 + 越权留痕；与 401 明确区分 | mw(oneshot) | §2.22.4、3.3 |
+| **审计脱敏（R-CRED-6/19.7）** | 任一 401 触发 | 审计含 `auth_failure`，**无 secret 子串**、响应体无 verdict | 单测 | §2.22.4、19.7 |
+| **模式切换（R-CRED-5）** | 未设→credential；显式 header→读头；非法值 | 前两者按预期；非法值启动失败 | 单测 | §2.22.3、3.5 |
+| **零退步（R-CRED-7）** | header 测试态 49 测试；http_parity；governance 403 | 全绿、断言不变；credential 端到端与 CLI 同封签 | 全套 | §2.22.8、20.2 |
+| **红线（R-CRED-红线）** | `just check-arch`；`cargo tree` | core/evidence 依赖为空；无新增依赖；`evidence::seal` 未改 | CI | §2.22.13、20.3 |
+
+### 2.22.11 文件级改动清单
+
+| 文件 | 改动 | 类型 |
+|---|---|---|
+| `crates/service/src/credentials.rs` | 新增 `AuthMode`、`CredentialFile`、`CredentialStore`、`parse_authorization`、`AuthError`（**不改** `Credential`/`issue/revoke/rotate/verify/digest_secret/auth_failure_action`）+ 单测 | 扩展 |
+| `crates/service/src/server.rs` | `AppState` 增 `creds`/`auth_mode`；`governance_mw` 认证+写回+401/403 语义；`build_with_storage` 读 env 加载凭据并 `grant` 成员；测试 `state()`/`fault_drill` 补字段；新增 mw 级测试（oneshot） | 扩展 |
+| `crates/service/tests/http_parity.rs` | `AppState` 增 `creds`(empty)/`auth_mode`(Header) | 扩展 |
+| `deploy/credentials.example.json` | 新增样例（仅 id/tenant/secret_digest/revoked） | 新增 |
+| `deploy/docker-compose.yml` | 增 `FACTSEAL_AUTH_MODE`/`FACTSEAL_CREDENTIALS` + 凭据只读挂载示例 | 扩展 |
+| `.gitignore` | 增 `deploy/credentials.json` | 扩展 |
+| `docs/DEPLOY.md` | 环境变量表 + header 生产禁用强警示 | 扩展 |
+| `docs/GOVERNANCE.md` | 「认证模型」更新为「已接入 Authorization 鉴别」 | 扩展 |
+| `docs/HONESTY_MATRIX.md` | 增「认证与凭据接入」行（`TESTED` + 诚实边界） | 扩展 |
+| `crates/service/Cargo.toml` | **无新增依赖**（复用 serde/serde_json/axum） | 不变 |
+| `core`/`evidence` | **零改动**（含 `evidence::seal` 不变） | 不变 |
+
+### 2.22.12 对 tasks 的映射（建议，具体 tasks.md 由 spec-task-agent 落地）
+
+- **新增 3.5「凭据接入 HTTP 鉴别」**：`AuthMode` + `CredentialStore.load/from_env` + `parse_authorization` + `credentials::verify` 接入 `governance_mw` + 身份写回 + `FACTSEAL_AUTH_MODE` 开关。依赖 **3.1**（模型/摘要）、**3.3**（生命周期/留痕）、**9.2**（治理中间件）。完成判据 = §2.22.10 前六类用例绿 + 零退步。
+- **补 9.2**：`governance_mw` 增「credential 模式从凭据推导身份、未认证 401 / 无权限 403、失败留痕（`__auth__`）」语义（现仅 auth→tenant→rate-limit）。
+- **补 17.x + `docs/DEPLOY.md`**：`FACTSEAL_AUTH_MODE`（默认 credential）、`FACTSEAL_CREDENTIALS`、`deploy/credentials.example.json`、header 生产禁用强警示（与 17.4 manifest、R-QOS-4 运维边界并列）。
+- **补 19.7**：`auth_failure` 与日志不含 secret（回指脱敏）。
+- **补 3.4**：鉴权单测增「伪造头→401 / 撤销→401 / 有效但越权→403」用例。
+- **补 20.2 / 20.3**：HTTP 端到端与 CLI 同结论同封签；HONESTY_MATRIX 增认证行 + 诚实边界含「不证网关/TLS/防重放/防时序侧信道」。
+- **DB 备选回指 23.x / 4.1**：`credentials` 表作来源（切换不改语义），本次不落地。
+
+### 2.22.13 六条红线一致性核对
+
+- **红线①（core/evidence 零依赖、断网 build、可编 WASM）**：凭据逻辑仅 `service` 层（`credentials.rs`+`server` mw），**不新增 crate、不改 `evidence::seal`**，`core`/`evidence` 依赖仍空。→ **不破**。
+- **红线②（三端同判定同封签）**：鉴权只决定「谁在调」，不改 `canonical_op`/`decide`/`seal`。→ **不破**。
+- **红线③（封签唯一权威、零 panic）**：解析/校验全程 `Result`→401，不可信输入零 `unwrap`/`panic`。→ **不破**。
+- **红线④（前端纯壳）**：服务端特性，前端不涉。→ **不破**。
+- **红线⑤（fail-closed）**：缺失/坏数据/无效凭据/非法模式/凭据集加载失败 → 401 或启动失败，**绝不默认放行、绝不回退头身份**。→ **强化**。
+- **红线⑥（诚实边界）**：明确「不证网关/TLS/防重放/防时序侧信道，交付≠生产可直连公网」。→ **强化**。
+
+### 2.22.14 待拍板取舍的推荐默认（默认假设 · 已与用户确认方向）
+
+| # | 拍板点 | 推荐默认（已确认） | 说明 |
+|---|---|---|---|
+| ① | 用户身份来源 | **`user = credential.id`** | 严格守「credentials.json 仅四字段」，无字段扩展 |
+| ② | 分隔符 | **点 `.` 与冒号 `:` 都收，Bearer 优先** | 兼容常见客户端；分隔符须恰好一个 |
+| ③ | 存储默认载体 | **文件 `deploy/credentials.json` + `FACTSEAL_CREDENTIALS`**，DB 备选回指 23.x | 最简、离线、零 schema 变更 |
+| ④ | `header` 模式强度 | **仅显式 + 启动/文档强警示、不硬阻断** | 保测试/演示兼容；生产靠前置网关 + 文档 |
+| ⑤ | RBAC role | **本次不做**（仅 member 鉴权 + 防冒充） | role 属 §8.8 目标态，后续任务 |
+| ⑥ | 摘要加固 | **暂用 sha256（`digest_secret`）** | 守不引依赖/不改 seal；HMAC/argon2 列将来加固项 |
+| ⑦ | 认证 vs 限流顺序 | **认证先于限流** | 避免未认证耗尽全局限流配额，见 §2.22.4 |
+| ⑧ | 审计失败时行为 | **仍拒绝（401/403）** | fail-closed，绝不因存不了留痕放行 |
+
+> **默认假设 · 待最终确认**：以上 8 项为推荐值，最终以用户确认或评审为准；对应小节已就地标注「默认假设」。
+
+
 ---
 
 # 三、诚实标注：形式化保证 / 规则启发式 / 不覆盖
