@@ -65,6 +65,7 @@ AI 执行敏感操作前，先过一道**用形式化证明过的合规/安全�
 外部佐证（Rust 基金会圆桌：**memory safe≠secure**、**Rust 只给安全底线**、**AI 生成代码需形式化验证**）见 `docs/EXTERNAL_EVIDENCE.md`。
 
 ## 快速开始
+> 面向使用者的完整上手路径（谁→入口→命令→效果）见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
 ```bash
 cargo build --offline
 cargo nextest run --offline               # 或 just ci
