@@ -1,6 +1,8 @@
 # 服务层（鉴权 / 审计存储 / HTTP / 签名 / 部署）
 
 ## HTTP API（服务端权威判定，axum）
+
+> OpenAPI 规范：`docs/openapi.yaml`（可据此生成 client/SDK）。
 - `GET /health` → `ok`
 - `POST /decide` body `{"op_type","amount_cents","contains_pii"}` → `{"verdict","decision","seal","receipt"}`，并落审计库
 - `GET /audit` → `{"verified",count,"anchor":{len,head_seal},"entries":[...]}`

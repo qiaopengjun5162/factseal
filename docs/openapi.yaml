@@ -1,0 +1,76 @@
+openapi: 3.1.0
+info:
+  title: 鉴真·合规闸门 服务端 API
+  version: 0.1.0
+  description: 服务端权威判定：/decide 判定+封签+收据并落审计库；/audit 返回审计链与锚点。
+servers:
+  - url: http://127.0.0.1:8099
+paths:
+  /health:
+    get:
+      summary: 健康检查
+      responses:
+        "200":
+          description: ok
+          content:
+            text/plain:
+              schema: { type: string }
+  /decide:
+    post:
+      summary: 执行前合规判定（权威）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecideReq" }
+      responses:
+        "200":
+          description: 判定结果
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DecideResp" }
+        "500":
+          description: 内部错误（审计落库失败等）
+  /audit:
+    get:
+      summary: 审计链与锚点
+      responses:
+        "200":
+          description: 审计链
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditResp" }
+components:
+  schemas:
+    DecideReq:
+      type: object
+      required: [op_type, amount_cents, contains_pii]
+      properties:
+        op_type: { type: string, example: refund }
+        amount_cents: { type: integer, format: int64, example: 5000000 }
+        contains_pii: { type: boolean, example: false }
+    DecideResp:
+      type: object
+      properties:
+        verdict: { type: string, enum: [allow, block, review] }
+        decision: { type: string }
+        seal: { type: string, example: "v1:d8591713..." }
+        receipt: { type: string, description: 结构化收据 JSON 字符串 }
+    AuditResp:
+      type: object
+      properties:
+        verified: { type: boolean }
+        count: { type: integer }
+        anchor:
+          type: object
+          properties:
+            len: { type: integer }
+            head_seal: { type: string }
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              seq: { type: integer }
+              seal: { type: string }
+              action: { type: string }
