@@ -106,3 +106,8 @@ enforced_by = "scripts/promise_strength_check.py"
 gate = "blast-radius"
 negative = "某组件 can_break/cannot_break/boundary 置空或 link 不存在或与 registry 不一致 → blast_radius_check 失败"
 enforced_by = "scripts/blast_radius_check.py"
+
+[[coverage]]
+gate = "deploy-manifest"
+negative = "删除 manifest 必填字段/存储非法/health 非/开头/rollback 不存在/commit 非40hex → deploy_manifest 失败"
+enforced_by = "scripts/deploy_manifest.py"

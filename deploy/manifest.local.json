@@ -1,0 +1,16 @@
+{
+  "env": "local",
+  "commit": "dd3a3953b9b0ceb85053a1dc6c7218e026b16c28",
+  "artifact": "dist/factseal",
+  "artifact_sha256": "",
+  "storage": "sqlite",
+  "db": "/data/factseal.db",
+  "addr": "0.0.0.0:8099",
+  "health": [
+    "/healthz",
+    "/readyz"
+  ],
+  "backup_dir": ".backups",
+  "rollback": "scripts/rollback.sh",
+  "note": "reviewed-commit 部署准入：preflight 校验 manifest.commit==HEAD；artifact_sha256 由 release 填入并三方绑定 provenance"
+}

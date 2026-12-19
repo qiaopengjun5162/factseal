@@ -173,3 +173,11 @@ cmd = "python3 scripts/blast_radius_check.py"
 stage = "both"
 scope = "all-files"
 required = true
+
+[[gate]]
+name = "deploy-manifest"
+desc = "deploy manifest 单一事实源结构校验（17.4）：字段/存储枚举/health/rollback/commit 格式"
+cmd = "python3 scripts/deploy_manifest.py --check"
+stage = "both"
+scope = "all-files"
+required = true
