@@ -860,6 +860,111 @@ CODEARTS --> GATE : 交付已证明策略/机器可读证明 receipt
 
 ---
 
+## 5.15 借鉴 percolator-cli 的部署与运维纪律（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `aeyakovenko/percolator-cli`（percolator-lean 的 TypeScript 客户端 + **运维/部署工具**仓库）的候选**运维方法论**逐条评估后的取舍结论。与 §5.12/§5.13/§5.14 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（17.x / 18.x / 19.x / 24.x / 20.3）内"新增 / 补强 / 无需采纳"，不另起平行体系。
+> **重要边界（务必贯穿）**：percolator-cli 面向 **Solana / sBPF / 链上永续 DEX**，含 TS 客户端、链上资金账户、keeper 交易与 burn 语义；factseal **无链、无托管资金账户、前端为 WASM 纯壳、运维对象是自持的服务端进程 + 存储 + 静态 Web**。故**只借其"运维纪律与脚本人机工程"，不搬 TS 客户端、不引 Solana/链上工具、不做任何链上交易执行**；凡涉及"第三方资金 / 链上账户 / TS 生成链"的部分一律**拒绝或降级**（见 §5.15.3）。
+> **已迁移的事实（避免重复造轮子，务必回指）**：percolator-cli 的 **proof-ledger / user-story theorem ledger（M7）** 与 **ABI 单一来源 + fixtures（M8）** 与 §5.14 已处理的 percolator `proof_ledger`、**R-PERC-8 跨端 Rust 单源 fixture** 同源，**已迁移并落地**（`proofs/{ledger,promises,kani_results}.tsv` + `scripts/proof_check.py` + 20.2 三端逐字节）；**制品 sha256（M5 基础）** 已由 `scripts/release.sh`（19.6）与 `web/integrity.json`（P4-完整性.1）覆盖；**迁移后读回（M4 基础）** 已由 `storage/legacy.rs::import_legacy` 导入后 `verify` 全链复校（24.2）覆盖。**本节只增补"尚未覆盖的运维纪律"**（deploy 单一 manifest、改状态前 preflight、DRY 彩排报告、通用读回校验、certify 严格模式、permissionless 只读 monitor/canary），已覆盖项一律回指，不重造。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12–§5.14 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；**运维脚本属部署/开发期工具层，绝不进入 `core`/`evidence` 运行时依赖**；链上/第三方资金/TS 生成链一律"拒绝/回指"；已有同类能力者判「已覆盖」并回指现有任务与产物。
+
+### 5.15.1 判定总表（来源 → 方法论 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移方法论 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| P1 | percolator-cli | **live manifest 驱动**：单一清单（`lean-mainnet-vN.json`）集中环境参数，脚本/keeper/monitor 全读它，改环境只改一处 | **适配后采纳** | factseal 现有 `deploy/docker-compose.yml` + env + config-center(§2.4.4) **无统一「部署期运维清单」**；端点/后端/端口/镜像 digest/proof 产物 sha256/策略版本散落多处，易漂移。移植为 **deploy manifest 单一事实源**（与运行时 config-center 分层），fail-closed | 17.x（建议新增 **17.4** deploy manifest） |
+| P2 | percolator-cli | **改状态操作前 preflight 安全闸**：检测到第三方资金/第三方 receipt 立即停止脚本、不发送任何交易 | **适配后采纳** | factseal 有**业务操作**执行前钩子（红线⑤），但缺**运维改状态操作（迁移/升级/发布/回滚）前**的前置安全闸。适配为运维 preflight：校验环境标识/回滚点/证明产物/策略版本绑定，任一不符即中止（fail-closed） | 17.x（建议新增 **17.5** 运维 preflight）、24.2 补强 |
+| P3 | percolator-cli | **DRY 预演 + 彩排报告产物**：干跑变更流程并产出逐步骤 `REPORT.txt`/`mainnet-burn.txt`（命令/预期/实际/结论可复核） | **适配后采纳** | factseal 有 18.4 **故障注入演练**（模拟下游故障），但缺**变更前干跑彩排 + 可复核报告产物**。二者性质不同（演练=故障注入，彩排=变更前预演），互补不重复 | 17.x（建议新增 **17.6** deploy DRY 彩排）、24.2 补强 |
+| P4 | percolator-cli | **事后读回校验**：smoke 后、burn 前读取实际状态回验，不符即中止 | **已覆盖（导入后 verify）+ 适配后采纳（通用读回纪律）** | `storage/legacy.rs::import_legacy` 导入后 `verify` 全链复校即"写后读回"（24.2 已覆盖）；缺**通用化纪律**：迁移/升级/发布/回滚后与不可逆操作前均须读回实际状态回验 | 24.2（回指）、17.6 / 19.6 补强 |
+| P5 | percolator-cli | **pin 制品 sha256 + certify（`--certify-strict`）**：每个 ELF 的 sha256 与定理一致，严格模式任一不符即拒绝 | **适配后采纳** | `scripts/release.sh`（19.6）已有产物 sha256、`web/integrity.json`（P4-完整性.1）有 wasm sha256；缺**"全部发布产物 sha256 ↔ proof receipt 产物指纹"绑定 + 严格模式拒绝发布**。在 19.6 上加固，不重造 release.sh | 19.6 补强 |
+| P6 | percolator-cli | **permissionless keeper/monitor/canary 脚本**：无特权键、任何人可跑、只读探活/冒烟 | **适配后采纳（仅只读方法论；链上 keeper 交易执行拒绝）** | factseal 有 6.3 指标 / 18.1 探针 / 18.4 演练，但缺**部署侧 permissionless 只读 monitor/canary**（运维期持续外部探活 + canary 判定一致性冒烟，无需写权限）。只取"只读探活/冒烟"方法论，**拒绝链上 keeper 改状态交易** | 18.x（建议新增 **18.6** deploy monitor/canary 只读脚本） |
+| P7 | percolator-cli | **proof-ledger / user-story theorem ledger（0 weaker 回归账本）**：用户故事↔定理映射、单调不减弱 | **已覆盖** | `proofs/{ledger,promises,kani_results}.tsv` + `scripts/proof_check.py` 三方对账 + `promises.tsv` 四层证据 + evidence 单调性（peak_tests）已覆盖；与 §5.14 C1 同源，已处理 | 12.x / §5.14（回指，勿重造） |
+| P8 | percolator-cli | **ABI 单一来源 + fixtures**（TS 客户端 `src/lean/abi.ts` 生成固件） | **已覆盖（Rust 单源 fixture）+ 拒绝（TS 生成链）** | factseal 前端 WASM 纯壳、无独立 TS 业务客户端；跨端固件已由 §5.14 **R-PERC-8**（Rust 单源导出 fixture）+ 20.2 三端逐字节覆盖。TS 生成链破坏红线④且引第二实现偏差源 | 20.2 / §5.14 R-PERC-8（回指） |
+
+> 统计：**适配后采纳 6 项**（P1/P2/P3/P4 通用纪律/P5/P6）、**已覆盖 2 项**（P7/P8，另 P4 的"导入后读回"部分已覆盖）、**拒绝 2 子项**（P6 的链上 keeper 改状态交易、P8 的 TS 生成链；见 X-PCLI-1/X-PCLI-2）。
+
+### 5.15.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**部署/运维脚本与文档层**产物，采用 shell / 标准库实现（零外部依赖、断网可用），**不进 `core`/`evidence` 运行时依赖**。
+
+**R-PCLI-1 部署期运维 manifest 单一事实源（fail-closed）** `[适配 · 来自 live manifest]` → 映射 17.x（建议新增 17.4）
+- 系统**必须**提供一份**部署期运维清单**（单一文件，版本化入仓），集中声明该环境部署/运维所需的非敏感参数：服务端点与端口、存储后端类型（postgres|sqlite）、镜像 digest、active 策略版本、proof 产物指纹（sha256）、数据目录/备份位置等；`deploy/*` 启停/迁移/发布/监控脚本**必须全部从该清单读取**，**禁止**在各脚本内散落硬编码环境参数（消除"多处漂移、改一处漏一处"）。
+- 该清单是**部署期运维配置**，与**运行时业务配置**（config-center §2.4.4/6.6）**分层分离**：前者决定"如何部署/运维"，后者决定"如何判定"；**禁止**用部署 manifest 承载或覆盖判定规则/策略语义。
+- **fail-closed**：清单缺失、解析失败、必填项缺失、或与实际环境标识不符时，依赖它的脚本**必须拒绝执行并给出明确错误**，**绝不**用默认值"猜一个"继续。
+- a. 验收条件：当清单缺失/字段缺失/格式损坏 → 启停/迁移/发布脚本拒绝执行（非零退出）、无任何默认放行；修改清单一处端点 → 所有脚本行为同步变化、无残留硬编码；manifest 不进入 `core`/`evidence` 依赖图。
+
+**R-PCLI-2 改状态运维操作前 preflight 安全闸（fail-closed）** `[适配 · 来自 preflight]` → 映射 17.x（建议新增 17.5）、24.2 补强
+- 在执行**会改变状态的运维操作**（数据库迁移 / 服务升级 / 发布 / 回滚 / 存量导入）**之前**，**必须**运行 **preflight 安全闸**；preflight 通过才允许执行，任一检查项不通过**必须中止**（fail-closed，绝不以"先做了再说"继续）。
+- preflight **必须**至少校验：①目标环境标识与 manifest 一致（防误连生产/误用错误环境）；②回滚点/备份已就绪（升级/迁移前存在可用备份与回滚路径）；③proof 产物齐备且**未 stale**（receipt 与源码/策略/工具一致）；④active 策略版本与 proof receipt 绑定一致（无"未附本版本 receipt 就 active"）；⑤目标存储中**无与本次变更冲突的未预期数据/租户**（类比 percolator-cli"检测到第三方状态即停"）。
+- preflight 的结论**必须**落为可复核产物（通过/失败、逐项检查结果），并入彩排报告（R-PCLI-3）。
+- a. 验收条件：当目标环境错误 / 无备份 / proof stale / 策略版本不匹配 / 存在冲突数据 之一命中 → preflight 失败、变更未执行、给出具体失败项；全部通过 → 允许执行且留 preflight 记录；preflight 任一项"无法判定"时按**失败**处理（不得默认通过）。
+
+**R-PCLI-3 DRY 预演 + 彩排报告产物（可复核）** `[适配 · 来自 DRY 预演/彩排报告]` → 映射 17.x（建议新增 17.6）、24.2 补强
+- 迁移/升级/发布等改状态操作**必须**支持 **DRY 预演模式**：在**不改变生产状态**的前提下完整走一遍操作流程（或对影子库/只读快照执行），逐步骤记录「命令 / 预期 / 实际 / 耗时 / 结论」并产出**彩排报告产物**（机器可读 + 人可读），供复核。
+- 彩排报告**必须**与 18.4 **故障注入演练**区分：彩排=变更前的流程预演与结果留痕；演练=模拟下游故障下的 fail-closed 验证。二者产物**分栏存放、不混用**。
+- 彩排**不得**声称"预演通过 = 生产变更必然成功"（诚实边界：仅证明流程可走通、参数就绪，不证明生产数据/并发下的所有情形）。
+- a. 验收条件：DRY 模式下生产状态零变更（前后状态指纹一致）；彩排报告逐步含"命令/预期/实际/结论"且可复核；预演失败时报告标红并阻断后续真跑；报告不含"预演通过即生产无误"表述。
+
+**R-PCLI-4 变更后/不可逆操作前读回校验（write-then-read-back）** `[适配 · 来自事后读回校验]` → 映射 24.2（回指）、17.6 / 19.6 补强
+- 在**改变状态的运维操作完成之后**（迁移完成、升级重启、发布部署、存量导入后），以及**任何不可逆操作（删除/清空/覆盖类）之前**，**必须**读取实际系统状态**回验**：迁移/导入后 `verify` 审计链、确认 active 策略已加载、`/readyz` 就绪；发布后读回全部产物 sha256 与清单一致；不一致**必须**中止并触发回滚，禁止"假定成功"。
+- 读回校验**必须**复用既有可信能力（`evidence::chain::verify`、`/readyz`、`scripts/release.sh` 的 sha256、`import_legacy` 的导入后 `verify`），**不新造第二套校验口径**；24.2 的"导入后 verify 全链复校"为该纪律的既有实例，本节将其**通用化**到全部改状态运维操作。
+- a. 验收条件：迁移/导入后若链校验失败或 readyz 不就绪 → 操作判失败并回滚；发布后产物 sha256 与清单不符 → 判失败；不可逆操作前读回状态与预期不符 → 中止不执行；回验全部复用现有 verify/readyz/sha256 能力、无重复实现。
+
+**R-PCLI-5 发布产物 certify 严格模式（sha256 ↔ proof receipt 绑定，拒绝发布即 fail-closed）** `[适配 · 来自 pin sha256 + certify]` → 映射 19.6 补强
+- 发布流程**必须**产出**发布产物清单**：逐项登记全部发布产物（native 二进制 / WASM / Web 静态资源 / 关键证明产物）的 `name + sha256`，并与 `proofs/proof-receipt.json` 的产物指纹/`manifest_hash` **绑定**；`scripts/release.sh`（19.6）的既有 sha256 与 `web/integrity.json`（P4-完整性.1）的 wasm sha256 为该清单的既有组成，**不重复建发布脚本**。
+- **certify 严格模式**（等价 `--certify-strict`）：任一产物缺失、sha256 与清单不符、或 proof receipt 已 stale，**必须拒绝发布并以非零状态退出**（fail-closed），**绝不**"带病发布"或仅告警放行。
+- 诚实边界：certify 只保证"发布产物与所登记指纹/证明收据**一致且未被篡改**"，**不保证**"产物语义/业务规则合法"（后者仍受红线⑥约束）。
+- a. 验收条件：篡改任一发布产物 → certify 严格模式判失败、拒绝发布、非零退出；proof receipt stale → 拒绝发布；清单与产物完全一致 → 通过；对外材料无"产物 sha 一致 = 业务合规"表述。
+
+**R-PCLI-6 部署侧 permissionless 只读 monitor / canary 脚本** `[适配 · 来自 keeper/monitor/canary（仅只读）]` → 映射 18.x（建议新增 18.6）
+- 系统**必须**提供**部署侧只读**的 monitor / canary 脚本：周期性地 ①探活 `/healthz`、`/readyz`；②发送一条 **canary 判定请求**（固定 golden 样例），将其**判定结论与封签**和 golden 基准**逐字节比对**，验证"线上服务与 golden 判定一致"；③探测失败或 canary 不一致即**非零退出并告警**（不吞错）。
+- 该脚本**必须**是 **permissionless（无特权/写权限）**：只读探活与只读判定，**禁止**执行任何改状态操作、**禁止**持有或使用链上/特权密钥；任何人可安全运行。
+- 与既有能力关系：与 6.3 服务内部指标、18.1 服务探针、18.4 故障演练**互补**——6.3/18.1 是服务内建可观测与就绪判据，18.4 是测试期故障注入，本项是**运维期外部只读持续冒烟**；**不替代** Prometheus 告警（可复用 6.3 指标与 alerts）。
+- 诚实边界：canary 只证明"服务可用 + 当前判定与 golden 一致"的**工程冒烟**，**不证明**"业务规则合法"（红线⑥）。
+- a. 验收条件：readyz 不就绪或 canary 封签与 golden 不符 → 脚本非零退出并告警；脚本全程只读、无写操作、无特权键；正常运行不改变任何审计/策略状态；不引入 core/evidence 依赖。
+
+### 5.15.3 拒绝项与理由（含红线依据）
+
+**X-PCLI-1 拒绝：链上 keeper / canary 的"改状态交易执行"部分**（来自 percolator-cli keeper/burn）
+- 理由：percolator-cli 的 keeper/canary 面向 **Solana 链上永续 DEX**，其核心是"用无特权键发送链上交易改变账户/资金状态"。factseal **无链、无托管资金账户、无链上交易语义**，照搬会引入 Solana/sBPF 外部工具链与资金托管面，**破坏红线①（断网可 build / 零依赖）**，并与"闸门只做判定、不做资金/交易执行"的定位冲突、扩大越权面。**只采纳其"permissionless 只读探活/冒烟"方法论（R-PCLI-6），拒绝任何链上改状态交易执行**。
+
+**X-PCLI-2 拒绝：把 TS 客户端作为 ABI fixture 权威生成源**（来自 percolator-cli `src/lean/abi.ts`）
+- 理由：与 §5.14 **X-PERC-3** 同源——factseal 前端为 **WASM 纯壳、无独立 TS 业务客户端**（红线④ + 偏好"逻辑全 Rust"）；ABI/错误码/封签规范字节的权威源**必须**为 Rust 核心（R-PERC-8 单源导出），引入 TS 生成链属过度设计且引入**第二实现偏差源**。**跨端一致性以 Rust 单源 fixture + 20.2 三端逐字节覆盖，拒绝 TS 生成链**。
+
+### 5.15.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| percolator-cli 方法论 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| proof-ledger / user-story theorem ledger（M7） | `proofs/{ledger,promises,kani_results}.tsv` + `scripts/proof_check.py` 三方对账 + 四层证据 + evidence 单调性（peak_tests） | 12.x、§5.14 C1/C9 | **已覆盖，勿重造** |
+| ABI 单一来源 + fixtures（M8） | Rust 单源导出跨端 fixture + 三端 e2e 逐字节（`scripts/e2e_parity.js`）+ golden | 20.2、§5.14 R-PERC-8 | **已覆盖（Rust 单源），拒绝 TS 生成链** |
+| 迁移后读回校验（M4 基础） | `storage/legacy.rs::import_legacy` 导入后 `verify` 全链复校 | 24.2 | **已覆盖**（通用化见 R-PCLI-4） |
+| 制品 sha256 / smoke（M5 基础） | `scripts/release.sh`（产物 sha256 + release-smoke）、`web/integrity.json`（wasm sha256） | 19.6、P4-完整性.1 | **已覆盖基础**（certify 严格模式见 R-PCLI-5） |
+| 健康/就绪探活 | `/healthz`（liveness）、`/readyz`（readiness + fail-closed） | 18.1、23.5 | **已覆盖**（外部只读 monitor 见 R-PCLI-6） |
+| 故障注入演练与报告 | `scripts/fault_drill.sh` + 逐场景「零放行泄漏」报告 | 18.4 | **已覆盖**（彩排预演与之区分，见 R-PCLI-3） |
+| 指标 / alerts / 可观测 | `observe` 结构化指标（判定量/拦截率/延迟/错误/钩子存活）+ alerts | 6.3、6.x | **已覆盖**（monitor 脚本复用其告警，不重造） |
+| 启停 PID + 端口兜底 | `scripts/{start,stop,upgrade,rollback}.sh` PID 文件 + 端口兜底强杀 | 17.3、§2.15.4 | **已覆盖**（deploy manifest 驱动见 R-PCLI-1） |
+
+### 5.15.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build）：R-PCLI-1…6 全部落在**部署/运维脚本与文档**层，shell / 标准库实现、零外部依赖、断网可用，**不进 `core`/`evidence` 依赖图**；**拒绝**链上 keeper 交易执行（X-PCLI-1）与 TS 生成链（X-PCLI-2）。→ 不破。
+- 红线②（三端同判定同封签）：本组只做部署/运维，不改 `core::decide`/`canonical_op`/`evidence` 语义；R-PCLI-6 的 canary **只读比对**判定与 golden 一致，反而**强化**同源监测。→ 不破且增强。
+- 红线③（封签唯一权威 / 零 panic）：R-PCLI-4 读回校验复用 `evidence::chain::verify`、R-PCLI-5 certify 绑定产物 sha256，**强化**完整性与防篡改；运维脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：本组不涉前端业务逻辑；**拒绝** TS 生成链（X-PCLI-2）。→ 不破。
+- 红线⑤（执行前钩子强制 + fail-closed）：**本组核心即把 fail-closed 纪律延伸到运维层**——manifest 缺失/不符、preflight 不通过、彩排失败、读回不符、certify 不匹配、canary 探测失败，全部**中止/拒绝/告警**，无任何"默认继续/默认放行"路径。→ 强化。
+- 红线⑥（诚实边界）：R-PCLI-3/4/5/6 均显式声明"预演通过≠生产必然成功""certify≠业务合规""canary≠规则合法"，运维工程保证与业务合法性分栏，防夸大。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **deploy manifest 承载格式与边界**：用 TOML 还是 JSON？且是否与运行时 config-center 合并？**推荐 JSON、独立于 config-center**（部署期运维清单 vs 运行时业务配置分层，避免职责蔓延；与 `gates.toml` 门禁事实源也是不同维度）。
+2. **preflight 覆盖范围**：仅覆盖"迁移/升级/发布/回滚"，还是"全部改状态运维操作（含存量导入/清理）"？**推荐先覆盖迁移/升级/发布/回滚四类**，其余按需扩展。
+3. **DRY 彩排的执行环境形态**：本地 compose 影子库、还是生产只读快照/影子实例？**推荐本地影子库 + 只读快照二选一**（成本与真实性权衡），彩排不触生产。
+4. **新增编号确认**：是否新增 **17.4（manifest）/17.5（preflight）/17.6（DRY 彩排）/18.6（monitor-canary）** 四个任务编号？**推荐新增且不改既有 17.1–17.3/18.1–18.5 语义**（与 §5.12 E1→18.5 的增补惯例一致）。
+5. **certify 严格度是否默认开启**：release 流程是否**默认**以 certify-strict 运行（任一不符即拒绝发布），还是提供开关？**推荐发布默认严格、调试可降级但显式告警**。
+6. **monitor/canary 部署形态**：作为独立只读脚本（cron/外部探针调用）即可，还是要纳入常驻守护进程？**推荐独立只读脚本**（不引守护进程、复用现有 alerts，守零依赖）。
+
+---
+
 # 6. 核心能力
 
 > 本章按业务功能模块组织。每模块标题后标状态：`[P0 已实现]` 为基线；`[P1]`…`[P5]` 为增量。业务规则用规范用语 + 验收条件（触发场景 → 预期行为）。
