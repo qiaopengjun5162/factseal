@@ -1,0 +1,55 @@
+{
+  "version": "1",
+  "note": "逐组件 blast radius（权威边界，12.12 / R-LEAN-2）：每个组件能破坏什么/不能破坏什么 + 证明边界。与 registry/components.toml 组件一一对应。",
+  "components": [
+    {
+      "name": "core",
+      "can_break": ["判定结果 allow/block/review 与 canonical 输入", "经由 evidence 的封签取值"],
+      "cannot_break": ["网络/存储/进程外部状态", "其他组件内存"],
+      "proof_boundary": "纯函数核；无 I/O。Kani 有界 + Lean 全称 + 穷举对账",
+      "links": ["crates/core/kani-list.json", "docs/HONESTY_MATRIX.md"]
+    },
+    {
+      "name": "evidence",
+      "can_break": ["封签/审计链一致性"],
+      "cannot_break": ["判定逻辑", "网络/存储"],
+      "proof_boundary": "哈希链结构；无网络。链 verify 全称（结构）",
+      "links": ["docs/PROOF_CHAIN.md"]
+    },
+    {
+      "name": "cli",
+      "can_break": ["宿主上的命令/文件/数据流动作（若 guard 失效）"],
+      "cannot_break": ["远程服务端状态", "其他进程内存"],
+      "proof_boundary": "进程内 guard + 判定；guard 为启发式（非形式化）",
+      "links": ["crates/cli/tests/golden_decisions.rs", "scripts/guard_e2e.sh"]
+    },
+    {
+      "name": "web-wasm",
+      "can_break": ["浏览器内判定展示与封签展示"],
+      "cannot_break": ["服务端/存储", "宿主操作系统"],
+      "proof_boundary": "WASM 纯壳；判定复用 core；三端逐字节样例",
+      "links": ["web/web.test.mjs", "web/pure_shell_check.mjs"]
+    },
+    {
+      "name": "service",
+      "can_break": ["HTTP 判定/审计/策略/配置/workflow 结果", "其存储(PG/SQLite) 内数据"],
+      "cannot_break": ["core 判定语义（复用 core）", "跨租户数据（tenant 过滤）"],
+      "proof_boundary": "服务层；存储/网络在此。端点样例 + 双后端对账 + fault drill",
+      "links": ["crates/service/tests/pg_it.rs", "scripts/storage_parity.sh"]
+    },
+    {
+      "name": "sdk",
+      "can_break": ["客户端调用构造与响应解析"],
+      "cannot_break": ["服务端/存储", "判定逻辑（服务端为权威）"],
+      "proof_boundary": "传输适配层；不承载判定；Mock + smoke",
+      "links": ["crates/sdk/examples/smoke.rs"]
+    },
+    {
+      "name": "lean",
+      "can_break": ["（仅规格层）对判定语义的建模正确性"],
+      "cannot_break": ["运行时代码执行", "网络/存储"],
+      "proof_boundary": "独立规格（Bool 语义，不引 Rust，不运行）；供对账/证明",
+      "links": ["lean/GateSpec.lean", "docs/PROOF_CHAIN.md"]
+    }
+  ]
+}

@@ -165,3 +165,11 @@ cmd = "python3 scripts/promise_strength_check.py"
 stage = "both"
 scope = "all-files"
 required = true
+
+[[gate]]
+name = "blast-radius"
+desc = "组件 blast radius 权威边界齐全（12.12）：与 registry 一致、字段非空、链接可达"
+cmd = "python3 scripts/blast_radius_check.py"
+stage = "both"
+scope = "all-files"
+required = true

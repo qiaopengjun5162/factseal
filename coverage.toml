@@ -101,3 +101,8 @@ enforced_by = "scripts/provenance.py"
 gate = "promise-strength"
 negative = "删除某承诺的 strength/direction 或写非法值/漏标 id → promise_strength_check 失败"
 enforced_by = "scripts/promise_strength_check.py"
+
+[[coverage]]
+gate = "blast-radius"
+negative = "某组件 can_break/cannot_break/boundary 置空或 link 不存在或与 registry 不一致 → blast_radius_check 失败"
+enforced_by = "scripts/blast_radius_check.py"
