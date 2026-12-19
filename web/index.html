@@ -2,156 +2,252 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>鉴真 · 合规闸门（Rust/WASM 纯壳）</title>
+<title>鉴真 · 合规闸门</title>
 <style>
-  :root{--bg:#0a0e14;--panel:rgba(22,27,34,.9);--line:#232b36;--fg:#e6edf3;--mut:#8b96a5;--ok:#3fb950;--bad:#ff5c5c;--warn:#e3b341;--acc:#4a9eff;--acc2:#2dd4bf}
-  *{box-sizing:border-box} body{margin:0;color:var(--fg);font:14px/1.6 -apple-system,"PingFang SC",Segoe UI,sans-serif;
-    background:radial-gradient(1200px 600px at 20% -10%,#12233b 0,transparent 60%),radial-gradient(1000px 500px at 100% 0,#10302b 0,transparent 55%),var(--bg)}
-  header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 26px;border-bottom:1px solid var(--line)}
-  .brand{display:flex;align-items:center;gap:12px}.logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;font-weight:800;color:#04121f}
-  .brand h1{font-size:17px;margin:0}.brand .s{color:var(--mut);font-size:12px}
-  .chips{display:flex;gap:8px;flex-wrap:wrap}.chip{font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut);background:#0d131b}
-  .chip.ok{color:var(--ok);border-color:rgba(63,185,80,.35);background:rgba(63,185,80,.08)}
-  main{max-width:1160px;margin:0 auto;padding:20px;display:grid;grid-template-columns:0.9fr 1.1fr;gap:16px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 12px 30px rgba(0,0,0,.28)}
-  .card h2{font-size:13px;letter-spacing:.4px;margin:0 0 14px;color:var(--acc);text-transform:uppercase}
-  .rule{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);color:var(--mut)}.rule b{color:var(--fg)}
-  .proof{margin-top:14px;padding:12px 14px;border-radius:10px;color:var(--ok);font-weight:700;background:linear-gradient(180deg,rgba(63,185,80,.12),rgba(63,185,80,.04));border:1px solid rgba(63,185,80,.35)}
-  .proof small{display:block;color:var(--mut);font-weight:400;margin-top:4px}
-  .grid3{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
-  label{color:var(--mut);font-size:12px;display:block;margin-bottom:4px}
-  select,input[type=number]{width:100%;background:#0b1017;color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:9px 10px;outline:none}
-  .pii{display:flex;align-items:center;gap:8px;margin:8px 0 14px;color:var(--mut);font-size:13px}
-  .quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-  .quick button{font-size:12px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:#0d131b;color:var(--fg);cursor:pointer}
-  .go{width:100%;padding:12px;border:0;border-radius:11px;cursor:pointer;font-weight:800;font-size:15px;color:#04121f;background:linear-gradient(135deg,var(--acc),var(--acc2))}
-  #result{margin-top:14px;padding:18px;border-radius:12px;font-size:20px;font-weight:800;text-align:center;min-height:26px}
-  #result.idle{color:var(--mut);background:#0b1017;border:1px dashed var(--line)}
-  #result.allow{color:var(--ok);background:rgba(63,185,80,.1);border:1px solid var(--ok)}
-  #result.block{color:var(--bad);background:rgba(255,92,92,.1);border:1px solid var(--bad)}
-  #result.review{color:var(--warn);background:rgba(227,179,65,.1);border:1px solid var(--warn)}
-  .audit{grid-column:1 / -1}
-  table{width:100%;border-collapse:collapse;font-family:ui-monospace,Menlo,monospace;font-size:12px}
-  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:500}
-  td.seal{color:var(--acc2)}.t-allow{color:var(--ok)}.t-block{color:var(--bad)}.t-review{color:var(--warn)}
-  .receipt{margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b1017}.receipt.hidden{display:none}
-  .rc-head{padding:10px 14px;font-weight:700;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
-  .rc-head span{font-family:ui-monospace,monospace;color:var(--acc2);font-size:12px}
-  .rc-row{display:flex;gap:10px;padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px}.rc-row span{flex:0 0 72px;font-weight:700}.rc-row em{color:var(--mut);font-style:normal}
-  .rc-row.proven{border-left:3px solid var(--ok)}.rc-row.proven span{color:var(--ok)}.rc-row.assumed{border-left:3px solid var(--warn)}.rc-row.assumed span{color:var(--warn)}.rc-row.notcov{border-left:3px solid #5f6b7a}.rc-row.notcov span{color:#8b96a5}
-  footer{max-width:1160px;margin:0 auto;padding:4px 24px 26px;color:var(--mut);font-size:12px}
+  :root{
+    --bg:#050506; --fg:#EDEDEF; --mut:#8A8F98; --line:rgba(255,255,255,.08);
+    --acc:#6366F1; --acc2:#A855F7; --ok:#22C55E; --bad:#EF4444; --warn:#EAB308;
+    --panel:rgba(12,12,15,.66); --panel2:rgba(9,9,11,.8);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;color:var(--fg);font:14px/1.55 Inter,-apple-system,"SF Pro","PingFang SC",Segoe UI,sans-serif;
+    letter-spacing:-.01em;
+    background:
+      radial-gradient(900px 480px at 12% -8%, rgba(99,102,241,.16), transparent 60%),
+      radial-gradient(820px 460px at 96% 4%, rgba(168,85,247,.12), transparent 58%),
+      radial-gradient(1000px 700px at 50% 120%, rgba(99,102,241,.08), transparent 60%),
+      var(--bg);
+  }
+  a{color:inherit}
+  .wrap{max-width:1220px;margin:0 auto;padding:22px}
+  /* header */
+  header{display:flex;align-items:center;justify-content:space-between;gap:18px;
+    padding:14px 20px;border:1px solid var(--line);border-radius:16px;
+    background:var(--panel);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+  .brand{display:flex;align-items:center;gap:12px}
+  .mark{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:800;color:#0b0b12;
+    background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 0 24px rgba(99,102,241,.55),inset 0 1px 0 rgba(255,255,255,.35)}
+  .brand h1{font-size:16px;margin:0;font-weight:650}
+  .brand .s{color:var(--mut);font-size:12px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{font-size:12px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);color:var(--mut);background:rgba(255,255,255,.02)}
+  .chip.ok{color:#c7f9d8;border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.1)}
+  .chip.acc{color:#dfe0ff;border-color:rgba(99,102,241,.4);background:rgba(99,102,241,.12)}
+  /* bento */
+  .bento{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;margin-top:16px}
+  .card{position:relative;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 30px 60px -30px rgba(0,0,0,.9);
+    transition:border-color .2s ease,transform .2s ease}
+  .card::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:16px;
+    background:linear-gradient(180deg,rgba(255,255,255,.04),transparent 30%);opacity:.6}
+  .card:hover{transform:translateY(-1px);border-color:rgba(255,255,255,.14)}
+  .card .sh{position:absolute;top:-40%;left:-30%;width:60%;height:180%;pointer-events:none;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.06),transparent);
+    transform:rotate(18deg);transition:transform .8s ease,left .8s ease;opacity:0}
+  .card:hover .sh{left:110%;opacity:1}
+  .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .eyebrow::before{content:"";width:6px;height:6px;border-radius:2px;background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 0 10px rgba(99,102,241,.8)}
+  .op{grid-column:span 7}
+  .side{grid-column:span 5}
+  .metrics{grid-column:span 12;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .m{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--panel2)}
+  .m .n{font-size:30px;font-weight:750;letter-spacing:-.03em}
+  .m .l{color:var(--mut);font-size:12px;margin-top:2px}
+  .m.ok .n{color:var(--ok)} .m.bad .n{color:var(--bad)} .m.warn .n{color:var(--warn)}
+  /* controls */
+  .rules{display:flex;flex-direction:column;gap:2px;margin-bottom:14px}
+  .rules .r{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);color:var(--mut);font-size:13px}
+  .rules .r b{color:var(--fg);font-weight:600}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  label.f{color:var(--mut);font-size:12px;display:block;margin-bottom:6px}
+  select,input[type=number]{width:100%;background:#0a0a0d;color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:10px 12px;outline:none;font:inherit}
+  select:focus,input:focus{border-color:rgba(99,102,241,.55);box-shadow:0 0 0 3px rgba(99,102,241,.18)}
+  .cases{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+  .cases button{font-size:12px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--fg);cursor:pointer;transition:.15s}
+  .cases button:hover{border-color:rgba(99,102,241,.5);color:#dfe0ff;box-shadow:0 0 16px rgba(99,102,241,.2)}
+  .pii{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px;margin:0 0 14px}
+  .go{width:100%;padding:13px;border:0;border-radius:12px;cursor:pointer;font-weight:750;font-size:15px;color:#0b0b12;
+    background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 10px 30px -8px rgba(99,102,241,.7),inset 0 1px 0 rgba(255,255,255,.35);
+    transition:filter .15s,transform .1s}
+  .go:hover{filter:brightness(1.08)} .go:active{transform:scale(.995)}
+  .go:disabled{filter:grayscale(.6) brightness(.7);cursor:not-allowed;box-shadow:none}
+  #result{margin-top:16px;padding:22px;border-radius:14px;font-size:26px;font-weight:800;text-align:center;letter-spacing:-.02em;
+    border:1px solid var(--line);background:var(--panel2);transition:all .2s ease;min-height:30px}
+  #result.idle{color:var(--mut);border-style:dashed}
+  #result.allow{color:#c7f9d8;border-color:rgba(34,197,94,.5);background:linear-gradient(180deg,rgba(34,197,94,.12),rgba(34,197,94,.04));box-shadow:0 0 40px rgba(34,197,94,.22)}
+  #result.block{color:#ffd0d0;border-color:rgba(239,68,68,.55);background:linear-gradient(180deg,rgba(239,68,68,.14),rgba(239,68,68,.05));box-shadow:0 0 44px rgba(239,68,68,.28);animation:strike .32s ease}
+  #result.review{color:#ffe9b0;border-color:rgba(234,179,8,.5);background:linear-gradient(180deg,rgba(234,179,8,.12),rgba(234,179,8,.04));box-shadow:0 0 40px rgba(234,179,8,.22)}
+  @keyframes strike{0%{transform:translateX(0)}30%{transform:translateX(-5px)}60%{transform:translateX(5px)}100%{transform:translateX(0)}}
+  /* receipt */
+  #receipt{margin-top:14px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel2)}
+  #receipt.hidden{display:none}
+  .rc-head{padding:12px 15px;font-weight:650;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .rc-head span{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9caff;font-size:12px;font-weight:500}
+  .rc-row{display:flex;gap:10px;padding:10px 15px;border-top:1px solid var(--line);font-size:12.5px}
+  .rc-row span{flex:0 0 76px;font-weight:650}
+  .rc-row em{color:var(--mut);font-style:normal}
+  .rc-row.proven{border-left:2px solid var(--ok)} .rc-row.proven span{color:var(--ok)}
+  .rc-row.assumed{border-left:2px solid var(--warn)} .rc-row.assumed span{color:var(--warn)}
+  .rc-row.notcov{border-left:2px solid #5f6b7a} .rc-row.notcov span{color:#9aa1ad}
+  .rc-actions{padding:12px 15px;border-top:1px solid var(--line)}
+  .rc-actions button{font-size:12px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--fg);cursor:pointer}
+  .rc-actions button:hover{border-color:rgba(99,102,241,.5);color:#dfe0ff}
+  /* audit */
+  .audit{grid-column:span 12}
+  table{width:100%;border-collapse:collapse;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--mut);font-weight:500}
+  tbody tr{animation:in .25s ease}
+  @keyframes in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  td.seal{color:#c9caff} .t-allow{color:var(--ok)} .t-block{color:var(--bad)} .t-review{color:var(--warn)}
+  .empty{color:var(--mut);padding:14px}
+  footer{max-width:1220px;margin:0 auto;padding:6px 24px 30px;color:var(--mut);font-size:12px}
+  @media(max-width:900px){.op,.side{grid-column:span 12}.metrics{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand"><div class="logo">鉴</div><div><h1>鉴真 · 合规闸门</h1><div class="s">前端纯壳 · 逻辑全在 Rust/WASM（wasm-bindgen）</div></div></div>
-  <div class="chips"><span class="chip ok" id="readyChip">WASM：加载中…</span><span class="chip">三端同源：CLI = MCP = Web</span><span class="chip" id="evBadge">证据：加载中…</span></div>
-</header>
-<main>
-  <section class="card">
-    <h2>① 策略台</h2>
-    <div class="rule"><span>退款单笔上限</span><b>10000 元</b></div>
-    <div class="rule"><span>含 PII 数据导出</span><b>拦截</b></div>
-    <div class="rule"><span>操作白名单</span><b>refund / export / db_delete / device_cmd</b></div>
-    <div class="proof">Proof passed, no counterexample
-      <small>Lean 独立规格 + 穷举对账 · Kani 有界验证 · 判定/封签/收据均由 WASM 计算</small></div>
-  </section>
-  <section class="card">
-    <h2>② 拦截台</h2>
-    <div class="grid3">
-      <div><label>操作类型</label><select id="op"><option value="refund">refund 退款</option><option value="export">export 导出</option><option value="db_delete">db_delete 删库</option><option value="device_cmd">device_cmd 设备指令</option><option value="other">other 未知</option></select></div>
-      <div><label>金额（元）</label><input id="amount" type="number" value="50000"></div>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="mark">鉴</div>
+      <div><h1>鉴真 · 合规闸门</h1><div class="s">前端纯壳 · 逻辑全在 Rust/WASM（wasm-bindgen）</div></div>
     </div>
-    <label class="pii"><input id="pii" type="checkbox"> 目标含 PII</label>
-    <div class="quick">
-      <button data-op="refund" data-amt="50000">退款 5 万</button><button data-op="refund" data-amt="5000">退款 5 千</button>
-      <button data-op="export" data-amt="0" data-pii="1">导出含 PII</button><button data-op="db_delete" data-amt="0">删库脚本</button><button data-op="other" data-amt="0">未知操作</button>
+    <div class="chips">
+      <span class="chip acc" id="wasmChip">WASM · 加载中…</span>
+      <span class="chip" id="evChip">证据 · 加载中…</span>
+      <span class="chip">CLI = MCP = Web 同源</span>
     </div>
-    <button class="go" id="run" disabled>过闸门（WASM 加载中…）</button>
-    <div id="result" class="idle">等待判定…</div>
-    <div id="receipt" class="receipt hidden"></div>
-  </section>
-  <section class="card audit">
-    <h2>③ 审计台（审计链在 WASM 内存，前端只渲染）</h2>
-    <table><thead><tr><th>#</th><th>操作</th><th>结论</th><th>封签 v1（前12）</th></tr></thead><tbody id="log"><tr><td colspan="4" style="color:#8b96a5">（尚无记录）</td></tr></tbody></table>
-  </section>
-</main>
-<footer>判定、canonical 封签、收据 JSON、审计链全部由同一份 Rust 编成的 WASM 计算；前端仅调用与渲染，无业务算法。</footer>
+  </header>
+
+  <main class="bento">
+    <section class="card op"><div class="sh"></div>
+      <p class="eyebrow">拦截台 · Operation Gate</p>
+      <div class="rules">
+        <div class="r"><span>退款单笔上限</span><b>10,000 元</b></div>
+        <div class="r"><span>含 PII 数据导出</span><b>拦截</b></div>
+        <div class="r"><span>操作白名单</span><b>refund · export · db_delete · device_cmd</b></div>
+      </div>
+      <div class="grid2">
+        <div><label class="f">操作类型</label>
+          <select id="op">
+            <option value="refund">refund · 退款</option>
+            <option value="export">export · 导出</option>
+            <option value="db_delete">db_delete · 删库</option>
+            <option value="device_cmd">device_cmd · 设备指令</option>
+            <option value="other">other · 未知</option>
+          </select>
+        </div>
+        <div><label class="f">金额（元）</label><input id="amount" type="number" value="50000"></div>
+      </div>
+      <label class="pii"><input id="pii" type="checkbox"> 目标含 PII（身份证 / 手机号）</label>
+      <div class="cases">
+        <button data-op="refund" data-amt="50000">退款 5 万</button>
+        <button data-op="refund" data-amt="5000">退款 5 千</button>
+        <button data-op="export" data-amt="0" data-pii="1">导出含 PII</button>
+        <button data-op="db_delete" data-amt="0">删库</button>
+        <button data-op="other" data-amt="0">未知操作</button>
+      </div>
+      <button class="go" id="run" disabled>过闸门（WASM 加载中…）</button>
+      <div id="result" class="idle">等待判定…</div>
+    </section>
+
+    <section class="card side"><div class="sh"></div>
+      <p class="eyebrow">判定收据 · Receipt（WASM 生成）</p>
+      <div id="receipt" class="receipt hidden"></div>
+      <div id="receiptPlaceholder" class="empty">过闸门后，这里显示 [已机械验证 / 依赖假设 / 不覆盖] + 封签，并可复制 JSON。</div>
+    </section>
+
+    <section class="metrics">
+      <div class="m ok"><div class="n" id="nAllow">0</div><div class="l">放行 ALLOW</div></div>
+      <div class="m bad"><div class="n" id="nBlock">0</div><div class="l">拦截 BLOCK</div></div>
+      <div class="m warn"><div class="n" id="nReview">0</div><div class="l">复核 REVIEW</div></div>
+    </section>
+
+    <section class="card audit"><div class="sh"></div>
+      <p class="eyebrow">审计链 · Audit（链在 WASM，前端只渲染）</p>
+      <table><thead><tr><th>#</th><th>操作</th><th>结论</th><th>封签 v1（前12）</th></tr></thead>
+        <tbody id="log"><tr><td colspan="4" class="empty">（尚无记录）</td></tr></tbody></table>
+    </section>
+  </main>
+</div>
+<footer>判定 / canonical 封签 / 收据 JSON / 审计链 全部由同一份 Rust 编成的 WASM 计算；前端仅调用与渲染，无业务算法。</footer>
+
 <script type="module">
 import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify } from "./pkg/factseal_web_wasm.js";
-
 const $ = id => document.getElementById(id);
-let ready = false;
+let ready = false, cnt = { allow: 0, block: 0, review: 0 };
+const tagOf = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
+const clsOf = c => c === 0 ? "allow" : c === 2 ? "review" : "block";
 
-function tagOf(code){ return code===0?"ALLOW":code===2?"REVIEW":"BLOCK"; }         // 仅展示映射
-function clsOf(code){ return code===0?"allow":code===2?"review":"block"; }
-
-async function boot(){
+async function boot() {
   try {
     await init();
     ready = true;
     audit_reset();
-    $("readyChip").textContent = "WASM：就绪";
-    $("run").disabled = false;
-    $("run").textContent = "过闸门";
+    $("wasmChip").textContent = "WASM · 就绪";
+    $("run").disabled = false; $("run").textContent = "过闸门";
     $("result").className = "idle"; $("result").textContent = "等待判定…";
-    if (typeof audit_verify === "function" && audit_verify()) {}
   } catch (e) {
-    $("readyChip").textContent = "WASM：加载失败（fail-closed）";
+    $("wasmChip").textContent = "WASM · 加载失败（fail-closed）";
     $("run").disabled = true; $("run").textContent = "引擎不可用";
-    const r=$("result"); r.className="block"; r.textContent="WASM 加载失败：安全闸门不可用，已禁止操作（fail-closed）";
+    const r = $("result"); r.className = "block"; r.textContent = "WASM 加载失败：安全闸门不可用，已禁止操作（fail-closed）";
   }
 }
 
-function run(){
+function run() {
   if (!ready) return;
   const op = $("op").value;
   const yuan = parseInt($("amount").value || "0", 10) || 0;
+  if (yuan < 0) { const r=$("result"); r.className="block"; r.textContent="金额非法（需非负）"; return; }
   const pii = $("pii").checked;
-  const cents = BigInt(yuan) * 100n;             // WASM 计算是 Rust 侧的，前端只传参
-  const code = gate_decide(op, cents, pii);
+  const cents = BigInt(yuan) * 100n;
+
+  const code = gate_decide(op, cents, pii);          // 判定：Rust/WASM
   const tag = tagOf(code);
   const res = $("result"); res.className = clsOf(code);
-  res.textContent = tag + (code===1 ? " — 已拦截" : code===2 ? " — 待人工复核（fail-closed）" : " — 放行");
+  res.textContent = tag + (code === 1 ? " — 已拦截，AI 不得执行" : code === 2 ? " — 待人工复核（fail-closed）" : " — 放行");
+  cnt[clsOf(code)]++; $("nAllow").textContent=cnt.allow; $("nBlock").textContent=cnt.block; $("nReview").textContent=cnt.review;
 
-  // 封签与收据都来自 WASM（Rust），前端不拼不 hash
-  const seal = canonical_and_seal(op, cents, pii);          // "v1:hex"
-  const receiptStr = gate_receipt_json(op, cents, pii);     // JSON 字符串（Rust 生成）
-  const rc = JSON.parse(receiptStr);                         // 仅解析用于渲染
-
+  const seal = canonical_and_seal(op, cents, pii);   // 封签：Rust/WASM
+  const receiptStr = gate_receipt_json(op, cents, pii); // 收据 JSON：Rust/WASM
+  const rc = JSON.parse(receiptStr);
   const card = $("receipt"); card.classList.remove("hidden");
+  $("receiptPlaceholder")?.remove();
   card.innerHTML =
-    '<div class="rc-head">判定收据 <span>'+seal+'</span></div>'+
-    '<div class="rc-row proven"><span>已机械验证</span><em>'+rc.proven.join(" · ")+'</em></div>'+
-    '<div class="rc-row assumed"><span>依赖假设</span><em>'+rc.assumed.join(" · ")+'</em></div>'+
-    '<div class="rc-row notcov"><span>不覆盖</span><em>'+rc.not_covered.join(" · ")+'</em></div>';
-  const cp = document.createElement("button"); cp.className="quick"; cp.textContent="复制收据 JSON"; cp.style.margin="10px 14px";
-  cp.onclick = () => navigator.clipboard.writeText(receiptStr).then(()=>{cp.textContent="已复制 ✓";});
-  card.appendChild(cp);
+    '<div class="rc-head">判定收据 · Receipt <span>' + seal + '</span></div>' +
+    '<div class="rc-row proven"><span>已机械验证</span><em>' + rc.proven.join(" · ") + '</em></div>' +
+    '<div class="rc-row assumed"><span>依赖假设</span><em>' + rc.assumed.join(" · ") + '</em></div>' +
+    '<div class="rc-row notcov"><span>不覆盖</span><em>' + rc.not_covered.join(" · ") + '</em></div>' +
+    '<div class="rc-actions"><button id="copyRc">复制收据 JSON</button></div>';
+  $("copyRc").onclick = () => navigator.clipboard.writeText(receiptStr).then(() => { $("copyRc").textContent = "已复制 ✓"; });
 
-  // 审计：链在 WASM，前端只 append + 渲染
-  const seqSeal = audit_append(op + " " + yuan + "元 " + (pii?"PII":"") + " -> " + tag); // "seq:seal"
-  const parts = seqSeal.split(":");
-  const seq = parts[0]; const sealHead = (parts[1]||"").slice(0,12);
-  const tb = $("log"); if (tb.dataset.empty !== "0"){ tb.innerHTML=""; tb.dataset.empty="0"; }
+  const seqSeal = audit_append(op + " " + yuan + "元 " + (pii ? "PII" : "") + " -> " + tag); // 链：WASM
+  const [seq, sealhex] = seqSeal.split(":");
+  const tb = $("log"); if (tb.dataset.empty !== "0") { tb.innerHTML = ""; tb.dataset.empty = "0"; }
   const tr = document.createElement("tr");
-  tr.innerHTML = "<td>"+seq+"</td><td>"+op+" "+yuan+"元 "+(pii?"PII":"")+"</td><td class='t-"+clsOf(code)+"'>"+tag+"</td><td class='seal'>v1:"+sealHead+"</td>";
+  tr.innerHTML = "<td>" + seq + "</td><td>" + op + " " + yuan + "元 " + (pii ? "PII" : "") + "</td><td class='t-" + clsOf(code) + "'>" + tag + "</td><td class='seal'>v1:" + (sealhex || "").slice(0,12) + "</td>";
   tb.prepend(tr);
 }
 
 $("run").addEventListener("click", run);
-document.querySelectorAll(".quick button").forEach(b=>b.addEventListener("click", ()=>{
-  $("op").value=b.dataset.op; $("amount").value=b.dataset.amt||"0"; $("pii").checked=(b.dataset.pii==="1"); run();
+document.querySelectorAll(".cases button").forEach(b => b.addEventListener("click", () => {
+  $("op").value = b.dataset.op; $("amount").value = b.dataset.amt || "0"; $("pii").checked = b.dataset.pii === "1"; run();
 }));
 
-async function loadEvidence(){
-  const el=$("evBadge");
-  try { const r=await fetch("evidence.json",{cache:"no-store"}); if(!r.ok) throw 0; const ev=await r.json();
-    if(ev.required_all_pass){ el.className="chip ok"; el.textContent="✓ 已验证（"+ev.gates.map(g=>g.name).join("·")+"）"; }
-    else { el.className="chip"; el.textContent="证据：门禁未全过"; }
-  } catch { el.className="chip"; el.textContent="证据：未生成（just evidence）"; }
+async function loadEvidence() {
+  const el = $("evChip");
+  try {
+    const r = await fetch("evidence.json", { cache: "no-store" });
+    if (!r.ok) throw 0;
+    const ev = await r.json();
+    if (ev.required_all_pass) { el.className = "chip ok"; el.textContent = "✓ 已验证 · " + ev.gates.map(g => g.name).join(" · "); }
+    else { el.className = "chip"; el.textContent = "证据 · 门禁未全过"; }
+  } catch { el.className = "chip"; el.textContent = "证据 · 未生成（just evidence）"; }
 }
 loadEvidence();
 boot();
 </script>
-</body></html>
+</body>
+</html>
