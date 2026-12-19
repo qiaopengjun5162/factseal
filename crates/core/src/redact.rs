@@ -1,6 +1,7 @@
 //! PII 脱敏（纯函数、零依赖）：审计/留痕落库前擦除身份证(18位)、手机号(11位)、邮箱本地部分。
 //! 脱敏在**写入前**进行，保证审计库与封签不落 PII 明文。
 
+/// 对字符串中的身份证(18位)/手机号(11位)/邮箱本地部分做掩码。
 pub fn redact(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len());

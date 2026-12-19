@@ -102,3 +102,7 @@ full: build test parity e2e golden web-test guard-e2e pure-shell check-arch
 # 生成验证证据（跑必过门禁 -> evidence.json）
 evidence:
 	bash scripts/evidence.sh
+
+# 端到端时延基准（P50/P99）
+bench:
+	bash scripts/bench_http.sh
