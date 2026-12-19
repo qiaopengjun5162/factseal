@@ -41,3 +41,5 @@
 - JS 只负责 DOM 渲染与调用 WASM；**禁止在 JS 里重写业务算法**（如自拼 canonical、用 WebCrypto 自行算封签、在 JS 里维护审计链逻辑）。
 - 三端（CLI/MCP/Web）由**同一份 Rust 代码多 target 编译**保证判定与封签一致。
 - 尽量全部用 Rust实现（含前端逻辑）；WASM 为唯一逻辑载体。
+- **`tyrchen/simple-zanzibar`（Rust, crates.io 0.2.1）**：本地 in-memory Zanzibar ReBAC 授权引擎（schema DSL / 关系元组 / check·expand·lookup / 一致性 token / 快照）。→ **P1 鉴权/多租户直接作为服务层依赖**（允许依赖；不破核心零依赖）。
+- **`qintopia-agent-studio/qintopia-agent-os`（TS monorepo）**：agent profile(allowed skills / forbidden actions)、registry(agents/skills/mcp/workflows/deploy 的 yaml 索引)、MCP adapters、workflows、deploy(smoke/rollback)。→ **P2/P4 借鉴治理结构**（不搬 TS 代码）。其"branch + Conventional Commits + PR + Release Please"协作模型与本项目 CONTRIBUTING 一致。
