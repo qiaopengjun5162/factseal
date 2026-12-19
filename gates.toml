@@ -149,3 +149,11 @@ cmd = "python3 scripts/registry_check.py"
 stage = "both"
 scope = "all-files"
 required = true
+
+[[gate]]
+name = "provenance"
+desc = "构建来源 provenance：lock/toolchain/registry 摘要 + receipt 绑定，陈旧或来源不明 fail-closed（19.9）"
+cmd = "python3 scripts/provenance.py verify"
+stage = "both"
+scope = "all-files"
+required = true
