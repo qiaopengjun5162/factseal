@@ -94,6 +94,31 @@ pub trait Storage: Send + Sync {
         -> Result<Vec<(u32, String, String)>, StoreError>;
     async fn policy_toml(&self, tenant: &str, version: u32) -> Result<Option<String>, StoreError>;
 
+    // ---- 配置中心（6.1：版本化/审计/回滚） ----
+    async fn save_config(
+        &self,
+        tenant: &str,
+        key: &str,
+        value: &str,
+        updated_by: &str,
+    ) -> Result<u32, StoreError>;
+    async fn config_current(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Option<(u32, String)>, StoreError>;
+    async fn config_history(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Vec<(u32, String, String, String)>, StoreError>;
+    async fn config_version_value(
+        &self,
+        tenant: &str,
+        key: &str,
+        version: u32,
+    ) -> Result<Option<String>, StoreError>;
+
     // ---- WorkflowGuard 整体结论（幂等） ----
     async fn put_workflow_run(&self, run: &WorkflowRunRow) -> Result<(), StoreError>;
     async fn get_workflow_run(

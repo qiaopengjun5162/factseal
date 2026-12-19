@@ -240,4 +240,80 @@ impl Storage for PgStore {
             },
         ))
     }
+
+    async fn save_config(
+        &self,
+        tenant: &str,
+        key: &str,
+        value: &str,
+        updated_by: &str,
+    ) -> Result<u32, StoreError> {
+        let next: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(version),0)+1 FROM config WHERE tenant=$1 AND key=$2",
+        )
+        .bind(tenant)
+        .bind(key)
+        .fetch_one(&self.pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO config(tenant,key,version,value,updated_by,created_at) VALUES($1,$2,$3,$4,$5,now()::text)",
+        )
+        .bind(tenant)
+        .bind(key)
+        .bind(next)
+        .bind(value)
+        .bind(updated_by)
+        .execute(&self.pool)
+        .await?;
+        Ok(next as u32)
+    }
+
+    async fn config_current(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Option<(u32, String)>, StoreError> {
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT version,value FROM config WHERE tenant=$1 AND key=$2 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(tenant)
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(v, val)| (v as u32, val)))
+    }
+
+    async fn config_history(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Vec<(u32, String, String, String)>, StoreError> {
+        let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+            "SELECT version,value,updated_by,created_at FROM config WHERE tenant=$1 AND key=$2 ORDER BY version DESC",
+        )
+        .bind(tenant)
+        .bind(key)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(v, val, u, c)| (v as u32, val, u, c))
+            .collect())
+    }
+
+    async fn config_version_value(
+        &self,
+        tenant: &str,
+        key: &str,
+        version: u32,
+    ) -> Result<Option<String>, StoreError> {
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT value FROM config WHERE tenant=$1 AND key=$2 AND version=$3")
+                .bind(tenant)
+                .bind(key)
+                .bind(version as i64)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|(v,)| v))
+    }
 }

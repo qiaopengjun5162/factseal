@@ -42,3 +42,8 @@ lean/parity_table.csv
 
 # WorkBuddy 工作区内部记忆/状态
 /.workbuddy/
+
+# 发布/演练产物（生成物，不入库）
+/dist/
+/out/
+/.backups/

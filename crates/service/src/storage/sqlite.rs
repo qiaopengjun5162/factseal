@@ -112,4 +112,45 @@ impl Storage for SqliteStore {
         let (t, i) = (tenant.to_string(), id.to_string());
         self.blocking(move |s| s.get_workflow_run(&t, &i)).await
     }
+    async fn save_config(
+        &self,
+        tenant: &str,
+        key: &str,
+        value: &str,
+        updated_by: &str,
+    ) -> Result<u32, StoreError> {
+        let (t, k, v, u) = (
+            tenant.to_string(),
+            key.to_string(),
+            value.to_string(),
+            updated_by.to_string(),
+        );
+        self.blocking(move |s| s.save_config(&t, &k, &v, &u)).await
+    }
+    async fn config_current(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Option<(u32, String)>, StoreError> {
+        let (t, k) = (tenant.to_string(), key.to_string());
+        self.blocking(move |s| s.config_current(&t, &k)).await
+    }
+    async fn config_history(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Vec<(u32, String, String, String)>, StoreError> {
+        let (t, k) = (tenant.to_string(), key.to_string());
+        self.blocking(move |s| s.config_history(&t, &k)).await
+    }
+    async fn config_version_value(
+        &self,
+        tenant: &str,
+        key: &str,
+        version: u32,
+    ) -> Result<Option<String>, StoreError> {
+        let (t, k) = (tenant.to_string(), key.to_string());
+        self.blocking(move |s| s.config_version_value(&t, &k, version))
+            .await
+    }
 }

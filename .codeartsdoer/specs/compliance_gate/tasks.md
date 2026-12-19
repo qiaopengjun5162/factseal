@@ -157,10 +157,10 @@ P0（已完成基线，守护零退步）
 
 > **阶段 Done（EARS）**：配置集中、版本化、变更留痕可回滚；结构化日志/指标/追踪可见；关键指标越阈值告警；不改形式化内核；P0 零退步。
 
-- [ ] **6.1 `config-center` 配置版本化/审计/回滚**（P1）｜依赖：4.1｜来源：**必须新写**（复用 core `policy::parse` 哲学：只调门面参数，不改 `decide_code`）。管理策略来源/阈值/开关/留存期/限流参数/告警阈值，每次变更生成 `config_versions`。验收：变更留痕、可回滚。
-- [ ] **6.2 `observe` 结构化日志（trace/tenant/verdict/latency，脱敏）**（P1）｜依赖：2.3、15.1｜来源：**必须新写**（脱敏复用 `pii`）。验收：日志含结构化字段且无明文 PII。
-- [ ] **6.3 指标（判定量/拦截率/延迟直方图/错误/钩子存活）+ 追踪**（P1）｜依赖：6.2｜来源：**必须新写**。验收：指标可见、trace 贯穿「hook-pre→core→store」。
-- [ ] **6.4 告警阈值（拦截率骤升/证明失败/钩子失效/存储不可用）**（P1）｜依赖：6.3｜来源：**必须新写**。验收：构造阈值越界触发告警。
+- [x] **6.1 `config-center` 配置版本化/审计/回滚**（P1）｜依赖：4.1｜来源：**必须新写**（复用 core `policy::parse` 哲学：只调门面参数，不改 `decide_code`）。管理策略来源/阈值/开关/留存期/限流参数/告警阈值，每次变更生成 `config_versions`。验收：变更留痕、可回滚。
+- [x] **6.2 `observe` 结构化日志（trace/tenant/verdict/latency，脱敏）**（P1）｜依赖：2.3、15.1｜来源：**必须新写**（脱敏复用 `pii`）。验收：日志含结构化字段且无明文 PII。
+- [x] **6.3 指标（判定量/拦截率/延迟直方图/错误/钩子存活）+ 追踪**（P1）｜依赖：6.2｜来源：**必须新写**。验收：指标可见、trace 贯穿「hook-pre→core→store」。
+- [x] **6.4 告警阈值（拦截率骤升/证明失败/钩子失效/存储不可用）**（P1）｜依赖：6.3｜来源：**必须新写**。验收：构造阈值越界触发告警。
 
 ---
 
@@ -191,9 +191,9 @@ P0（已完成基线，守护零退步）
 > **阶段 Done（EARS）**：HTTP/SDK 提交操作返回与三端一致三态与封签；未鉴权/超限/超时 fail-closed；OpenAPI 规范可用；P0 零退步。
 
 - [x] **9.1 `server` crate（axum）骨架 + `POST /v1/decide`**（P2）｜依赖：2.3、3.x、4.1｜来源：**必须新写**（axum 无同类现成；判定复用 `core::decide`）。进程内库调用同一 core，`channel=http`，走 `canonical_op`。验收：HTTP 判定与 CLI 同结论同封签。
-- [ ] **9.2 中间件链 auth→tenant→rate-limit→timeout→handler→observe**（P2）｜依赖：9.1、3.2｜来源：**必须新写**。401/403/429/504 一律不返回 allow。验收：未鉴权 401、超限 429、超时 504 且无 allow 泄漏。**【§2.15.3 补强 · 统一错误 + 优雅关闭】**：新增 `crates/service/src/error.rs` 的 `ApiError{Unauthorized/Forbidden/BadRequest/NotFound/RateLimited/RequestTimeout/StoreUnavailable/PolicyNotLoaded/Internal}` 经 `IntoResponse` 统一映射 401/403/400/404/429/504/503/500；**错误响应体不含 `verdict` 字段，`ApiError` 与 `Decision` 为不同类型 → 编译期无法把错误当 allow 返回**；panic 由兜底中间件捕获转 `Internal(500)`（**绝不 200**）；中间件洋葱顺序：`observe/trace→request-id→auth→tenant→rate-limit→请求级 timeout→熔断准入(open→review)→handler→（响应阶段）统一错误映射`；优雅关闭：axum `serve(...).with_graceful_shutdown(...)` 监听 `SIGTERM`/`SIGINT`，收信号后①停收新连接②等在途请求完成（上限 `grace_period`，如 10–30s，超时强制退出）③关闭连接池（`PgPool::close().await`），**防半写留痕**（`kill -9` 崩溃窗口诚实标注不覆盖，沿用 §2.13.7）。补充验收：handler 内部错误/panic→返回 5xx/503 而非 allow；收到关闭信号→在途判定正常收尾、无半写留痕、无 allow 泄漏。
-- [ ] **9.3 OpenAPI 规范 + `/v1/audit`、`/v1/policies`、`/v1/credentials` 接口**（P2）｜依赖：9.1｜来源：**必须新写**（契约依 `design §2.2.3`）。验收：`openapi.json` 覆盖全部接口且可生成客户端。
-- [ ] **9.4 `sdk` crate（Rust）客户端封装**（P2）｜依赖：9.1｜来源：**必须新写**（只做传输/类型封装，不实现判定）。封装鉴权头/超时/429-5xx 重试/`SdkError`。验收：SDK 判定与三端一致。
+- [x] **9.2 中间件链 auth→tenant→rate-limit→timeout→handler→observe**（P2）｜依赖：9.1、3.2｜来源：**必须新写**。401/403/429/504 一律不返回 allow。验收：未鉴权 401、超限 429、超时 504 且无 allow 泄漏。**【§2.15.3 补强 · 统一错误 + 优雅关闭】**：新增 `crates/service/src/error.rs` 的 `ApiError{Unauthorized/Forbidden/BadRequest/NotFound/RateLimited/RequestTimeout/StoreUnavailable/PolicyNotLoaded/Internal}` 经 `IntoResponse` 统一映射 401/403/400/404/429/504/503/500；**错误响应体不含 `verdict` 字段，`ApiError` 与 `Decision` 为不同类型 → 编译期无法把错误当 allow 返回**；panic 由兜底中间件捕获转 `Internal(500)`（**绝不 200**）；中间件洋葱顺序：`observe/trace→request-id→auth→tenant→rate-limit→请求级 timeout→熔断准入(open→review)→handler→（响应阶段）统一错误映射`；优雅关闭：axum `serve(...).with_graceful_shutdown(...)` 监听 `SIGTERM`/`SIGINT`，收信号后①停收新连接②等在途请求完成（上限 `grace_period`，如 10–30s，超时强制退出）③关闭连接池（`PgPool::close().await`），**防半写留痕**（`kill -9` 崩溃窗口诚实标注不覆盖，沿用 §2.13.7）。补充验收：handler 内部错误/panic→返回 5xx/503 而非 allow；收到关闭信号→在途判定正常收尾、无半写留痕、无 allow 泄漏。
+- [x] **9.3 OpenAPI 规范 + `/v1/audit`、`/v1/policies`、`/v1/credentials` 接口**（P2）｜依赖：9.1｜来源：**必须新写**（契约依 `design §2.2.3`）。验收：`openapi.json` 覆盖全部接口且可生成客户端。
+- [x] **9.4 `sdk` crate（Rust）客户端封装**（P2）｜依赖：9.1｜来源：**必须新写**（只做传输/类型封装，不实现判定）。封装鉴权头/超时/429-5xx 重试/`SdkError`。验收：SDK 判定与三端一致。
 - [x] **9.5 HTTP 入参强类型 + `canonical_op` 三端一致并入 e2e**（P2）｜依赖：9.1｜来源：**chime** golden 两段式。JSON 仅在边界解析为强类型、避免 `serde_json::Value` 内部契约。验收：`e2e_parity` 增 HTTP 通道后一致。
 
 ---
@@ -291,10 +291,10 @@ P0（已完成基线，守护零退步）
 
 > **阶段 Done（EARS）**：容器起后过健康检查才服务；未就绪/超限/超时 fail-closed；判定 P99 基准达标并入 CI；故障演练证明「零放行泄漏」；P0 零退步。
 
-- [ ] **18.1 `/healthz` `/readyz` 探针 + 未就绪 fail-closed**（P5）｜依赖：9.1、4.1｜来源：**必须新写**。就绪=store 可达+active 策略已加载+proof 产物齐备；未就绪不进判定、被编排摘除。验收：store 不可达→readyz 失败且不服务。
+- [x] **18.1 `/healthz` `/readyz` 探针 + 未就绪 fail-closed**（P5）｜依赖：9.1、4.1｜来源：**必须新写**。就绪=store 可达+active 策略已加载+proof 产物齐备；未就绪不进判定、被编排摘除。验收：store 不可达→readyz 失败且不服务。
 - [x] **18.2 `tower` 限流 + 超时（429/504 fail-closed）**（P5）｜依赖：9.2｜来源：**必须新写**。按租户/凭据限额；超限 429、超时 504，均不返回 allow。验收：超限/超时用例无 allow 泄漏。**【§2.15.2 补强 · 双层超时 + §2.15.3 统一错误映射】**：超时须分两层——**请求级**（`tower::timeout` 限整个 handler，超时 504，安全缺省 3–5s）+ **语句级**（单次 `Storage` 调用上限，见 23.3，安全缺省 0.5–1s），且 **语句级超时必须严格 < 请求级**（确保语句超时先在存储层触发并 fail-closed 返回，避免被外层砍断产生半写/悬空连接）；任一层触发都视为存储不可用、fail-closed 返回 504/503，**绝不放行**；超时/存储不可用经统一错误映射（`ApiError→IntoResponse`，§2.15.3，见 9.2）映射为固定状态码，不让 handler 自行拼错误码。补充验收：构造语句级超时用例→该次判定 fail-closed（review/block 或 503）、无 allow 泄漏；断言 `statement_timeout < request_timeout`。
 - [x] **18.3 `criterion` P99 基准 + `p99_report.json` 进 CI 门禁**（P5）｜依赖：9.1｜来源：**必须新写**。红线 native P99≤50ms、WASM≤100ms、≥100 QPS；超限判失败。验收：基准产出报告、CI 比较阈值零退步。
-- [ ] **18.4 故障演练脚本 + 报告（无放行泄漏）**（P5）｜依赖：17.x、18.1–18.3｜来源：**google/anneal** 的 boundary-audit 方法论。注入 store 不可用/证明缺失/下游拒绝/限流/超时，断言无任何 allow 泄漏。验收：逐场景「零放行泄漏」报告可复核。
+- [x] **18.4 故障演练脚本 + 报告（无放行泄漏）**（P5）｜依赖：17.x、18.1–18.3｜来源：**google/anneal** 的 boundary-audit 方法论。注入 store 不可用/证明缺失/下游拒绝/限流/超时，断言无任何 allow 泄漏。验收：逐场景「零放行泄漏」报告可复核。
 - [x] **18.5 熔断器（closed/open/half-open，打开即 fail-closed）**（P5·可靠性；默认随服务端增强即做、不推迟到 P5 收尾）｜依赖：9.2、18.2、23.3｜来源：**geektime w5/pg-mcp**（适配思想，仅借熔断范式、不搬代码）+ design §2.15.1：在 `crates/service/src/resilience.rs` 新增**服务层纯 Rust 熔断状态机**（零外部依赖自写，**不引第三方熔断库，不进 core/evidence，不改判定函数**）：`CircuitState{Closed,Open,HalfOpen}`；配置 `BreakerConfig{failure_threshold,open_cooldown,half_open_max_probes,half_open_success_threshold,open_verdict}`（安全缺省来自 config-center §2.4.4，**配置解析失败按 open 最保守处理**）；门面 `allow()->Admission{Proceed|ShortCircuit(FailClosedVerdict)}`、`on_success`/`on_failure`/`state`；**类型层 `enum FailClosedVerdict{Review,Block}` 仅两变体、编译期排除 allow（熔断短路永不产出 allow）**；状态流转：closed 累计连续失败（成功归零）→失败达阈值→open（**不发起下游、立即短路 review/block**）→冷却到期→half-open（≤`half_open_max_probes` 探测，成功达阈值→closed、任一失败→回 open 并重置冷却，**探测失败绝不放行**）；包裹存储 `append/query` 等依赖调用边界。**与限流/双层超时/`readyz` 关系**：洋葱从外到内 `限流 → 请求级 timeout → 熔断准入 → 语句级 timeout → 存储调用`；`readyz` 独立探活存储、**熔断不替代 readyz**（open 持续超阈值可选作 readyz 辅助信号、默认不耦合防抖动），二者都导向 fail-closed 形成纵深防御。**指标埋点**（observe §6.3）：`breaker_state{backend}` gauge（closed=0/open=1/half_open=2）、`breaker_open_total`、`breaker_short_circuit_total{verdict}`、`breaker_probe_success_total`/`breaker_probe_failure_total`、`breaker_failure_streak` gauge。**接入**：18.2 中间件链（熔断准入置于 handler 前）与 18.4 故障演练。**红线**：判定/封签仍走唯一 `core::decide`/`canonical_op`/`evidence`；熔断只在服务可用性层，熔断器自身任何异常（配置坏/时钟异常/内部错误）一律**按 open 处理**、短路响应带 `reason="circuit_open"`，**任何路径绝不返回 allow**；core/evidence 零依赖、断网可 build、生产代码零 panic/unwrap 不受影响；标注为工程保证（非形式化）。验收：连续失败达阈值→open 且后续请求快速 review（响应时间显著低于超时上限）、探测成功达阈值恢复 closed、探测失败保持 fail-closed；三态流转/阈值/冷却/半开探测/短路无 allow/指标计数单测全绿；故障演练（18.4）证明全程**零 allow 泄漏**。
 
 ---
@@ -308,7 +308,7 @@ P0（已完成基线，守护零退步）
 - [ ] **19.3 门禁负向覆盖双向对账 `coverage.toml`**（P1）｜依赖：19.1｜来源：**moonpub**。每个门禁登记负向样本，清单↔检查链一一对应。验收：新增门禁未登记负向样本→对账失败。
 - [ ] **19.4 变异测试 + 零依赖属性测试**（P2）｜依赖：2.2、15.x｜来源：**moonpub** mutants。对 `merge_verdicts`/`parse` 关键分支变异，存活=失败；手写伪随机固定种子属性测试。验收：注入等价偏移→存活并判失败。
 - [x] **19.5 `gitleaks`/`cargo-deny`/`typos` 三项扫描**（P1）｜依赖：19.1｜来源：**moonpub**。验收：植入假密钥/未登记 action/错拼→对应检查失败。**【§2.15.5 补强 · 纳入 `gates.toml` 单一事实源 + CI `--all-files` 强制】**（据实校正：本项 [x] 仅代表三项扫描已具备；将其登记进唯一 `gates.toml` 清单并由本地钩子/`just check`/CI 同源派生、CI 无条件 `--all-files` 跑的补强由新增 **19.8** 承载并验收，**不在本项虚勾**）。
-- [ ] **19.6 发布产物 `sha256` + release-smoke**（P2）｜依赖：17.1｜来源：**moonpub**（对齐 `spec §5.10`）。验收：篡改资产→smoke 失败。
+- [x] **19.6 发布产物 `sha256` + release-smoke**（P2）｜依赖：17.1｜来源：**moonpub**（对齐 `spec §5.10`）。验收：篡改资产→smoke 失败。
 - [ ] **19.7 凭据/URL/错误去敏 + PII 掩码 + 媒体元数据剥离**（P1）｜依赖：15.1｜来源：**moonpub**（对齐 `spec §6.13`）。手写 Debug 掩码不泄露长度；媒体剥离 EXIF/GPS 残留阻断。验收：含 GPS 图片→剥离或阻断。
 - [x] **19.8 单一门禁事实源 `gates.toml`：本地钩子 / `just check` / CI `--all-files` 同源（根治「配置存在却失效」）**（P1·横切）｜依赖：19.1、19.5｜来源：**geektime `.pre-commit-config.yaml`**（适配思想）+ design §2.15.5：①**收敛单一事实源 `gates.toml`**——每项含 `id`/`command`/`scope`(`staged`|`all-files`)/`stage`(`pre-commit`|`ci`|`both`)/`required`/`why`，覆盖通用文件卫生（trailing-whitespace、end-of-file、check-yaml/json/toml、check-added-large-files、check-merge-conflict、check-case-conflict）+ 既有 Rust 门禁（`cargo fmt --check`、`cargo clippy`、`typos`、`golden`）+ 供应链（`gitleaks`、`cargo-deny`），**本地钩子、`just check`、CI 三者全部从同一 `gates.toml` 派生，不再各自维护命令集**（消除三处漂移）；②**零依赖自写 `.githooks/pre-commit`**（shell，只读 `stage=pre-commit|both`+`scope=staged` 对暂存文件跑，仅作快速反馈）；**统一安装路径只用 `git config core.hooksPath .githooks`**（删除 `cp` 到 `.git/hooks` 的第二条路径），提供 `just install-hooks`；③**钩子安装可验证**：`just install-hooks`/自检脚本断言 `git config --get core.hooksPath == .githooks` 且钩子可执行，**未安装时给出显式告警（不再静默失效）**，可选 `just doctor` 检查钩子/门禁一致性；④**CI 不可绕过兜底**：`.github/workflows/ci.yml` 读同一 `gates.toml` 中 `stage=ci|both` 项**无条件 `--all-files`** 跑（含通用卫生与 typos），使 `git commit --no-verify` 跳过的坏提交仍被 CI 拦下；⑤**clippy `unwrap/expect/panic` 分阶段转阻断**（拍板点①默认）：先 CI 以 `deny` 观察 + **存量白名单**、不阻塞本次合并，白名单随清理逐步收缩、存量清零再转硬红线；⑥通用卫生**零依赖实现**（shell/`just` 或小 `xtask`，**不引 Python pre-commit 框架**），属开发期工具、**不入 core/evidence 依赖图、不破断网 build 红线**。**整改验收「工程质量机制失效 4 根因」**：①安装方式漂移/静默失效→单一 `core.hooksPath .githooks` + `just install-hooks` 可验证（未装显式告警、`git config` 断言通过）；②门禁清单三处不一致→`gates.toml` 唯一事实源、钩子/`just check`/CI 逐项一致、无「一方过一方不过」；③`--no-verify` 可绕过→跳钩子的坏提交在 CI 仍报红；④lint 配了不阻断→白名单外新增 `unwrap`→CI 红。补充验收：提交含行尾空白/坏 YAML/合并冲突标记→本地与 CI 均报红阻断；`git commit --no-verify` 的同类提交在 CI 仍被拦下；本地与 CI 检查集一致；`gates.toml` 收敛后通用卫生与三项扫描全部纳入同一清单并由三处同源派生。
 
