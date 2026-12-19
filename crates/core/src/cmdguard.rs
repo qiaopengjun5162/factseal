@@ -37,6 +37,35 @@ fn split_chain(cmd: &str) -> Vec<&str> {
         .collect()
 }
 
+/// 读取类敏感标记（secret-read 用）。
+const SENSITIVE_READ_MARKERS: &[&str] = &[
+    "id_rsa",
+    "id_ed25519",
+    ".env",
+    ".ssh",
+    "credentials",
+    ".pem",
+    ".aws/",
+];
+
+/// 文件访问类敏感标记（check_file 用）。
+const SENSITIVE_PATH_MARKERS: &[&str] = &[
+    ".env",
+    "id_rsa",
+    "id_ed25519",
+    ".ssh/",
+    "credentials",
+    ".pem",
+    ".git/hooks",
+    ".aws/",
+    ".npmrc",
+    ".netrc",
+];
+
+fn has_any(hay: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|n| hay.contains(n))
+}
+
 /// 判定一条命令（命令链：每段判，最坏胜出；pipe-to-shell 在整条上判）。
 pub fn check(cmd: &str) -> CmdVerdict {
     let full = cmd.to_lowercase();
@@ -357,17 +386,7 @@ mod tests {
 /// 文件操作敏感路径保护（借鉴 laya-guard `--files`）：任何访问密钥/凭据/私钥/.git/hooks -> 拦截。
 pub fn check_file(action: &str, path: &str) -> CmdVerdict {
     let p = path.to_lowercase();
-    let sensitive = p.contains(".env")
-        || p.contains("id_rsa")
-        || p.contains("id_ed25519")
-        || p.contains(".ssh/")
-        || p.contains("credentials")
-        || p.contains(".pem")
-        || p.contains(".git/hooks")
-        || p.contains(".aws/")
-        || p.contains(".npmrc")
-        || p.contains(".netrc");
-    if sensitive {
+    if has_any(&p, SENSITIVE_PATH_MARKERS) {
         return CmdVerdict::Block(format!("访问敏感路径（{action}）: {path}"));
     }
     if action.eq_ignore_ascii_case("delete") {
