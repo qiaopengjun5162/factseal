@@ -220,6 +220,8 @@ pub struct WorkflowStepReq {
 #[derive(Debug, Deserialize)]
 pub struct WorkflowReq {
     pub steps: Vec<WorkflowStepReq>,
+    #[serde(default)]
+    pub run_id: Option<String>,
 }
 
 pub fn tenant_user(h: &HeaderMap) -> (String, String) {
@@ -534,11 +536,6 @@ pub async fn workflow_check(
     }
     breaker_gate(&st)?;
     let policy = st.policy.lock().map_err(|_| ApiError::Internal)?.clone();
-    let chain_in = st
-        .storage
-        .all_by_tenant(&tenant)
-        .await
-        .map_err(ApiError::from)?;
     let wsteps: Vec<WorkflowStep> = body
         .steps
         .iter()
@@ -549,6 +546,41 @@ pub async fn workflow_check(
             contains_pii: x.contains_pii,
         })
         .collect();
+    let run_id = match body.run_id.clone() {
+        Some(id) if !id.trim().is_empty() => id,
+        _ => {
+            let joined = body
+                .steps
+                .iter()
+                .map(|x| {
+                    format!(
+                        "{}|{}|{}|{}",
+                        x.label, x.op_type, x.amount_cents, x.contains_pii
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("#");
+            let h = seal(joined.as_bytes()).0;
+            format!("wf-{}", &h[..16])
+        }
+    };
+    // 幂等（22.5）：同 (tenant, run_id) 已存结论则直接返回，不重复追加。
+    if let Some(row) = st
+        .storage
+        .get_workflow_run(&tenant, &run_id)
+        .await
+        .map_err(ApiError::from)?
+    {
+        return Ok(Json(serde_json::json!({
+            "run_id": run_id, "verdict": row.overall_verdict, "overall_seal": row.workflow_seal,
+            "receipt": row.receipt_json, "stored": true,
+        })));
+    }
+    let chain_in = st
+        .storage
+        .all_by_tenant(&tenant)
+        .await
+        .map_err(ApiError::from)?;
     let (res, _ch) = workflow::run(&tenant, &wsteps, &policy, &chain_in);
     st.metrics.record_verdict(res.verdict.tag());
     for (so, sr) in wsteps.iter().zip(res.steps.iter()) {
@@ -569,15 +601,56 @@ pub async fn workflow_check(
             }
         }
     }
+    let (anchor_len, anchor_head) = match &res.anchor {
+        Some(a) => (a.len, a.head_seal.clone()),
+        None => (0, "GENESIS".to_string()),
+    };
+    let row = crate::storage::WorkflowRunRow {
+        tenant: tenant.clone(),
+        workflow_run_id: run_id.clone(),
+        overall_verdict: res.verdict.tag().to_string(),
+        receipt_json: res.receipt.clone(),
+        workflow_seal: res.overall_seal.clone(),
+        anchor_len,
+        anchor_head,
+        created_at: String::new(),
+    };
+    st.storage
+        .put_workflow_run(&row)
+        .await
+        .map_err(ApiError::from)?;
     let steps_json: Vec<serde_json::Value> = res
         .steps
         .iter()
         .map(|x| serde_json::json!({"seq":x.seq,"label":x.label,"verdict":x.verdict,"seal":x.seal}))
         .collect();
     Ok(Json(serde_json::json!({
-        "verdict": res.verdict.tag(), "overall_seal": res.overall_seal, "receipt": res.receipt, "steps": steps_json,
+        "run_id": run_id, "verdict": res.verdict.tag(), "overall_seal": res.overall_seal, "receipt": res.receipt, "steps": steps_json,
         "anchor": res.anchor.map(|a| serde_json::json!({"len": a.len, "head_seal": a.head_seal})),
+        "stored": false,
     })))
+}
+
+/// 取已存工作流整体结论（22.6）：`GET /workflow/{run_id}`，跨租户天然 404。
+pub async fn get_workflow(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (tenant, _) = tenant_user(&headers);
+    match st
+        .storage
+        .get_workflow_run(&tenant, &run_id)
+        .await
+        .map_err(ApiError::from)?
+    {
+        Some(row) => Ok(Json(serde_json::json!({
+            "run_id": row.workflow_run_id, "verdict": row.overall_verdict, "overall_seal": row.workflow_seal,
+            "receipt": row.receipt_json, "anchor": {"len": row.anchor_len, "head_seal": row.anchor_head},
+            "created_at": row.created_at,
+        }))),
+        None => Err(ApiError::NotFound),
+    }
 }
 
 fn actor_of(updated_by: String) -> String {
@@ -727,6 +800,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/policy/versions", get(policy_versions))
         .route("/policy/rollback", post(rollback))
         .route("/workflow/check", post(workflow_check))
+        .route("/workflow/:run_id", get(get_workflow))
         .route("/config/:key", get(get_config).put(put_config))
         .route("/config/:key/versions", get(config_versions))
         .route("/config/:key/rollback", post(config_rollback));
@@ -921,6 +995,7 @@ mod tests {
         let db = temp_db();
         let st = state(&db);
         let body = WorkflowReq {
+            run_id: None,
             steps: vec![
                 WorkflowStepReq {
                     label: "审批".into(),
