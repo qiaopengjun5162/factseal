@@ -41,3 +41,9 @@ factseal 的工程治理纪律（借鉴 qintopia-agent-os / percolator-cli 结�
 - **workflow**：多步编排由 `crates/service/src/workflow.rs`（WorkflowGuard）+ `/workflow/check` 覆盖（整体结论持久化/幂等 `workflow_run`）。
 - **deploy smoke / rollback**：`scripts/{preflight,rollback,monitor,canary}.sh` + `deploy/DEPLOY.md`（preflight 六闸 + DRY 彩排 + 只读监控 + 回滚）。
 - **不搬**：agent profile/memory/personality、Node/TS 工具链（`§5.18 X-QOS-1/X-QOS-2` 拒绝）。
+
+## gates.lock 与供应链防护
+
+- `gates.toml` 的 `cmd` 变更必须显式 `python3 scripts/gates.py --freeze` 重生成 `gates.lock`（内容指纹）；运行器在跑命令前校验指纹，**PR 静默改门禁命令会被拒**。
+- 生产请对 `gates.toml`/`gates.lock`/`.github/workflows/ci.yml` 设 **CODEOWNERS** 保护，并在只读、无 secrets 的隔离 Runner 跑 PR 门禁；严禁 `pull_request_target` checkout 并执行 PR 代码。
+- 认证模型：当前 `service` 用 zanzibar 授权（`x-tenant/x-user` 头）+ 可选凭据（`service::credentials`）；**生产必须由可信网关鉴权后注入身份**（或接入 `Authorization`+`credentials::verify`），禁止直连伪造头。

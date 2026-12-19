@@ -1,22 +1,56 @@
 #!/usr/bin/env python3
 """单一门禁事实源运行器（19.8 / E10）。
 从 `gates.toml` 读取门禁清单，按 stage 过滤并执行：
-  python3 scripts/gates.py <pre-commit|ci|all> [--list]
+  python3 scripts/gates.py <pre-commit|ci|all> [--list] [--freeze]
 - pre-commit：仅跑 stage∈{pre-commit,both}，GATES_SCOPE=staged（只查暂存文件）；
 - ci：跑 stage∈{ci,both}，GATES_SCOPE=all-files（--all-files 兜底 --no-verify）；
+- --freeze：重生成 gates.lock（gates.toml 的 cmd 变更须显式执行；配合 CODEOWNERS 防 PR 注入）。
 本地钩子 / `just check` / CI 全部调用本运行器 => 三处同源，消除命令集漂移。"""
 
+import hashlib
+import json
 import os
 import subprocess
 import sys
 import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOCK = os.path.join(ROOT, "gates.lock")
 
 
 def load_gates():
     with open(os.path.join(ROOT, "gates.toml"), "rb") as f:
         return tomllib.load(f).get("gate", [])
+
+
+def cmd_fingerprint(gates):
+    cmds = "\n".join(sorted(g["cmd"] for g in gates))
+    return hashlib.sha256(cmds.encode()).hexdigest()
+
+
+def verify_lock(gates):
+    if not os.path.isfile(LOCK):
+        print(
+            "[gates][FAIL] 缺 gates.lock（运行 python3 scripts/gates.py --freeze 生成；"
+            "变更 gates.toml cmd 须显式重生成，配合 CODEOWNERS 防 PR 注入）"
+        )
+        return False
+    rec = json.load(open(LOCK, encoding="utf-8"))
+    if rec.get("sha256") != cmd_fingerprint(gates):
+        print(
+            "[gates][FAIL] gates.toml 的 cmd 已变更但 gates.lock 未更新"
+            "（防 PR 静默改门禁命令；请审查后 gates.py --freeze）"
+        )
+        return False
+    return True
+
+
+def freeze(gates):
+    with open(LOCK, "w", encoding="utf-8") as f:
+        json.dump({"sha256": cmd_fingerprint(gates)}, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print("[gates] gates.lock 已更新")
+    return 0
 
 
 def main(argv):
@@ -26,9 +60,14 @@ def main(argv):
         for g in gates:
             print(
                 f"{g['name']:16} stage={g.get('stage', 'both'):11} "
-                f"scope={g.get('scope', 'all-files'):10} required={str(g.get('required', True)):5} :: {g.get('desc', '')}"
+                f"scope={g.get('scope', 'all-files'):10} "
+                f"required={str(g.get('required', True)):5} :: {g.get('desc', '')}"
             )
         return 0
+    if "--freeze" in argv:
+        return freeze(gates)
+    if not verify_lock(gates):
+        return 1
     env = dict(os.environ)
     env["GATES_SCOPE"] = "staged" if stage == "pre-commit" else "all-files"
     ran, failed = [], []
