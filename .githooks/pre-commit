@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# 提交前轻量门禁（借鉴 MoonPub pre-commit）：格式 + 拼写 + golden 零退步。
-# 启用：git config core.hooksPath .githooks
-set -e
-echo "[pre-commit] cargo fmt --check"
-cargo fmt --all -- --check
-echo "[pre-commit] typos"
-typos crates web scripts Justfile
-if command -v gitleaks >/dev/null 2>&1; then
-  echo "[pre-commit] gitleaks (staged)"
-  gitleaks git --staged --config .gitleaks.toml --redact 2>/dev/null || gitleaks protect --staged --config .gitleaks.toml --redact
-else
-  echo "[pre-commit] gitleaks 未安装，跳过（CI 仍会跑）"
-fi
-echo "[pre-commit] golden 零退步"
-cargo test -p factseal-cli --offline --test golden_decisions -q
-echo "[pre-commit] OK"
+# 提交前快速门禁（19.8 / E10）：从单一事实源 gates.toml 派生（stage=pre-commit|both）。
+# 唯一安装方式：git config core.hooksPath .githooks（见 `just install-hooks`，可验证）。
+# 本地钩子仅作快速反馈（--no-verify 可绕过）；CI 以 --all-files 无条件兜底。
+exec python3 "$(dirname "$0")/../scripts/gates.py" pre-commit

@@ -1,7 +1,7 @@
 // 三端一致性 + 跨端封签一致：CLI / MCP / Web(WASM, wasm-bindgen) 判定与封签必须完全一致。
 const { spawnSync } = require("child_process");
 const path = require("path");
-const ROOT = "/Users/qiaopengjun/Code/Rust/factseal";
+const ROOT = path.resolve(__dirname, "..");
 const CLI = path.join(ROOT, "target/debug/factseal");
 const wasm = require(path.join(ROOT, "web/pkg-node/factseal_web_wasm.js"));
 

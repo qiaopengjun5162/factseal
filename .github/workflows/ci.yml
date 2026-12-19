@@ -15,20 +15,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: build
-        run: cargo build --locked
-      - name: tests
-        run: cargo test --locked
-      - name: check-arch (核心零依赖/web-wasm 白名单)
-        run: bash scripts/check_arch.sh
-      - name: guard-e2e
-        run: bash scripts/guard_e2e.sh
-      - name: pure-shell
-        run: node web/pure_shell_check.mjs
-      - name: fmt
-        run: cargo fmt --all -- --check
-      - name: web-test
-        run: node --test web/web.test.mjs
+      # 单一门禁事实源（19.8）：与本地 pre-commit / just check 同源，均从 gates.toml 派生。
+      # CI 以 --all-files 无条件兜底，使 `git commit --no-verify` 跳过的坏提交仍被拦下。
+      - name: gates-single-source
+        run: python3 scripts/gates.py ci
       - name: gitleaks (secret scan)
         uses: gitleaks/gitleaks-action@v2
         env:

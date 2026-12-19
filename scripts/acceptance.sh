@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# 交付验收：一键跑 build / evidence(8门禁) / 完整性 / 性能 / 服务端冒烟，输出 PASS/FAIL。
+# 交付验收：一键跑 build / evidence(全部门禁) / 完整性 / 性能 / 服务端冒烟，输出 PASS/FAIL。
 set -u
 cd "$(dirname "$0")/.." || exit 2
 fail=0
 step() { echo "== $1 =="; }
 step "1. build";      cargo build --offline -q && echo ok || { echo FAIL; fail=$((fail+1)); }
-step "2. evidence(8 门禁)"; bash scripts/evidence.sh >/tmp/acc_ev.log 2>&1 && { grep -o '"required_all_pass": true' /tmp/acc_ev.log >/dev/null 2>&1 || true; echo ok; } || { echo FAIL; fail=$((fail+1)); }
+step "2. evidence(门禁)"; bash scripts/evidence.sh >/tmp/acc_ev.log 2>&1 && { grep -o '"required_all_pass": true' /tmp/acc_ev.log >/dev/null 2>&1 || true; echo ok; } || { echo FAIL; fail=$((fail+1)); }
 step "3. wasm 完整性";  bash scripts/integrity.sh >/dev/null 2>&1 && echo ok || { echo FAIL; fail=$((fail+1)); }
 step "4. 性能(100 次 /decide)"; bash scripts/bench_http.sh 100 2>&1 | tail -1
 step "5. 服务端冒烟"
 pkill -f factseal-server 2>/dev/null; sleep 0.3
-FACTSEAL_DB=/tmp/acc.db FACTSEAL_ADDR=127.0.0.1:8097 ./target/debug/factseal-server >/tmp/acc_srv.log 2>&1 &
+FACTSEAL_STORAGE=sqlite FACTSEAL_DB=/tmp/acc.db FACTSEAL_ADDR=127.0.0.1:8097 ./target/debug/factseal-server >/tmp/acc_srv.log 2>&1 &
 sleep 1.2
 curl -fsS http://127.0.0.1:8097/health >/dev/null 2>&1 && echo "health ok" || { echo "health FAIL"; fail=$((fail+1)); }
 if curl -fsS -X POST http://127.0.0.1:8097/decide -H 'content-type: application/json' \

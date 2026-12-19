@@ -14,32 +14,31 @@
 
 ## 二、Kani（运行时安全）
 1. **不要在 Cargo.toml 加 `kani` 依赖**——`cargo kani` 会自动注入；加了会让普通 `cargo test --offline` 解析依赖失败。
-2. 代码里：
+2. 证明作为独立测试资产放在 `crates/core/tests/proofs_gate.rs`（`#![cfg(kani)]`），登记在 `crates/core/kani-list.json`。示例：
 ```rust
-#[cfg(kani)]
-mod kani_proofs {
-    use super::*;
-    fn kind_from_u8(k: u8) -> OpKind { match k % 5 { 0=>OpKind::Refund,1=>OpKind::Export,2=>OpKind::DbDelete,3=>OpKind::DeviceCmd,_=>OpKind::Other } }
+#![cfg(kani)]
+use factseal_core::gate::{decide_code, OpKind};
 
-    #[kani::proof]
-    fn decide_code_is_total_and_in_range() {
-        let kk: u8 = kani::any();
-        let amount: i64 = kani::any();
-        let pii: bool = kani::any();
-        let cap: i64 = kani::any();
-        let code = decide_code(kind_from_u8(kk), amount, pii, cap);
-        assert!(code <= 2);
-    }
-    #[kani::proof]
-    fn refund_over_cap_always_blocks() {
-        let amount: i64 = kani::any(); let cap: i64 = kani::any();
-        kani::assume(amount > cap);
-        assert_eq!(decide_code(OpKind::Refund, amount, false, cap), 1);
-    }
+#[kani::proof]
+fn proof_decide_code_in_range() {
+    let kk: u8 = kani::any();
+    let kind = match kk % 5 { 0=>OpKind::Refund,1=>OpKind::Export,2=>OpKind::DbDelete,3=>OpKind::DeviceCmd,_=>OpKind::Other };
+    let amount: i64 = kani::any();
+    let pii: bool = kani::any();
+    let cap: i64 = kani::any();
+    let code = decide_code(kind, amount, pii, cap);
+    assert!(code <= 2);
+}
+
+#[kani::proof]
+fn proof_refund_over_cap_blocks() {
+    let amount: i64 = kani::any(); let cap: i64 = kani::any();
+    kani::assume(amount > cap);
+    assert_eq!(decide_code(OpKind::Refund, amount, false, cap), 1);
 }
 ```
-3. 运行：`cd crates/core && CARGO_TARGET_DIR=/tmp/kani-target cargo kani`（**必须换 target 目录**，见 pitfalls）。
-4. 判定：输出 `VERIFICATION: SUCCESSFUL`、`N of N failed` 为 0。
+3. 运行：`bash scripts/kani.sh`（逐条隔离 + 超时 + 结果落 `proofs/kani_results.tsv`；单条 `--harness NAME`；已 PASS 跳过）。
+4. 判定：输出 `VERIFICATION:- SUCCESSFUL`、`0 of N failed`；新增/删除 harness 必须同步 `kani-list.json` 与 `proofs/ledger.tsv`，否则 `just proof-honesty` 门禁红。
 5. 本机无 Kani：离线存档结论 + 反例演示，不阻塞主流程。
 
 ## 三、Lean（独立规格 + 穷举对账）

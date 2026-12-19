@@ -4,6 +4,7 @@ pub mod auth;
 pub mod flow_session;
 pub mod install;
 pub mod observe;
+pub mod resilience;
 pub mod sdk;
 pub mod server;
 pub mod signing;

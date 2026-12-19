@@ -1,0 +1,24 @@
+﻿id	level	status	promise	evidence
+P1	kernel	PROVED	退款金额超过单笔上限必被拦截（任意上限值；Kani 有界 + Lean 全称 + 参考模型差分）	K02,L01,L08,T01,T05,T12
+P2	kernel	PROVED	退款金额不超过上限（非负）必放行（Kani + Lean + 参考模型）	K03,L02,L09,T01
+P3	kernel	PROVED	导出目标含 PII 必被拦截（与金额/上限无关）	K04,L03,L10,T01
+P4	kernel	PROVED	导出目标不含 PII 必放行（任意金额）	K05,L04,T01
+P5	kernel	PROVED	未授权操作类型必转人工复核（fail-closed，绝不默认放行）	K06,L05,L11,T01,T03
+P6	kernel	PROVED	负金额（畸形输入）绝不默认放行，一律转人工复核	K10,T01,T04
+P7	kernel	PROVED	授权白名单内 db_delete / device_cmd 判定为放行	K07,K08,L06,L07,T01
+P8	kernel	PROVED	基础/带符号判定内核 total：任意输入不 panic，结论必属 0/1/2	K01,K09,K11,T01
+P9	spec	TESTED	Lean 独立规格（不引用 Rust）与 Rust 实现 50 组合穷举对账一致 + 参考模型差分一致	P01,T01,T02,G08
+P10	kernel	PROVED	操作类型字符串解析/序列化往返稳定，未知值归 other	K12,T11
+P11	system	TESTED	判定与封签在 CLI 路径 golden 零退步	G01
+P12	system	TESTED	CLI / MCP / Web(WASM) 三端同判定、同封签（逐字节一致）	G02
+P13	system	TESTED	危险命令护栏：命令链最坏胜出、包装识别、pipe-to-shell/解码绕过拦截（规则层）	G03,G08,T14,T15
+P14	system	TESTED	跨工具数据外泄流「先读敏感再外发」必拦截（规则层）	G03,T13
+P15	system	TESTED	敏感路径写入/删除必拦截（规则层）	G03,T16
+P16	system	TESTED	封签可复算且篡改可检出；审计链任意环被改/被删必检出	T07,T08,T09
+P17	system	TESTED	封签算法版本未识别必拒绝返回 Err（不静默退回 v1）	T10
+P18	system	TESTED	声明式策略白名单（2^5 全子集）与上限判定符合参考模型	T03
+P19	system	TESTED	规范封签字节对判定字段单射、与 channel 无关、可确定性复算	T06,T17
+P20	system	TESTED	诚实边界：链内自洽不防整段截尾（防删尾靠 receipt 锚点/外部锚定）	T08
+P21	rule	HEURISTIC	命令/数据流/文件护栏为规则/模式匹配层，不构成形式化保证	G03,T14
+P22	system	TESTED	前端纯壳（业务逻辑全在 Rust/WASM）+ 核心零依赖架构边界	G04,G05,G06
+P23	system	TESTED	SQLite/PostgreSQL 双存储后端审计链/策略语义一致	G07

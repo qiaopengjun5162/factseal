@@ -16,9 +16,25 @@ test:
 test-cargo:
 	cargo test --offline
 
-# Kani 有界模型检查（必须换 target 目录规避沙箱）
+# Kani 有界模型检查：按清单逐条隔离运行（移植 percolator runner），结果留档 proofs/kani_results.tsv
 kani:
-	cd crates/core && CARGO_TARGET_DIR=/tmp/factseal-kani cargo kani
+	bash scripts/kani.sh
+
+# Kani 强制全部重跑（忽略已有 PASS 记录）
+kani-force:
+	bash scripts/kani.sh --force
+
+# 反注水门禁：承诺 <-> 证据 <-> 源码 三方核对（借鉴 percolator-antt slop_check）
+proof-honesty:
+	python3 scripts/proof_check.py
+
+# 反注水门禁自测：7 个变异体必须全部被拦住
+proof-selftest:
+	python3 scripts/proof_check.py --selftest
+
+# 由台账重新生成 README 证明状态块
+proof-status:
+	python3 scripts/proof_check.py --write-readme
 
 # Lean：编译独立规格 + 生成穷举对账表
 lean-build:
@@ -68,7 +84,7 @@ check-arch:
 	bash scripts/check_arch.sh
 
 # 本地模拟 CI（与 .github/workflows/ci.yml 对齐）
-ci: build test-cargo check-arch guard-e2e pure-shell web-test
+ci: build test-cargo check-arch guard-e2e pure-shell web-test proof-honesty
 
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
@@ -93,11 +109,12 @@ clippy:
 typos:
 	typos crates web scripts Justfile
 
-# 一键本地门禁（push 前）
-check: fmt-check typos clippy test parity e2e golden web-test guard-e2e
+# 一键本地门禁（push 前）——从单一事实源 gates.toml 派生（stage=ci，19.8）
+check:
+	python3 scripts/gates.py ci
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
-full: build test parity e2e golden web-test guard-e2e pure-shell check-arch
+full: build test parity e2e golden web-test guard-e2e pure-shell check-arch proof-honesty
 
 # 生成验证证据（跑必过门禁 -> evidence.json）
 evidence:
@@ -115,8 +132,13 @@ progress:
 accept:
 	bash scripts/acceptance.sh
 
-# 安装 git pre-commit 钩子（启用 .githooks：fmt-check + golden 零退步）
+# 启用 git 钩子（19.8：唯一安装路径 core.hooksPath=.githooks，可验证；不再 cp 到 .git/hooks）
 install-hooks:
-	cp .githooks/pre-commit .git/hooks/pre-commit
-	chmod +x .git/hooks/pre-commit
-	@echo "pre-commit 已安装到 .git/hooks/pre-commit"
+	git config core.hooksPath .githooks
+	@chmod +x .githooks/pre-commit .githooks/commit-msg
+	@test "$(git config --get core.hooksPath)" = ".githooks" && echo "hooks 已启用：core.hooksPath=.githooks（可验证）" || (echo "安装失败" && exit 1)
+
+# 门禁自检：钩子安装状态 + gates.toml 清单同源（19.8）
+doctor:
+	@echo "core.hooksPath=$(git config --get core.hooksPath || echo '<未设置>')"
+	@python3 scripts/gates.py --list
