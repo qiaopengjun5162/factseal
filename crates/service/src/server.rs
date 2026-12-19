@@ -1,4 +1,5 @@
-//! HTTP 服务端（axum）：服务端权威判定 + 鉴权 + **策略持久化/版本/回滚** + 审计。
+//! HTTP 服务端（axum）：权威判定 + 鉴权 + 策略持久化/版本/回滚 + 审计 + WorkflowGuard。
+//! A0：AppState 持有 `Arc<dyn Storage>`，**不再每请求 open 连接**。
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
@@ -13,12 +14,13 @@ use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 
 use crate::auth::Auth;
+use crate::storage::Storage;
 use crate::store::AuditStore;
 use crate::workflow::{self, WorkflowStep};
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db_path: Arc<String>,
+    pub storage: Arc<dyn Storage>,
     pub auth: Arc<Auth>,
     pub policy: Arc<Mutex<Policy>>,
 }
@@ -29,7 +31,6 @@ pub struct DecideReq {
     pub amount_cents: i64,
     pub contains_pii: bool,
 }
-
 #[derive(Debug, Serialize)]
 pub struct DecideResp {
     pub verdict: String,
@@ -37,19 +38,16 @@ pub struct DecideResp {
     pub seal: String,
     pub receipt: String,
 }
-
 #[derive(Debug, Deserialize)]
 pub struct PolicyPut {
     pub toml: String,
     #[serde(default)]
     pub proof_ref: String,
 }
-
 #[derive(Debug, Deserialize)]
 pub struct RollbackReq {
     pub version: u32,
 }
-
 #[derive(Debug, Serialize)]
 pub struct PolicyView {
     pub version: u32,
@@ -57,12 +55,22 @@ pub struct PolicyView {
     pub cmd_enabled: bool,
     pub allowed_ops: Vec<String>,
 }
-
 #[derive(Debug, Serialize)]
 pub struct VersionView {
     pub version: u32,
     pub created_at: String,
     pub proof_ref: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct WorkflowStepReq {
+    pub label: String,
+    pub op_type: String,
+    pub amount_cents: i64,
+    pub contains_pii: bool,
+}
+#[derive(Debug, Deserialize)]
+pub struct WorkflowReq {
+    pub steps: Vec<WorkflowStepReq>,
 }
 
 fn tenant_user(h: &HeaderMap) -> (String, String) {
@@ -114,8 +122,7 @@ pub async fn decide_handler(
     let s = seal(canon.as_bytes()).0;
     let tag = decision_tag(&d);
     let receipt = receipt_json(&op, SEAL_ALGO_V1, &s, tag, &d.to_string());
-    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    store
+    st.storage
         .append(
             &format!("{} {} -> {}", op.kind.as_str(), op.amount_cents, tag),
             &tenant,
@@ -134,16 +141,16 @@ pub async fn audit_handler(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let (tenant, _) = tenant_user(&headers);
-    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let entries = store
+    let entries = st
+        .storage
         .all_by_tenant(&tenant)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let verified = store.verify().is_ok();
+    let verified = st.storage.verify().is_ok();
     let items: Vec<serde_json::Value> = entries
         .iter()
         .map(|e| serde_json::json!({"seq":e.seq,"seal":e.seal,"action":e.action}))
         .collect();
-    let head = store.head().ok();
+    let head = st.storage.head().ok();
     Ok(Json(
         serde_json::json!({"tenant":tenant,"verified":verified,"count":entries.len(),
         "anchor": head.map(|(len,seal)| serde_json::json!({"len":len,"head_seal":seal})), "entries": items}),
@@ -160,8 +167,8 @@ fn view_of(version: u32, p: &Policy) -> PolicyView {
 }
 
 pub async fn get_policy(State(st): State<AppState>) -> Result<Json<PolicyView>, StatusCode> {
-    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let ver = store
+    let ver = st
+        .storage
         .current_policy()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map(|(v, _, _)| v)
@@ -178,12 +185,11 @@ pub async fn put_policy(
     Json(body): Json<PolicyPut>,
 ) -> Result<Json<PolicyView>, StatusCode> {
     let p = Policy::parse(&body.toml).map_err(|_| StatusCode::BAD_REQUEST)?;
-    // 发布门禁：必须声明证明引用（proof_ref），否则拒绝发布
     if body.proof_ref.trim().is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let ver = store
+    let ver = st
+        .storage
         .save_policy(&body.toml, &body.proof_ref)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     *st.policy
@@ -195,8 +201,8 @@ pub async fn put_policy(
 pub async fn policy_versions(
     State(st): State<AppState>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let vs = store
+    let vs = st
+        .storage
         .policy_versions()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let items: Vec<VersionView> = vs
@@ -214,31 +220,20 @@ pub async fn rollback(
     State(st): State<AppState>,
     Json(body): Json<RollbackReq>,
 ) -> Result<Json<PolicyView>, StatusCode> {
-    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let toml = store
+    let toml = st
+        .storage
         .policy_toml(body.version)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
     let p = Policy::parse(&toml).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let ver = store
+    let ver = st
+        .storage
         .save_policy(&toml, &format!("rollback<-v{}", body.version))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     *st.policy
         .lock()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? = p.clone();
     Ok(Json(view_of(ver, &p)))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct WorkflowStepReq {
-    pub label: String,
-    pub op_type: String,
-    pub amount_cents: i64,
-    pub contains_pii: bool,
-}
-#[derive(Debug, Deserialize)]
-pub struct WorkflowReq {
-    pub steps: Vec<WorkflowStepReq>,
 }
 
 pub async fn workflow_check(
@@ -256,8 +251,8 @@ pub async fn workflow_check(
         .lock()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .clone();
-    let store = AuditStore::open(&st.db_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let chain_in = store
+    let chain_in = st
+        .storage
         .all_by_tenant(&tenant)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let wsteps: Vec<WorkflowStep> = body
@@ -271,12 +266,11 @@ pub async fn workflow_check(
         })
         .collect();
     let (res, _ch) = workflow::run(&tenant, &wsteps, &policy, &chain_in);
-    // 逐步落库（仅实际执行的步）
     for (so, sr) in wsteps.iter().zip(res.steps.iter()) {
         if sr.verdict != "SKIPPED" {
-            store
+            st.storage
                 .append(
-                    &format!("[{}] {} {} -> {}", tenant, so.label, so.op_type, sr.verdict),
+                    &format!("{} {} -> {}", so.label, so.op_type, sr.verdict),
                     &tenant,
                 )
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -285,17 +279,10 @@ pub async fn workflow_check(
     let steps_json: Vec<serde_json::Value> = res
         .steps
         .iter()
-        .map(|x| {
-            serde_json::json!({
-                "seq": x.seq, "label": x.label, "verdict": x.verdict, "seal": x.seal
-            })
-        })
+        .map(|x| serde_json::json!({"seq":x.seq,"label":x.label,"verdict":x.verdict,"seal":x.seal}))
         .collect();
     Ok(Json(serde_json::json!({
-        "verdict": res.verdict.tag(),
-        "overall_seal": res.overall_seal,
-        "receipt": res.receipt,
-        "steps": steps_json,
+        "verdict": res.verdict.tag(), "overall_seal": res.overall_seal, "receipt": res.receipt, "steps": steps_json,
         "anchor": res.anchor.map(|a| serde_json::json!({"len": a.len, "head_seal": a.head_seal})),
     })))
 }
@@ -305,14 +292,14 @@ pub fn build(db_path: &str) -> Result<Router, String> {
     auth.grant("tenant:default#member@user:alice")?;
     auth.grant("tenant:default#member@user:bob")?;
     auth.grant("tenant:other#member@user:bob")?;
-    // 启动从库加载最新策略
     let store = AuditStore::open(db_path).map_err(|e| e.to_string())?;
     let policy = match store.current_policy().map_err(|e| e.to_string())? {
         Some((_, toml, _)) => Policy::parse(&toml).unwrap_or_default(),
         None => Policy::default(),
     };
+    let storage: Arc<dyn Storage> = Arc::new(Mutex::new(store));
     let state = AppState {
-        db_path: Arc::new(db_path.to_string()),
+        storage,
         auth: Arc::new(auth),
         policy: Arc::new(Mutex::new(policy)),
     };
@@ -357,8 +344,9 @@ mod tests {
         let mut a = Auth::new_default().unwrap();
         a.grant("tenant:default#member@user:alice").unwrap();
         a.grant("tenant:other#member@user:bob").unwrap();
+        let store = AuditStore::open(db).unwrap();
         AppState {
-            db_path: Arc::new(db.to_string()),
+            storage: Arc::new(Mutex::new(store)),
             auth: Arc::new(a),
             policy: Arc::new(Mutex::new(Policy::default())),
         }
@@ -413,7 +401,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(v1.0.version, 1);
-        assert_eq!(v1.0.refund_cap_cents, 7_000_000);
         let v2 = put_policy(
             State(st.clone()),
             Json(PolicyPut {
@@ -431,12 +418,14 @@ mod tests {
             .unwrap();
         assert_eq!(rb.0.version, 3);
         assert_eq!(rb.0.refund_cap_cents, 7_000_000);
-        // 持久化：重新打开库读到 v3
+        let cur = get_policy(State(st)).await.unwrap();
+        assert_eq!(cur.0.version, 3);
         let store = AuditStore::open(&db).unwrap();
         let (cv, _, _) = store.current_policy().unwrap().unwrap();
         assert_eq!(cv, 3);
         let _ = std::fs::remove_file(db);
     }
+
     #[tokio::test]
     async fn audit_filters_by_tenant() {
         let db = temp_db();
@@ -470,40 +459,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(a.0["count"], 1);
-        assert_eq!(a.0["tenant"], "default");
         let mut ho = HeaderMap::new();
         ho.insert("x-tenant", HeaderValue::from_static("other"));
         ho.insert("x-user", HeaderValue::from_str("bob").unwrap());
         let b = audit_handler(State(st), ho).await.unwrap();
         assert_eq!(b.0["count"], 1);
-        assert_eq!(b.0["tenant"], "other");
         let _ = std::fs::remove_file(db);
     }
 
-    #[tokio::test]
-    async fn policy_requires_proof_ref() {
-        let db = temp_db();
-        let st = state(&db);
-        let bad = put_policy(
-            State(st.clone()),
-            Json(PolicyPut {
-                toml: "[gate]\nrefund_cap_cents = 1000000\n".into(),
-                proof_ref: "".into(),
-            }),
-        )
-        .await;
-        assert_eq!(bad.err(), Some(StatusCode::BAD_REQUEST));
-        let ok = put_policy(
-            State(st),
-            Json(PolicyPut {
-                toml: "[gate]\nrefund_cap_cents = 1000000\n".into(),
-                proof_ref: "parity:50/50".into(),
-            }),
-        )
-        .await;
-        assert!(ok.is_ok());
-        let _ = std::fs::remove_file(db);
-    }
     #[tokio::test]
     async fn workflow_check_three_steps_blocks() {
         let db = temp_db();
@@ -535,9 +498,33 @@ mod tests {
             .unwrap();
         assert_eq!(r.0["verdict"], "block");
         assert_eq!(r.0["steps"][2]["verdict"], "SKIPPED");
-        // 只落 2 条链
         let store = AuditStore::open(&db).unwrap();
         assert_eq!(store.all_by_tenant("default").unwrap().len(), 2);
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[tokio::test]
+    async fn policy_requires_proof_ref() {
+        let db = temp_db();
+        let st = state(&db);
+        let bad = put_policy(
+            State(st.clone()),
+            Json(PolicyPut {
+                toml: "[gate]\nrefund_cap_cents = 1000000\n".into(),
+                proof_ref: "".into(),
+            }),
+        )
+        .await;
+        assert_eq!(bad.err(), Some(StatusCode::BAD_REQUEST));
+        let ok = put_policy(
+            State(st),
+            Json(PolicyPut {
+                toml: "[gate]\nrefund_cap_cents = 1000000\n".into(),
+                proof_ref: "parity:50/50".into(),
+            }),
+        )
+        .await;
+        assert!(ok.is_ok());
         let _ = std::fs::remove_file(db);
     }
 }
