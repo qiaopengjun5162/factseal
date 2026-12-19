@@ -49,3 +49,6 @@ lean/parity_table.csv
 /.backups/
 # 真实凭据（仅摘要）不入库；只提交 example
 /deploy/credentials.json
+# 安全扫描产物（报告/原始），仅保留索引
+/.security/scan-*.json
+/.security/report-*.md
