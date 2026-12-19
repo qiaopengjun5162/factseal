@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# 提交前轻量门禁（借鉴 MoonPub pre-commit）：格式 + golden 零退步。
+# 启用：git config core.hooksPath .githooks
+set -e
+echo "[pre-commit] cargo fmt --check"
+cargo fmt --all -- --check
+echo "[pre-commit] golden 零退步"
+cargo test -p factseal-cli --offline --test golden_decisions -q
+echo "[pre-commit] OK"

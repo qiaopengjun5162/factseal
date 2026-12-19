@@ -1,0 +1,11 @@
+{
+  "commit": "bfc984a",
+  "generated_at": "2026-12-19T08:28:29Z",
+  "required_all_pass": true,
+  "gates": [
+    {"name": "tests", "status": "pass"},
+    {"name": "golden", "status": "pass"},
+    {"name": "lean-parity", "status": "pass"},
+    {"name": "three-way-e2e", "status": "pass"}
+  ]
+}

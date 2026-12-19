@@ -66,5 +66,9 @@ clippy:
 # 一键本地门禁（push 前）
 check: fmt-check clippy test parity e2e golden
 
-# 完整：构建 + 测试 + 形式化对账 + 三端一致
+# 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
 full: build test parity e2e golden
+
+# 生成验证证据（跑必过门禁 -> evidence.json）
+evidence:
+	bash scripts/evidence.sh
