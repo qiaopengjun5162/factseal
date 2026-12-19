@@ -1,20 +1,23 @@
 {
-  "public_fns": 21,
+  "public_fns": 24,
   "referenced": 9,
-  "unreferenced_count": 12,
+  "unreferenced_count": 15,
   "unreferenced": [
     "check_file",
     "decide_with_policy",
     "decision_tag",
     "default_audit_rules",
     "default_rules",
+    "has_metadata",
     "is_allow",
     "is_block",
     "is_review",
     "parse",
     "receipt_json",
     "redact",
-    "run_audit"
+    "redact_url",
+    "run_audit",
+    "strip_metadata"
   ],
   "note": "启发式：源码 pub fn 名是否出现在 harness 名或 ledger 文本中；仅作可达性线索，非精确调用图"
 }
