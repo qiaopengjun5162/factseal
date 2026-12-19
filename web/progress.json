@@ -1,9 +1,9 @@
 {
-  "done": 90,
-  "total": 139,
-  "pct": 64.7,
-  "commit": "786413d",
-  "updated_at": "2026-12-19 23:09",
+  "done": 91,
+  "total": 145,
+  "pct": 62.8,
+  "commit": "158e66e",
+  "updated_at": "2026-12-19 23:23",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -74,14 +74,14 @@
     {
       "name": "11. P3-② Kani harness 扩展（独立 `kani/`）",
       "done": 1,
-      "total": 4,
-      "pct": 25.0
+      "total": 8,
+      "pct": 12.5
     },
     {
       "name": "12. P3-③ CI 化证明 + 机器可读 proof receipt",
-      "done": 5,
-      "total": 8,
-      "pct": 62.5
+      "done": 6,
+      "total": 10,
+      "pct": 60.0
     },
     {
       "name": "13. P4-① 危险命令规则库数据化（`cmdguard` 改造）",
