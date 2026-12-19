@@ -15,6 +15,7 @@ fn usage() -> String {
         "用法:",
         "  factseal decide <op> <金额元> [--pii] [--channel cli|mcp|web]  操作执行前合规判定",
         "  factseal receipt <op> <金额元> [--pii]   输出判定收据（证明/假设/不覆盖 + 封签）",
+        "  factseal guard-cmd <shell命令>   拦截危险 shell 操作（命令链拆分、最坏胜出）",
         "  factseal demo                    一拦一放 + 审计链 演示（可直接录屏）",
         "  factseal check  <file.csv>        按规则体检：声明字段数 vs 实际列数",
         "  factseal audit  <answer> <source> 审计 AI 回答：数字必须能在原始材料里找到",
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
         }
         Some("decide") => cmd_decide(&args[1..]),
         Some("receipt") => cmd_receipt(&args[1..]),
+        Some("guard-cmd") => cmd_guard_cmd(&args[1..]),
         Some("demo") => cmd_demo(),
         Some("mcp") => {
             mcp::serve();
@@ -238,6 +240,31 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
     println!("  - 规则是否符合现实业务/法律（形式化不证，归人）");
     println!("  - 工具链(rustc / lean / kani / CBMC)自身缺陷");
     ExitCode::SUCCESS
+}
+
+/// 危险命令护栏（借鉴 cc-safety-net / laya-guard）：命令链拆分、最坏胜出。
+fn cmd_guard_cmd(args: &[String]) -> ExitCode {
+    use factseal_core::cmdguard::{check, CmdVerdict};
+    let cmd = args.join(" ");
+    if cmd.trim().is_empty() {
+        eprintln!("guard-cmd 需要一条命令，例如: factseal guard-cmd \"rm -rf /\"");
+        return ExitCode::from(2);
+    }
+    println!("命令: {cmd}");
+    match check(&cmd) {
+        CmdVerdict::Allow => {
+            println!("判定 ALLOW  允许执行");
+            ExitCode::SUCCESS
+        }
+        CmdVerdict::Review(r) => {
+            println!("判定 REVIEW  需人工确认（命中规则: {r}）");
+            ExitCode::from(3)
+        }
+        CmdVerdict::Block(r) => {
+            println!("判定 BLOCK  已拦截（命中规则: {r}）");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn cmd_seal(args: &[String]) -> ExitCode {
