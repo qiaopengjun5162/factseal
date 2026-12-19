@@ -63,6 +63,10 @@ guard-e2e:
 pure-shell:
 	node web/pure_shell_check.mjs
 
+# 架构门禁：核心零依赖 / web-wasm 仅 wasm-bindgen / 核心不依赖服务层
+check-arch:
+	bash scripts/check_arch.sh
+
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
 	cd web && python3 -m http.server 8765
@@ -90,7 +94,7 @@ typos:
 check: fmt-check typos clippy test parity e2e golden web-test guard-e2e
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
-full: build test parity e2e golden web-test guard-e2e pure-shell
+full: build test parity e2e golden web-test guard-e2e pure-shell check-arch
 
 # 生成验证证据（跑必过门禁 -> evidence.json）
 evidence:

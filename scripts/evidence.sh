@@ -24,6 +24,7 @@ run three-way-e2e node scripts/e2e_parity.js
 run guard-e2e   bash scripts/guard_e2e.sh
 run web-test    node --test web/web.test.mjs
 run pure-shell  node web/pure_shell_check.mjs
+run check-arch  bash scripts/check_arch.sh
 
 ALLPASS=$([ "$fail" -eq 0 ] && echo true || echo false)
 {
