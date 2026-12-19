@@ -223,6 +223,15 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
     let canon = canonical_op(&op);
     let seal = factseal_evidence::seal(canon.as_bytes()).0;
     let d = decide(&op);
+    if args.iter().any(|a| a == "--json") {
+        let tag = match &d {
+            factseal_core::gate::Decision::Allow => "allow",
+            factseal_core::gate::Decision::Block(_) => "block",
+            factseal_core::gate::Decision::Review(_) => "review",
+        };
+        println!("{}", receipt_json(&op, factseal_evidence::SEAL_ALGO_V1, &seal, tag, &d.to_string()));
+        return ExitCode::SUCCESS;
+    }
 
     println!("================ 判定收据 (Receipt) ================");
     println!(
@@ -489,4 +498,26 @@ fn parse_csv(text: &str) -> Claim {
         declared_fields,
         sample_rows,
     }
+}
+
+/// 结构化收据 JSON（便于程序消费）。
+fn receipt_json(
+    op: &factseal_core::gate::OperationRequest,
+    algo: &str,
+    seal: &str,
+    tag: &str,
+    decision: &str,
+) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+    format!(
+        "{{\"operation\":{{\"op\":\"{}\",\"amount_cents\":{},\"contains_pii\":{},\"channel\":\"{}\"}},\"verdict\":\"{}\",\"decision\":\"{}\",\"seal\":{{\"algo\":\"{}\",\"sha256\":\"{}\"}},\"proven\":[\"纯函数内核确定\",\"Kani 证内核 total\",\"Lean 独立规格+穷举对账\",\"封签 SHA-256 可复算\"],\"assumed\":[\"规则由合规官/法务给出\",\"执行前钩子被调用、AI 未绕过\"],\"not_covered\":[\"规则现实正确性\",\"工具链自身缺陷\"]}}",
+        op.kind.as_str(),
+        op.amount_cents,
+        op.contains_pii,
+        esc(&op.channel),
+        tag,
+        esc(decision),
+        algo,
+        seal
+    )
 }

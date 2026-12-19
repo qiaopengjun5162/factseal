@@ -220,7 +220,10 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
     let d = decide(&op);
     let canon = factseal_core::gate::canonical_op(&op);
     let s = seal(canon.as_bytes()).0;
-    let text = format!("{} | seal={}:{}", d, factseal_evidence::SEAL_ALGO_V1, s);
+    let text = format!(
+        "{} | seal={}:{}\n收据 Receipt — 已机械验证[内核确定·Kani total·Lean 对账·封签可复算] | 依赖假设[规则由人给出·钩子被调用] | 不覆盖[规则现实正确性·工具链 bug]",
+        d, factseal_evidence::SEAL_ALGO_V1, s
+    );
     let blocked = matches!(d, Decision::Block(_));
     format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":{}}}],\"isError\":{}}}}}",
