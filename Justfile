@@ -44,6 +44,10 @@ e2e:
 golden:
 	cargo test -p factseal-cli --offline --test golden_decisions
 
+# 前端逻辑测试（WASM 判定 / canonical 封签 / fail-closed）
+web-test:
+	node --test web/web.test.mjs
+
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
 	cd web && python3 -m http.server 8765
@@ -64,10 +68,10 @@ clippy:
 	cargo clippy --workspace --all-targets   # unwrap/expect/panic 仅告警（warn 级），不阻断
 
 # 一键本地门禁（push 前）
-check: fmt-check clippy test parity e2e golden
+check: fmt-check clippy test parity e2e golden web-test
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
-full: build test parity e2e golden
+full: build test parity e2e golden web-test
 
 # 生成验证证据（跑必过门禁 -> evidence.json）
 evidence:
