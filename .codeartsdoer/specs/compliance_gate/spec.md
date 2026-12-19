@@ -965,6 +965,91 @@ CODEARTS --> GATE : 交付已证明策略/机器可读证明 receipt
 
 ---
 
+## 5.16 借鉴 percolator-lean 的证明纪律增补（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `aeyakovenko/percolator-lean`（Lean4 → sBPF 永续 DEX 形式化源仓库）的候选**形式化纪律**逐条评估后的取舍结论。与 §5.12–§5.15 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（12.x / 20.3 / 16.x）内「新增 / 补强 / 无需采纳」，不另起平行体系。
+> **重要边界（务必贯穿）**：percolator-lean 的核心产物是「Lean 模型 → 经 ELF bridge 桥接到 sBPF 字节码」的全栈形式化 + 大规模证明栈重构；factseal 的证明形态是 **Lean 独立规格（只写 Bool 语义、不引 Rust）+ Kani 有界模型检查 + 穷举对账 + 三端逐字节 golden**，**不做 Lean→code 编译、无 ELF bridge、无链上/经济假设**。故**只借其"证明纪律与诚实标注结构"，不搬其工具链、不做 Lean→sBPF 桥接、不引链上经济语义**；凡属 percolator-lean 专属编译桥接或历史证明栈瘦身收益者，一律**拒绝或判 moot**（见 §5.16.3）。
+> **已覆盖的事实（避免重复造轮子，务必回指）**：factseal **已经**从 svm-antt / percolator-antt 移植了证明链分层与量化范围（`docs/PROOF_CHAIN.md` + `ProofReceipt.proof_chain[]`，12.7）、无洞·无未登记公理一键门禁（`scripts/proof_honesty.sh` + `proof-manifest.json`，12.8）、intractable gap 机读登记（`proofs/gaps.json`，12.10）、`simplifications[]` 简化清单（12.1/5.7）、四层证据台账（`proofs/{promises,ledger,kani_results}.tsv`，12.x）、证明进度路线图（12.9）。**percolator-lean 的多条纪律（L3 gap 列表、L5 证明栈分层、L6 假设与证明分离、L7 forward 方向）已被上述产物覆盖**，本节只增补"尚未覆盖的诚实标注维度与组件边界"，已覆盖项一律回指，不重造。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝**——与 §5.12–§5.15 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳（业务逻辑全在 Rust/WASM）；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；percolator-lean **专属编译桥接/历史瘦身**判"拒绝/moot"，**诚实标注与组件边界方法论**层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.16.1 判定总表（来源 → 纪律 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移纪律 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| L1 | percolator-lean | **每条承诺显式强度标签**：Model（对模型）/ Compiled（对编译码）/ Conditional（条件成立）/ Arithmetic（算术事实），在承诺处即标强度 | **适配后采纳（轻量·增补列）** | 现有 `promises.tsv` 已有 `level`(kernel/spec/system/rule)+`status`(PROVED/TESTED/HEURISTIC/ASSUMED)、`PROOF_CHAIN` 已有 `quantification.scope`(forall_inputs/exhaustive_domain/bounded_model/sampled)（回指）；但**缺"对模型 vs 对编译码 vs 条件 vs 算术"这一正交强度维度**，致"model 层 PROVED"易被误读为"编译产物层也已证"。增补 `strength` 列，与 level/status/quantification 并列不替代 | 12.11（新增·承诺元数据列）、12.1/12.7/20.3（补强） |
+| L2 | percolator-lean | **逐程序 blast radius**：每个程序"能破坏什么 / 不能破坏什么"，并链接 proof boundary（权威边界） | **适配后采纳（真增补）** | `HONESTY_MATRIX.md`（20.3）按**能力**列"诚实边界（不保证什么）"，**缺按"组件/程序"的权威边界**：core/evidence/service/web/mcp/cli/storage 各自被攻破/出错时"最坏能破坏什么、因隔离而不能破坏什么"未成表。补一份组件级 blast radius（链接 PROOF_CHAIN 层 / gaps id / PO id），是红线②⑥的结构化增强 | 20.3（补强·增"组件 blast radius"）、16.x（各组件边界证据）、12.12（可选·机读 `blast_radius.json`） |
+| L3 | percolator-lean | **Known proof gaps 显式列表**：哪些未证、为何、影响 | **已覆盖（回指）** | `proofs/gaps.json`（`id/area/reason/impact/owner/fallback`，`status=gapped-not-proved`）+ `scripts/gaps_check.py` + 12.10 已实现；`docs/KANI.md` §4 文字层另声明 intractable 路径。语义与 L3 等价 | 12.10、20.3（回指，勿重造） |
+| L4 | percolator-lean | **typed hygiene**：定理只依赖核心公理白名单 `[propext, Classical.choice, Quot.sound]`，构建期审计 | **适配后采纳（12.8 增补）** | 现有 `proof_honesty.sh` 只做"`lean/` 源码无 `axiom` 声明 ⊆ `allowed_axioms`"的**语法层**检查；**缺"每条定理的传递公理依赖集 ⊆ 内核白名单"的语义层审计**（Lean `#print axioms`）。增补 `allowed_kernel_axioms` 白名单 + 一步 axiom-audit（Lean CLI 自带、零外部依赖、断网可用），把"无 axiom 声明"升级为"定理确实不依赖白名单外公理" | 12.8（增补·`allowed_kernel_axioms` + `--axioms-deep` 步）、20.3 |
+| L5 | percolator-lean | **proof stack 分层 + 自上而下审计入口（PromiseMasterIndex）+ 证明栈瘦身（9.8x）** | **分层/审计入口已覆盖（回指）；瘦身拒绝（moot）** | 分层已由 `PROOF_CHAIN`（12.7，L0–L5 每层工具/量化/per）覆盖；"自上而下从承诺下钻到证据"已由 `proofs/{promises,ledger}` 三方追溯（`proof_check.py`）+ `ROADMAP`（12.9）提供，等价 PromiseMasterIndex。**9.8x 瘦身**是 percolator-lean 历史大规模冗余证明栈的重构收益，factseal 证明栈规模小、无对应冗余，"瘦身"无对象 → moot | 12.7 / 12.9（回指）；瘦身见 X-LEAN-2 |
+| L6 | percolator-lean | **共享假设/部署校验与证明分离**：经济假设、诚实 keeper、诚实 oracle、对手方；deployment verification 是另一件事 | **已覆盖（回指）+ 领域特定假设 moot** | `§4 TCB` + `§4.3 明确不覆盖` + receipt `proven/assumed/not_covered` 三栏 + `HONESTY_MATRIX` + `simplifications[]` S1–S7 已把"假设 / 证明 / 不覆盖"分栏；deployment verification 与证明分层已由 §5.15 `R-PCLI-2`（preflight 校验 proof 未 stale 但独立于证明层）覆盖。**经济假设/诚实 keeper/oracle/对手方**属链上永续 DEX 专属、factseal 无链无托管，**moot** | §4、12.1、20.3、§5.15（回指）；L6 专属假设 moot |
+| L7 | percolator-lean | **forward existence 定理**：关键交易"能成功"的构造性存在（区别 backward"成功则检查了"） | **已覆盖（部分·回指）+ 轻量方向标签（并入 L1）** | factseal 判定内核的 **allow 承诺**（P2「退款不超上限必放行」、P4「导出不含 PII 必放行」、P7「白名单操作判定放行」）即 forward existence 的**判定形态**（合规输入必得 allow 结论），已由 Lean 全称 + Kani + 对账覆盖；补一个 `direction: forward\|backward` 标签使方向显式（与 L1 `strength` 同处增补） | 12.11（并入 L1 增补列）、12.1/12.7/20.3 |
+| L8 | percolator-lean | **ELF bridges conditional on compiler artifacts**：Lean 模型经 ELF bridge 桥接到编译字节码、且不在 Lean 内实例化 | **拒绝（moot·领域不符）** | factseal **不做 Lean→code 编译、无 Lean→sBPF ELF bridge**；其"编译产物一致性"由 WASM 产物 `sha256`（16.2 integrity.json）+ 三端逐字节 golden（20.2）覆盖，属**产物比对**而非"Lean ELF bridge 形式化"。引入 ELF bridge 需外部编译链、破坏红线①，且与 factseal 证明形态（Lean 独立规格 + Kani 有界）领域不符 → 拒绝 | —（拒绝，见 X-LEAN-1） |
+
+> 统计：**适配后采纳 3 项**（L1 强度标签、L2 组件 blast radius、L4 定理级公理审计）、**已覆盖 4 项**（L3 gaps、L5 分层/审计入口、L6 假设-证明分离、L7 forward 方向）、**拒绝/moot 2 项**（L5 瘦身 9.8x、L8 ELF bridge）。
+
+### 5.16.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**证据期台账/文档/门禁脚本层**产物，不进 `core`/`evidence` 运行时依赖。
+
+**R-LEAN-1 承诺强度标签 + 方向标签（与 level/status/quantification 正交并列）** `[适配 · 来自 L1 强度标签 + L7 方向]` → 映射 12.11（新增）、12.1/12.7/20.3（补强）
+- 每条用户承诺（`proofs/promises.tsv` 一行）**必须**显式标注两枚元数据，且与既有 `level`/`status`/`quantification.scope` **正交并列、不互相替代**：
+  - **`strength`（强度，四选一）**：`model`（承诺针对 Lean 独立模型语义成立）/ `compiled`（承诺针对**编译产物**——native 二进制或 WASM——成立，当前仅 golden/逐字节 **sampled** 级，不得标 `PROVED` 冒充编译码层已证）/ `conditional`（承诺仅在显式前置假设或证明义务 PO 成立时才成立，**必须**引用有效 `PO id` 或 `gaps id`）/ `arithmetic`（纯算术/无溢出/无 panic 事实）。
+  - **`direction`（方向，二选一）**：`forward`（存在性/可放行——"合规输入必被放行"）/ `backward`（安全性——"非法输入必被拦/成功则检查过"）。
+- **强制诚实**：当某承诺由 `model` 层证成、但 `compiled` 层仅 `sampled` 时，**必须同时呈现两强度**（如 `model=PROVED / compiled=sampled`），**禁止**把"model 层 PROVED"对外表述为"编译产物层也已证明"。
+- a. 验收条件：每条承诺 `strength` 与 `direction` 均非空且取值合法；`strength=conditional` 的承诺必引用存在的 `PO id`/`gaps id`（引用不存在 → 门禁红）；把 `compiled=sampled` 的承诺对外表述为"编译码层已证" → 文档诚实性判违规；`direction` 与承诺语义矛盾（如把"必被拦"标 forward）→ 审阅判违规。
+
+**R-LEAN-2 逐组件 blast radius 权威边界表（能/不能破坏什么 + proof boundary 链接）** `[适配 · 来自 L2 blast radius]` → 映射 20.3（补强）、16.x（各组件边界证据）、12.12（可选·机读）
+- 系统**必须**维护一份**逐组件 blast radius 权威边界表**，对每个部署组件——`core` / `evidence` / `service` / `web(WASM)` / `mcp` / `cli` / `storage`——显式给出三栏：
+  1. **能破坏什么**（若该组件被攻破/实现出错/配置错误，**最坏**可影响哪些判定、封签、留痕、数据一致性）；
+  2. **不能破坏什么**（因架构隔离而**不可逾越**的边界，例如：`web`/`mcp`/`cli` 均不能自行决定判定或封签、必须同源于 `core`；`service` 不能篡改 `core` 判定语义或 `evidence` 封签算法；`storage` 不能改变 `evidence::chain::verify` 的链校验结论）；
+  3. **proof boundary 链接**（指向 `PROOF_CHAIN` 层号（L0–L5）/ `gaps.json` id / `po.json` id / `HONESTY_MATRIX` 行），使"该组件的保证/假设/不覆盖"可一键下钻到证据。
+- 该表与 `HONESTY_MATRIX`（按"能力"列边界）**互补**：前者按**组件**、后者按**能力**，二者交叉覆盖；且**必须**与红线②一致——声明"任一前端/工具端都不能各自决定判定，判定唯一权威在 `core`"。
+- a. 验收条件：7 个组件三栏齐备；每条 proof boundary 链接可达（引用的层号/gap id/PO id 实际存在，悬空 → 文档门禁红）；缺任一组件 → 文档门禁红；构造"web 端 JS 自行判定绕过 WASM/core"或"service 改写封签算法"的描述 → 判违规（与 blast radius 声明的"不能破坏"矛盾 → 说明声明未被遵守）。
+
+**R-LEAN-3 定理级公理依赖白名单审计（12.8 增补）** `[适配 · 来自 L4 typed hygiene]` → 映射 12.8（增补）、20.3
+- 形式化一键门禁（`scripts/proof_honesty.sh`）须在既有"`lean/` 源码无 `axiom` 声明 ⊆ `allowed_axioms`"之上，**增补定理级**公理依赖审计：对 `lean/` 中每条被 `ledger` 引用/被声明的定理，取其**传递公理依赖集**（Lean `#print axioms <theorem>`），断言该集合 ⊆ `proof-manifest.json` 声明的**内核公理白名单 `allowed_kernel_axioms`**（默认 `["propext", "Classical.choice", "Quot.sound"]`）。
+- 任一不在白名单的公理出现即**非零退出、CI 红**，尤其：`sorryAx`（假证明残留）、`Lean.ofReduceBool`（`native_decide` 引入）、以及任何自定义 `axiom`。`native_decide`/`bv_decide` 若被使用，其引入公理（如 `Lean.ofReduceBool`）**必须**在 `allowed_trusted_extensions` 中**显式登记**、否则 fail-closed；默认尽量不用。
+- 审计须用 **Lean 自身 CLI**（`lake env lean` 跑 `#print axioms` 脚本）完成，**零外部工具、断网可 build**（`lean-toolchain` 已锁、属既有 TCB）；作为 `proof_honesty.sh` 聚合的一步，失败即门禁红，并配 `--selftest` 变异体。
+- 诚实口径：白名单公理（propext/Classical.choice/Quot.sound）为 **Lean 内核标准公理**，属 TCB 工具链；本审计只保证"定理不依赖**额外**公理或 `sorryAx`"，**不**证公理本身真伪（后者在 TCB）。
+- a. 验收条件：注入一条依赖非白名单公理的定理 → `proof_honesty.sh` exit≠0 且 CI 红；某定理依赖集 ⊆ {propext, Classical.choice, Quot.sound} → 通过；用 `native_decide` 而未登记 `Lean.ofReduceBool` → 红；`--selftest` 造"定理额外依赖某 axiom"变异体 → 门禁必红。
+
+### 5.16.3 拒绝项与理由（含红线依据）
+
+**X-LEAN-1 拒绝：Lean→sBPF ELF bridge / 在 Lean 内实例化编译产物**（来自 percolator-lean L8）
+- 理由：①factseal 的证明形态是 **Lean 独立规格 + Kani 有界 + 穷举对账 + 三端逐字节 golden**，**不做 Lean→code 编译**，不存在"模型经 ELF bridge 落到字节码"的链路；②引入 ELF bridge 需外部编译/桥接工具链，**破坏红线①「断网可 build / 零依赖」**，且把 TCB 外扩到不可自持的桥接器；③factseal 的"编译产物一致性"已由 **WASM 产物 sha256（16.2 `web/integrity.json`）+ 三端逐字节（20.2）** 以**产物比对**方式覆盖，与"Lean ELF bridge 形式化"目标不同、无需照搬。**只借其"编译码强度须显式标注"的诚实纪律（L1 的 `compiled` 标签），不引 ELF bridge 机制**。
+
+**X-LEAN-2 拒绝 / 不适用：证明栈"瘦身 9.8x"**（来自 percolator-lean L5）
+- 理由：percolator-lean 的"证明栈大幅瘦身（9.8x）"是其**历史上积累的大量冗余/重复证明**经 master index 重构后的收益量化；factseal 证明栈规模本就**精简可控**（12 条 Kani harness + 有限 Lean 定理 + 一张对账表，见 `proofs/ledger.tsv`），**不存在可压缩 9.8x 的冗余**，"瘦身"无对象（**moot**）。本项不单列任务；L5 真正可借的"分层 + 自上而下审计入口"已由 `PROOF_CHAIN`（12.7）+ `proof_check.py` 三方追溯 + `ROADMAP`（12.9）覆盖（回指）。
+
+### 5.16.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| percolator-lean 纪律 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| Known proof gaps 显式列表（L3） | `proofs/gaps.json`（`id/area/reason/impact/owner/fallback` + `status=gapped-not-proved`）+ `gaps_check.py`；`docs/KANI.md` §4 文字层 intractable | 12.10、20.3 | **已覆盖，勿重造** |
+| proof stack 分层 + 自上而下审计入口（L5 主体） | `docs/PROOF_CHAIN.md`（L0–L5 每层工具/量化范围/per）+ `ProofReceipt.proof_chain[]`；`proof_check.py` 承诺→ledger→源码三方追溯（等价 master index）；`ROADMAP.md`（12.9） | 12.7、12.9、12.2 | **已覆盖**（瘦身见 X-LEAN-2 moot） |
+| 共享假设/部署校验与证明分离（L6） | `§4 TCB` + `§4.3 明确不覆盖` + receipt `proven/assumed/not_covered` 三栏 + `HONESTY_MATRIX` + `simplifications[]` S1–S7；deployment 层分离见 §5.15 `R-PCLI-2` | §4、12.1、20.3、§5.15 | **已覆盖**（经济/keeper/oracle/对手方假设链专属 → moot） |
+| forward existence 定理（L7） | 判定内核 allow 承诺：P2「退款不超上限必放行」、P4「不含 PII 必放行」、P7「白名单操作放行」——即"合规输入必得 allow"的判定形态，Lean 全称 + Kani + 对账覆盖 | 12.x（P2/P4/P7）、10.x | **已覆盖（部分）**（方向标签并入 R-LEAN-1） |
+| 承诺强度标签 Model/Compiled/Conditional/Arithmetic（L1） | `promises.tsv` `level`+`status`、`PROOF_CHAIN` `quantification.scope` 已承载"分层/状态/量化"三轴 | 12.7、5.7、20.3 | **部分已覆盖**（缺正交强度维度 → R-LEAN-1 增补 `strength` 列） |
+
+### 5.16.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build / 可编 WASM）：R-LEAN-1/2 为台账与文档字段（证据期产物），R-LEAN-3 的 axiom-audit 用 **Lean 自身 CLI（`lean-toolchain` 已锁、属既有 TCB）、零外部工具、断网可用**，全部**不进 `core`/`evidence` 运行时依赖**；**拒绝** ELF bridge（X-LEAN-1，外部编译链）。→ 不破。
+- 红线②（三端同判定同封签）：本组只强化"承诺强度/组件边界/公理审计"的**声明与核对**，不改 `core::decide`/`canonical_op`/`evidence` 语义；R-LEAN-2 的 blast radius **显式声明**"web/mcp/cli 不得各自决定判定、唯一权威在 core"，**强化**同源。→ 不破且增强。
+- 红线③（封签唯一权威 / 零 panic）：R-LEAN-3 的定理级公理审计**强化**证明可信度、防 `sorryAx`/额外公理假绿；脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：R-LEAN-2 明确 web 为纯壳、不能破坏判定权威；本组不涉前端业务逻辑。→ 不破。
+- 红线⑤（fail-closed）：`strength=conditional` 引用悬空 PO/gap → 红；axiom-audit 失败 → 门禁红；blast radius 缺组件/悬空链接 → 文档门禁红；无"默认通过"路径。→ 增强。
+- 红线⑥（诚实边界）：**本组核心即强化红线⑥**——强度标签杜绝"模型层=编译码层"夸大、组件 blast radius 摊开"能/不能破坏"、定理级公理审计杜绝"用了额外公理却称无公理"。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **L1 强度标签落地形态**：仅作 `ProofReceipt` 证据期字段，还是同时作为 `promises.tsv` **新增列并由门禁强制每行非空**？**推荐"两者都要"**（`promises.tsv` 新增 `strength`/`direction` 列 + receipt 同步），由 `proof_check.py` 强制非空与取值合法，先文档后转硬门禁。
+2. **L2 blast radius 的载体**：独立 `docs/BLAST_RADIUS.md` + 机读 `proofs/blast_radius.json`，还是**并入 `HONESTY_MATRIX.md` 增"组件 blast radius"分节**？**推荐独立成文 + 20.3 引用**（按组件维度展开更清晰，且不挤压按能力的现有矩阵），机读清单可选（12.12）。
+3. **L4 axiom-audit 的严格度与时机**：是否**现在就做**定理级 `#print axioms` 审计（需 Lean 装、每条定理跑一次，CI 略慢但断网可用），以及 `native_decide`/`bv_decide` 引入的 `Lean.ofReduceBool` 是**纳入白名单显式登记**还是**禁止使用**？**推荐"纯内核公理白名单（propext/Classical.choice/Quot.sound）+ 若用 trusted extension 则显式登记其公理、默认不用"**；审计先作为 `proof_honesty.sh` 的 warn→再转硬门禁。
+
+---
+
 # 6. 核心能力
 
 > 本章按业务功能模块组织。每模块标题后标状态：`[P0 已实现]` 为基线；`[P1]`…`[P5]` 为增量。业务规则用规范用语 + 验收条件（触发场景 → 预期行为）。
