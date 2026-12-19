@@ -76,6 +76,20 @@ SIMPLIFICATIONS = [
 ]
 
 
+
+
+def promise_strength():
+    p = ROOT / "proofs/promise_strength.tsv"
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines()[1:]:
+        c = line.split("\t")
+        if len(c) >= 3 and c[0].strip():
+            out.append({"id": c[0].strip(), "strength": c[1].strip(), "direction": c[2].strip()})
+    return out
+
+
 def build():
     manifest = ROOT / "proof-manifest.json"
     manifest_hash = hashlib.sha256(manifest.read_bytes()).hexdigest() if manifest.exists() else ""
@@ -87,6 +101,7 @@ def build():
         "proof_tool_version": tool_version(),
         "proof_chain": proof_chain(),
         "simplifications": SIMPLIFICATIONS,
+        "promise_strength": promise_strength(),
         "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale",
     }
 

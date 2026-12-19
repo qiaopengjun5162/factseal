@@ -104,5 +104,127 @@
     "L4/L5 为 golden/样例级验证，非穷举全称",
     "SHA-256 实现与 DB 引擎语义作为 trusted base"
   ],
+  "promise_strength": [
+    {
+      "id": "P1",
+      "strength": "model",
+      "direction": "both"
+    },
+    {
+      "id": "P2",
+      "strength": "model",
+      "direction": "forward"
+    },
+    {
+      "id": "P3",
+      "strength": "model",
+      "direction": "both"
+    },
+    {
+      "id": "P4",
+      "strength": "model",
+      "direction": "forward"
+    },
+    {
+      "id": "P5",
+      "strength": "model",
+      "direction": "forward"
+    },
+    {
+      "id": "P6",
+      "strength": "model",
+      "direction": "forward"
+    },
+    {
+      "id": "P7",
+      "strength": "model",
+      "direction": "forward"
+    },
+    {
+      "id": "P8",
+      "strength": "model",
+      "direction": "both"
+    },
+    {
+      "id": "P9",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P10",
+      "strength": "model",
+      "direction": "both"
+    },
+    {
+      "id": "P11",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P12",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P13",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P14",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P15",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P16",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P17",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P18",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P19",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P20",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P21",
+      "strength": "heuristic",
+      "direction": "both"
+    },
+    {
+      "id": "P22",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P23",
+      "strength": "tested",
+      "direction": "both"
+    },
+    {
+      "id": "P24",
+      "strength": "model",
+      "direction": "both"
+    }
+  ],
   "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale"
 }

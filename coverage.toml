@@ -96,3 +96,8 @@ enforced_by = "scripts/registry_check.py"
 gate = "provenance"
 negative = "篡改 provenance 的 cargo_lock/toolchain/registry 或 receipt source_hash → verify 失败"
 enforced_by = "scripts/provenance.py"
+
+[[coverage]]
+gate = "promise-strength"
+negative = "删除某承诺的 strength/direction 或写非法值/漏标 id → promise_strength_check 失败"
+enforced_by = "scripts/promise_strength_check.py"

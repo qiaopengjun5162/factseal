@@ -157,3 +157,11 @@ cmd = "python3 scripts/provenance.py verify"
 stage = "both"
 scope = "all-files"
 required = true
+
+[[gate]]
+name = "promise-strength"
+desc = "承诺强度/方向标签齐全（12.11）：覆盖 promises 全 id，strength/direction 非空合法"
+cmd = "python3 scripts/promise_strength_check.py"
+stage = "both"
+scope = "all-files"
+required = true
