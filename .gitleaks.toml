@@ -1,0 +1,12 @@
+# factseal secret 扫描配置（借鉴 MoonPub）。wasm/target 二进制会误报 private-key，排除。
+title = "factseal"
+[extend]
+useDefault = true
+
+[allowlist]
+paths = [
+  '''web/pkg/.*''',
+  '''web/pkg-node/.*''',
+  '''target/.*''',
+  '''.*\.wasm''',
+]
