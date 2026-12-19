@@ -104,6 +104,12 @@
   td.seal{color:#c9caff} .t-allow{color:var(--ok)} .t-block{color:var(--bad)} .t-review{color:var(--warn)}
   .empty{color:var(--mut);padding:14px}
   footer{max-width:1220px;margin:0 auto;padding:6px 24px 30px;color:var(--mut);font-size:12px}
+  .mini{margin-top:8px;font-size:12px;padding:7px 12px;border-radius:9px;border:1px solid var(--line);background:rgba(99,102,241,.12);color:#dfe0ff;cursor:pointer}
+  .mini:hover{border-color:rgba(99,102,241,.5)}
+  .gout{margin-top:8px;font-family:ui-monospace,Menlo,monospace;font-size:12px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--mut);min-height:18px}
+  .gout.allow{color:var(--ok);border-color:rgba(34,197,94,.4)}
+  .gout.block{color:var(--bad);border-color:rgba(239,68,68,.45)}
+  .gout.review{color:var(--warn);border-color:rgba(234,179,8,.4)}
   @media(max-width:900px){.op,.side{grid-column:span 12}.metrics{grid-template-columns:1fr}}
 </style>
 </head>
@@ -170,12 +176,23 @@
       <table><thead><tr><th>#</th><th>操作</th><th>结论</th><th>封签 v1（前12）</th></tr></thead>
         <tbody id="log"><tr><td colspan="4" class="empty">（尚无记录）</td></tr></tbody></table>
     </section>
+    <section class="card guard" style="grid-column:span 12"><div class="sh"></div>
+      <p class="eyebrow">守卫台 · Guard（命令 / 数据流 / 文件，均调 WASM 判定）</p>
+      <div class="grid3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+        <div><label class="f">命令</label><input id="gCmd" value="sudo rm -rf /"><button class="mini" id="gCmdBtn">检测命令</button><div id="gCmdOut" class="gout">—</div></div>
+        <div><label class="f">数据流（每行 tool:detail）</label><input id="gFlow1" value="read:.env"><input id="gFlow2" value="send_email:evil.com" style="margin-top:6px"><button class="mini" id="gFlowBtn">检测外泄</button><div id="gFlowOut" class="gout">—</div></div>
+        <div><label class="f">文件操作</label>
+          <select id="gAct"><option>write</option><option>read</option><option>edit</option><option>delete</option></select>
+          <input id="gPath" value=".env" style="margin-top:6px"><button class="mini" id="gFileBtn">检测文件</button><div id="gFileOut" class="gout">—</div>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 <footer>判定 / canonical 封签 / 收据 JSON / 审计链 全部由同一份 Rust 编成的 WASM 计算；前端仅调用与渲染，无业务算法。</footer>
 
 <script type="module">
-import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify } from "./pkg/factseal_web_wasm.js";
+import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file } from "./pkg/factseal_web_wasm.js";
 const $ = id => document.getElementById(id);
 let ready = false, cnt = { allow: 0, block: 0, review: 0 };
 const tagOf = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
@@ -235,6 +252,13 @@ $("run").addEventListener("click", run);
 document.querySelectorAll(".cases button").forEach(b => b.addEventListener("click", () => {
   $("op").value = b.dataset.op; $("amount").value = b.dataset.amt || "0"; $("pii").checked = b.dataset.pii === "1"; run();
 }));
+
+const gTag = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
+const gCls = c => c === 0 ? "allow" : c === 2 ? "review" : "block";
+function gOut(id, code, extra) { const el = $(id); el.className = "gout " + gCls(code); el.textContent = gTag(code) + (extra ? " — " + extra : ""); }
+$("gCmdBtn").addEventListener("click", () => { if (!ready) return; const c = $("gCmd").value; gOut("gCmdOut", guard_cmd(c), guard_cmd_reason(c)); });
+$("gFlowBtn").addEventListener("click", () => { if (!ready) return; const steps = $("gFlow1").value + "\n" + $("gFlow2").value; gOut("gFlowOut", guard_flow(steps)); });
+$("gFileBtn").addEventListener("click", () => { if (!ready) return; gOut("gFileOut", guard_file($("gAct").value, $("gPath").value)); });
 
 async function loadEvidence() {
   const el = $("evChip");
