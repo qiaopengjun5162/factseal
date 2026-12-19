@@ -262,6 +262,27 @@ fn check_segment(seg: &str) -> CmdVerdict {
     CmdVerdict::Allow
 }
 
+/// 数据化规则扩展（13.4）：在既有 `check` 之上叠加 data 规则，取最坏；坏数据→Block(fail-closed)。
+pub fn check_with_rules(cmd: &str) -> CmdVerdict {
+    let mut worst = check(cmd);
+    let rules = match crate::rules::embedded() {
+        Ok(r) => r,
+        Err(e) => return CmdVerdict::Block(format!("rules-load-failed:{e}")),
+    };
+    for r in rules {
+        if cmd.contains(&r.needle) {
+            let v = match r.verdict {
+                crate::rules::RuleVerdict::Block => CmdVerdict::Block(format!("rule:{}", r.id)),
+                crate::rules::RuleVerdict::Review => CmdVerdict::Review(format!("rule:{}", r.id)),
+            };
+            if v.rank() > worst.rank() {
+                worst = v;
+            }
+        }
+    }
+    worst
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,7 @@
 {
   "policy_version": "1",
-  "source_hash": "ab2ba32f0e925cbc42e2663f57842b01b68ef21a0dbdfbb98004cbe144374ea1",
-  "rule_set_hash": "e9a787f5e732389e4cf74f11b3b4dd47195ec704bc87e0b32e58116ce1e4d251",
+  "source_hash": "37bc7cc933a652cb8bc3b560aedba04ca2634b1f2e13cabf54569337ee5ac66e",
+  "rule_set_hash": "acb2b3a75f9c51a469c0f94394535536ccc6e9d8905c5a9aeab0cb2c6d46a80a",
   "manifest_hash": "64299f8cc003c6f703da1dad0b9c6f3513728046a898222a27906be64c047f78",
   "proof_tool_version": {
     "lean": "leanprover/lean4:v4.27.0",

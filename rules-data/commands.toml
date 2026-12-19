@@ -1,0 +1,17 @@
+# 数据化危险命令规则库（13.1）。零依赖极简 TOML 子集：仅 [[rule]] + id/needle/verdict。
+# 通过 cmdguard::check_with_rules 生效（叠加在既有 check 之上，取最坏）；坏数据 fail-closed。
+
+[[rule]]
+id = "R-shutdown"
+needle = "shutdown"
+verdict = "block"
+
+[[rule]]
+id = "R-mkfs"
+needle = "mkfs"
+verdict = "block"
+
+[[rule]]
+id = "R-dd-dev"
+needle = "dd if="
+verdict = "review"

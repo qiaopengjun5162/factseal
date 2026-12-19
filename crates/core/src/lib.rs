@@ -12,6 +12,7 @@ pub mod media;
 pub mod policy;
 pub mod receipt;
 pub mod redact;
+pub mod rules;
 
 // 一、数据集体检：声明字段数 vs 实际列数（原有能力）
 // ============================================================

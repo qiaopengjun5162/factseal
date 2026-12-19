@@ -2,24 +2,27 @@
 
 | 指标 | 值 |
 |---|---|
-| 源码 pub fn 总数 | 24 |
+| 源码 pub fn 总数 | 27 |
 | 在证据中出现的 | 9 |
-| 未出现的（可达性待审候选） | 15 |
+| 未出现的（可达性待审候选） | 18 |
 
 > 启发式线索，非精确调用图。未出现者需人工判断是否有 harness/测试覆盖。
 
 待审候选（前 30）：
 
 - `check_file`
+- `check_with_rules`
 - `decide_with_policy`
 - `decision_tag`
 - `default_audit_rules`
 - `default_rules`
+- `embedded`
 - `has_metadata`
 - `is_allow`
 - `is_block`
 - `is_review`
 - `parse`
+- `parse_rules`
 - `receipt_json`
 - `redact`
 - `redact_url`
@@ -29,20 +32,23 @@
 <!-- reachability:begin -->
 ```json
 {
-  "public_fns": 24,
+  "public_fns": 27,
   "referenced": 9,
-  "unreferenced_count": 15,
+  "unreferenced_count": 18,
   "unreferenced": [
     "check_file",
+    "check_with_rules",
     "decide_with_policy",
     "decision_tag",
     "default_audit_rules",
     "default_rules",
+    "embedded",
     "has_metadata",
     "is_allow",
     "is_block",
     "is_review",
     "parse",
+    "parse_rules",
     "receipt_json",
     "redact",
     "redact_url",

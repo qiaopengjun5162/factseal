@@ -1,9 +1,9 @@
 {
-  "done": 100,
+  "done": 102,
   "total": 145,
-  "pct": 69.0,
-  "commit": "f4e4d6b",
-  "updated_at": "2026-12-19 23:32",
+  "pct": 70.3,
+  "commit": "ac07f6e",
+  "updated_at": "2026-12-19 23:35",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -85,9 +85,9 @@
     },
     {
       "name": "13. P4-① 危险命令规则库数据化（`cmdguard` 改造）",
-      "done": 2,
+      "done": 4,
       "total": 4,
-      "pct": 50.0
+      "pct": 100.0
     },
     {
       "name": "14. P4-② 跨会话行为追踪（`flow-state`，承接 guard-flow）",
