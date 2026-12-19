@@ -28,6 +28,7 @@
   <pre id="out"></pre>
   <button id="copy">复制命令</button>
   <script>
+    function shq(v){ return "'" + String(v).replace(/'/g, "'\\''") + "'"; }
     function val(id){ return document.getElementById(id).value; }
     function render(){
       var st = val("storage"), addr = val("addr"), db = val("db"), url = val("url");

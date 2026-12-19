@@ -321,9 +321,15 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
                     op_type = Some(other.to_string());
                     pos = 1;
                 } else if pos == 1 {
-                    if let Ok(v) = other.parse::<i64>() {
-                        amount_yuan = v;
-                        pos = 2;
+                    match other.parse::<i64>() {
+                        Ok(v) => {
+                            amount_yuan = v;
+                            pos = 2;
+                        }
+                        Err(_) => {
+                            eprintln!("金额必须为整数：{other}");
+                            return ExitCode::from(2);
+                        }
                     }
                 }
             }
