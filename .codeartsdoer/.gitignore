@@ -1,0 +1,7 @@
+# 由 agent 工作区生成；仅放行项目交付物（skill / spec），其余忽略
+*
+!.gitignore
+!skills/
+!skills/**
+!specs/
+!specs/**

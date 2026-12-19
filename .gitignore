@@ -21,3 +21,11 @@ lean/.lake/
 id_rsa*
 id_ed25519*
 *.p12
+
+# 保留项目资产（skill / spec）；其余 agent 运行态忽略
+!.codeartsdoer/
+.codeartsdoer/*
+!.codeartsdoer/skills/
+!.codeartsdoer/specs/
+!.codeartsdoer/skills/**
+!.codeartsdoer/specs/**
