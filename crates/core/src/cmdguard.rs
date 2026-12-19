@@ -104,8 +104,19 @@ fn shell_c_inner(s: &str) -> Option<String> {
     None
 }
 
+/// 递归解开 shell -c 的最大深度与命令串长度上限（防不可信输入栈/CPU 放大）。
+const MAX_NORMALIZE_DEPTH: usize = 8;
+const MAX_CMD_LEN: usize = 64 * 1024;
+
 /// 剥离前导包装（sudo / env VAR=.. / nohup / command），并递归解开 shell -c 内层。
 fn normalize(s: &str) -> String {
+    normalize_depth(s, 0)
+}
+
+fn normalize_depth(s: &str, depth: usize) -> String {
+    if depth >= MAX_NORMALIZE_DEPTH || s.len() > MAX_CMD_LEN {
+        return s.trim().to_string();
+    }
     let mut cur = s.trim().to_string();
     loop {
         let low = cur.to_lowercase();
@@ -137,7 +148,7 @@ fn normalize(s: &str) -> String {
             }
         }
         if let Some(inner) = shell_c_inner(&cur) {
-            return normalize(&inner);
+            return normalize_depth(&inner, depth + 1);
         }
         break;
     }
@@ -434,5 +445,17 @@ mod bypass_tests {
     #[test]
     fn benign_base64_encode_allows() {
         assert_eq!(check("base64 file.txt"), CmdVerdict::Allow);
+    }
+}
+
+#[cfg(test)]
+mod norm_depth_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn depth_capped_no_stack_overflow() {
+        let inner = "echo hi";
+        assert_eq!(normalize_depth(inner, MAX_NORMALIZE_DEPTH), inner);
     }
 }
