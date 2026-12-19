@@ -1,0 +1,26 @@
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC",Segoe UI,sans-serif;background:#0f1420;color:#e6ebf5}
+header{padding:22px 28px;border-bottom:1px solid #222c3d}
+h1{margin:0;font-size:20px}h2{font-size:15px;color:#9fb0c8;margin:0 0 12px}.sub{color:#8b9bb4;margin:8px 0 0;font-size:13px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:18px}
+.panel{background:#161d2b;border:1px solid #26324a;border-radius:12px;padding:16px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.presets button{background:#1d2940;color:#cfe0ff;border:1px solid #2f4063;border-radius:8px;padding:8px 10px;cursor:pointer;font-size:13px}
+.presets button:hover{background:#25344f}
+.custom{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.custom label{display:flex;flex-direction:column;font-size:12px;color:#9fb0c8;gap:4px}
+select,input{border-radius:8px;border:1px solid #2f4063;background:#0e1626;color:#e6ebf5;padding:7px}
+.chk{flex-direction:row!important;align-items:center!important}
+#run{background:#3b82f6;color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;font-weight:600}
+#run:hover{background:#2f6fd6}
+.card{border-radius:12px;padding:22px;font-size:22px;font-weight:700;text-align:center;transition:.2s}
+.card.idle{background:#0e1626;color:#5b6a82;font-weight:400;font-size:15px}
+.card.allow{background:#12351f;color:#4ade80;border:1px solid #1f6b3a}
+.card.block{background:#3a1414;color:#f87171;border:1px solid #7f1d1d}
+.card.review{background:#3a2f10;color:#fbbf24;border:1px solid #7c5e10}
+.detail{margin-top:14px;font-size:13px;color:#b9c6da;line-height:1.7;word-break:break-all}
+.detail b{color:#fff}.detail code{background:#0e1626;padding:2px 6px;border-radius:6px;color:#8be9fd}
+.audit{margin:0 18px 18px}.audit ul{list-style:none;padding:0;margin:0}
+.audit li{font-size:12px;color:#b9c6da;border-bottom:1px dashed #26324a;padding:7px 0;word-break:break-all}
+.tag{display:inline-block;min-width:56px;font-weight:700}.tag.allow{color:#4ade80}.tag.block{color:#f87171}.tag.review{color:#fbbf24}
+footer{padding:14px 28px;color:#6b7a92;font-size:12px;border-top:1px solid #222c3d}
+@media(max-width:760px){main{grid-template-columns:1fr}}

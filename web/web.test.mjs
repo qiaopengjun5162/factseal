@@ -1,39 +1,29 @@
-// Web 前端逻辑测试（node --test，jest/playwright 风格）：
-// 覆盖 WASM 判定（边界/负金额）、canonical 封签跨端一致、未知码 fail-closed。
+// 前端纯壳测试（node --test）：WASM(wasm-bindgen) 判定/封签 + 页内无业务算法。
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+const require = createRequire(import.meta.url);
+const wasm = require("./pkg-node/factseal_web_wasm.js");
 
-const wasmUrl = new URL("./factseal_web_wasm.wasm", import.meta.url);
-let wasm;
-test.before(async () => {
-  const { instance } = await WebAssembly.instantiate(readFileSync(wasmUrl), {});
-  wasm = instance.exports;
+test("WASM 判定：阈值边界 / 负金额 / 三态", () => {
+  assert.equal(wasm.gate_decide("refund", 5_000_000n, false), 1);
+  assert.equal(wasm.gate_decide("refund", 1_000_000n, false), 0);
+  assert.equal(wasm.gate_decide("refund", 1_000_001n, false), 1);
+  assert.equal(wasm.gate_decide("export", 0n, true), 1);
+  assert.equal(wasm.gate_decide("rm_rf", 0n, false), 2);
+  assert.equal(wasm.gate_decide("refund", -100n, false), 2);
 });
 
-// 前端 fail-closed 逻辑（与 index.html 的 TAG 一致）
-const TAG = (c) => (c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK");
-// 与 core::gate::canonical_op 逐字一致（不含 channel）
-const canonical = (op, cents, pii) => `factseal-gate/v1|op=${op}|amount_cents=${cents}|pii=${pii ? 1 : 0}`;
-
-test("wasm 判定：阈值边界 / 负金额 / 三态", () => {
-  assert.equal(wasm.gate_decide_code(0, 5_000_000n, 0), 1, "5万退款 block");
-  assert.equal(wasm.gate_decide_code(0, 1_000_000n, 0), 0, "=上限 allow");
-  assert.equal(wasm.gate_decide_code(0, 1_000_001n, 0), 1, "上限+1 block");
-  assert.equal(wasm.gate_decide_code(1, 0n, 1), 1, "含PII导出 block");
-  assert.equal(wasm.gate_decide_code(4, 0n, 0), 2, "未知操作 review");
-  assert.equal(wasm.gate_decide_code(0, -100n, 0), 2, "负金额 review（fail-closed）");
+test("canonical_and_seal 与 CLI 一致（同一操作同封签）", () => {
+  const s = wasm.canonical_and_seal("refund", 5_000_000n, false);
+  assert.equal(s, "v1:d85917136e4a7fcf431b0a3f1aa24c781d22dedc3234366c9d5733daa447daad");
 });
 
-test("canonical 封签与 CLI 一致（同一操作同封签）", () => {
-  const h = createHash("sha256").update(canonical("refund", 5_000_000, false)).digest("hex");
-  assert.equal(h, "d85917136e4a7fcf431b0a3f1aa24c781d22dedc3234366c9d5733daa447daad");
-});
-
-test("未知判定码 fail-closed 为 BLOCK", () => {
-  assert.equal(TAG(0), "ALLOW");
-  assert.equal(TAG(1), "BLOCK");
-  assert.equal(TAG(2), "REVIEW");
-  assert.equal(TAG(9), "BLOCK", "未知码必须 fail-closed");
+test("前端纯壳：index.html 无业务算法、只 import WASM", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  assert.ok(html.includes("./pkg/factseal_web_wasm.js"), "应 import WASM pkg");
+  assert.ok(!html.includes("crypto.subtle"), "不得前端自算 SHA");
+  assert.ok(!html.includes("factseal-gate/v1|op="), "不得前端拼 canonical");
+  assert.ok(!html.includes("prevSeal"), "不得前端维护审计链");
 });

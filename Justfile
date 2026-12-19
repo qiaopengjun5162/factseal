@@ -31,10 +31,13 @@ parity-table:
 parity:
 	cargo test -p factseal-core --offline --test rule_parity
 
-# 编译 WASM 判定内核并复制到 web/
+# 生成 Web 用 WASM（wasm-pack --target web -> web/pkg）
 wasm:
-	cargo build -p factseal-web-wasm --target wasm32-unknown-unknown --release --offline
-	cp target/wasm32-unknown-unknown/release/factseal_web_wasm.wasm web/factseal_web_wasm.wasm
+	wasm-pack build crates/web-wasm --target web --out-dir web/pkg --release
+
+# 生成 node 测试/e2e 用 WASM（--target nodejs -> web/pkg-node）
+wasm-node:
+	wasm-pack build crates/web-wasm --target nodejs --out-dir web/pkg-node --release
 
 # 三端一致性验证（CLI == MCP == WASM 判定 + 封签）
 e2e:
@@ -55,6 +58,10 @@ web-test:
 # guard 端到端（命令/数据流/文件，CLI+MCP）
 guard-e2e:
 	bash scripts/guard_e2e.sh
+
+# 前端纯壳静态守卫（页内无业务算法）
+pure-shell:
+	node web/pure_shell_check.mjs
 
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
@@ -83,7 +90,7 @@ typos:
 check: fmt-check typos clippy test parity e2e golden web-test guard-e2e
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
-full: build test parity e2e golden web-test guard-e2e
+full: build test parity e2e golden web-test guard-e2e pure-shell
 
 # 生成验证证据（跑必过门禁 -> evidence.json）
 evidence:

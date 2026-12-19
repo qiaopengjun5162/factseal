@@ -29,3 +29,5 @@ id_ed25519*
 !.codeartsdoer/specs/
 !.codeartsdoer/skills/**
 !.codeartsdoer/specs/**
+# Lean 穷举对账表为生成产物（just parity-table 重生成）
+lean/parity_table.csv

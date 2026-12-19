@@ -190,9 +190,19 @@ pub fn seal(bytes: &[u8]) -> Seal {
     Seal(hex)
 }
 
-/// 复核：重算封签，与给定值比较。
+/// 复核：重算封签，与给定值做**常量时间**比较（避免时序侧信道）。
 pub fn verify(bytes: &[u8], expected: &Seal) -> bool {
-    seal(bytes).0 == expected.0
+    let got = seal(bytes).0;
+    let a = got.as_bytes();
+    let b = expected.0.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 #[cfg(test)]

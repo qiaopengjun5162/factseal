@@ -71,9 +71,14 @@ fn eval(op_type: &str, amount_cents: i64, contains_pii: bool) -> (String, String
 }
 
 fn recording() -> bool {
-    std::env::var("FACTSEAL_GOLDEN_RECORD")
+    let on = std::env::var("FACTSEAL_GOLDEN_RECORD")
         .map(|v| !v.is_empty() && v != "0")
-        .unwrap_or(false)
+        .unwrap_or(false);
+    // 防绕过：CI 环境禁止录制重写基准，避免掩盖判定漂移。
+    if on && std::env::var("CI").map(|v| !v.is_empty()).unwrap_or(false) {
+        panic!("禁止在 CI 环境录制 golden 基准（FACTSEAL_GOLDEN_RECORD 被设置）");
+    }
+    on
 }
 
 #[test]

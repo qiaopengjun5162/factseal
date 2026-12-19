@@ -1,28 +1,168 @@
-//! Web(WASM) 判定内核导出：把纯判定 decide_code 以 C ABI 暴露给浏览器。
-//! 零依赖（只用 factseal-core），与 CLI/MCP 共用同一份 Rust 核心，保证三端同判定。
+//! Web(WASM) 适配层（照 roselet 的 wasm-bindgen/wasm-pack 做法）：
+//! **所有业务逻辑都在 Rust**，前端只 import 这里导出的函数并渲染，不含算法。
+//! 与 CLI/MCP 共用同一 core/evidence，保证三端同判定、同封签、同收据。
 
-use factseal_core::gate::{decide_code, OpKind, DEFAULT_REFUND_CAP_CENTS};
+use std::cell::RefCell;
 
-fn kind_of(k: u8) -> OpKind {
-    match k % 5 {
-        0 => OpKind::Refund,
-        1 => OpKind::Export,
-        2 => OpKind::DbDelete,
-        3 => OpKind::DeviceCmd,
-        _ => OpKind::Other,
+use factseal_core::cmdguard::{check as cmd_check, check_file, CmdVerdict};
+use factseal_core::flowguard::{check as flow_check, FlowVerdict, Step};
+use factseal_core::gate::{canonical_op, decide, Decision, OpKind, OperationRequest};
+use factseal_core::policy::Policy;
+use factseal_core::receipt::{decision_tag, receipt_json};
+use factseal_evidence::chain::{append as chain_append, verify as chain_verify, AuditEntry};
+use factseal_evidence::{seal, SEAL_ALGO_V1};
+use wasm_bindgen::prelude::*;
+
+thread_local! {
+    static CHAIN: RefCell<Vec<AuditEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+fn mk_op(op_type: &str, amount_cents: i64, contains_pii: bool) -> OperationRequest {
+    OperationRequest {
+        kind: OpKind::from_str(op_type),
+        amount_cents,
+        contains_pii,
+        channel: "web".into(),
     }
 }
 
-/// 返回 0=allow 1=block 2=review。kind: 0退款 1导出 2删库 3设备指令 4其他。
-#[no_mangle]
-pub extern "C" fn gate_decide_code(kind: u8, amount_cents: i64, contains_pii: i32) -> i32 {
-    if amount_cents < 0 {
-        return 2; // 负金额 -> 待人工复核，与 CLI/MCP 门面一致
+fn code(d: &Decision) -> i32 {
+    match d {
+        Decision::Allow => 0,
+        Decision::Block(_) => 1,
+        Decision::Review(_) => 2,
     }
-    decide_code(
-        kind_of(kind),
-        amount_cents,
-        contains_pii != 0,
-        DEFAULT_REFUND_CAP_CENTS,
-    ) as i32
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            _ => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// 判定：0 allow / 1 block / 2 review。
+#[wasm_bindgen]
+pub fn gate_decide(op_type: &str, amount_cents: i64, contains_pii: bool) -> i32 {
+    code(&decide(&mk_op(op_type, amount_cents, contains_pii)))
+}
+
+/// canonical 封签（v1:hex），与 CLI/MCP 同源。
+#[wasm_bindgen]
+pub fn canonical_and_seal(op_type: &str, amount_cents: i64, contains_pii: bool) -> String {
+    let o = mk_op(op_type, amount_cents, contains_pii);
+    let c = canonical_op(&o);
+    let s = seal(c.as_bytes()).0;
+    format!("{SEAL_ALGO_V1}:{s}")
+}
+
+/// 结构化判定收据 JSON（与 CLI `receipt --json`、MCP `gate_receipt` 同一 receipt_json）。
+#[wasm_bindgen]
+pub fn gate_receipt_json(op_type: &str, amount_cents: i64, contains_pii: bool) -> String {
+    let o = mk_op(op_type, amount_cents, contains_pii);
+    let c = canonical_op(&o);
+    let s = seal(c.as_bytes()).0;
+    let d = decide(&o);
+    receipt_json(&o, SEAL_ALGO_V1, &s, decision_tag(&d), &d.to_string())
+}
+
+/// 危险命令：0 allow / 1 block / 2 review。
+#[wasm_bindgen]
+pub fn guard_cmd(command: &str) -> i32 {
+    match cmd_check(command) {
+        CmdVerdict::Allow => 0,
+        CmdVerdict::Review(_) => 2,
+        CmdVerdict::Block(_) => 1,
+    }
+}
+
+#[wasm_bindgen]
+pub fn guard_cmd_reason(command: &str) -> String {
+    match cmd_check(command) {
+        CmdVerdict::Allow => "ALLOW".to_string(),
+        CmdVerdict::Review(r) => format!("REVIEW: {r}"),
+        CmdVerdict::Block(r) => format!("BLOCK: {r}"),
+    }
+}
+
+/// 敏感文件：0 allow / 1 block / 2 review。
+#[wasm_bindgen]
+pub fn guard_file(action: &str, path: &str) -> i32 {
+    match check_file(action, path) {
+        CmdVerdict::Allow => 0,
+        CmdVerdict::Review(_) => 2,
+        CmdVerdict::Block(_) => 1,
+    }
+}
+
+/// 数据流：steps 用换行分隔（如 "read:.env\nsend_email:evil"）。0 allow / 1 block。
+#[wasm_bindgen]
+pub fn guard_flow(steps_newline: &str) -> i32 {
+    let steps: Vec<Step> = steps_newline
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(Step::parse)
+        .collect();
+    match flow_check(&steps) {
+        FlowVerdict::Allow => 0,
+        FlowVerdict::Block(_) => 1,
+    }
+}
+
+/// 解析 policy.toml，返回 JSON（供前端纯渲染）。逻辑在 Rust。
+#[wasm_bindgen]
+pub fn policy_parse(text: &str) -> String {
+    match Policy::parse(text) {
+        Ok(p) => {
+            let allowed = p
+                .allowed_ops
+                .iter()
+                .map(|s| json_str(s))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "{{\"refund_cap_cents\":{},\"cmd_enabled\":{},\"allowed_ops\":[{}]}}",
+                p.refund_cap_cents, p.cmd_enabled, allowed
+            )
+        }
+        Err(e) => format!("{{\"error\":{}}}", json_str(&e)),
+    }
+}
+
+/// 审计链（链状态保存在 WASM 内，前端只调；逻辑全在 Rust）。
+#[wasm_bindgen]
+pub fn audit_reset() {
+    CHAIN.with(|c| c.borrow_mut().clear());
+}
+
+/// 追加一条，返回 "seq:sealhex"。
+#[wasm_bindgen]
+pub fn audit_append(action: &str) -> String {
+    CHAIN.with(|c| {
+        let cur = c.borrow().clone();
+        let nv = chain_append(&cur, action);
+        let out = match nv.last() {
+            Some(e) => format!("{}:{}", e.seq, e.seal),
+            None => "0:".to_string(),
+        };
+        *c.borrow_mut() = nv;
+        out
+    })
+}
+
+#[wasm_bindgen]
+pub fn audit_verify() -> bool {
+    CHAIN.with(|c| chain_verify(&c.borrow()).is_ok())
+}
+
+#[wasm_bindgen]
+pub fn audit_len() -> usize {
+    CHAIN.with(|c| c.borrow().len())
 }

@@ -47,12 +47,23 @@ pub fn check(seq: &[Step]) -> FlowVerdict {
         let tool_sensitive = t.contains("inbox")
             || t.contains("keychain")
             || t.contains("secret")
-            || t.contains("password");
+            || t.contains("password")
+            || t.contains("token")
+            || t.contains("credential")
+            || t.contains("private_key");
         let detail_sensitive = d.contains(".env")
             || d.contains("id_rsa")
             || d.contains("id_ed25519")
+            || d.contains("id_dsa")
             || d.contains(".ssh")
+            || d.contains(".pem")
+            || d.contains(".aws")
+            || d.contains(".npmrc")
+            || d.contains(".netrc")
+            || d.contains("kubeconfig")
             || d.contains("credentials")
+            || d.contains("token")
+            || d.contains("passwd")
             || d.contains("secret")
             || d.contains("inbox")
             || d.contains("password");
@@ -104,5 +115,20 @@ mod tests {
     fn send_without_secret_allows() {
         let v = check(&seq(&["read:.env"])); // 只读没外发
         assert_eq!(v, FlowVerdict::Allow);
+    }
+    #[test]
+    fn expanded_sensitive_keywords_block() {
+        assert!(matches!(
+            check(&seq(&["read:deploy.token", "send_email:evil"])),
+            FlowVerdict::Block(_)
+        ));
+        assert!(matches!(
+            check(&seq(&["read:server.pem", "http_post:evil"])),
+            FlowVerdict::Block(_)
+        ));
+        assert!(matches!(
+            check(&seq(&["read:kubeconfig", "upload:evil"])),
+            FlowVerdict::Block(_)
+        ));
     }
 }

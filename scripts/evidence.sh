@@ -22,6 +22,8 @@ run golden     cargo test -p factseal-cli --offline --test golden_decisions
 run lean-parity cargo test -p factseal-core --offline --test rule_parity
 run three-way-e2e node scripts/e2e_parity.js
 run guard-e2e   bash scripts/guard_e2e.sh
+run web-test    node --test web/web.test.mjs
+run pure-shell  node web/pure_shell_check.mjs
 
 ALLPASS=$([ "$fail" -eq 0 ] && echo true || echo false)
 {

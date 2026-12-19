@@ -68,30 +68,30 @@ impl<'a> P<'a> {
     }
     fn str(&mut self) -> Option<String> {
         self.i += 1;
-        let mut o = String::new();
+        let mut bytes = Vec::new();
         while self.i < self.b.len() {
             let c = self.b[self.i];
             if c == b'"' {
                 self.i += 1;
-                return Some(o);
+                return String::from_utf8(bytes).ok();
             } else if c == b'\\' {
                 self.i += 1;
                 if self.i >= self.b.len() {
                     return None;
                 }
                 let e = self.b[self.i];
-                o.push(match e {
-                    b'"' => '"',
-                    b'\\' => '\\',
-                    b'/' => '/',
-                    b'n' => '\n',
-                    b't' => '\t',
-                    b'r' => '\r',
-                    _ => e as char,
+                bytes.push(match e {
+                    b'"' => b'"',
+                    b'\\' => b'\\',
+                    b'/' => b'/',
+                    b'n' => b'\n',
+                    b't' => b'\t',
+                    b'r' => b'\r',
+                    other => other,
                 });
                 self.i += 1;
             } else {
-                o.push(c as char);
+                bytes.push(c);
                 self.i += 1;
             }
         }

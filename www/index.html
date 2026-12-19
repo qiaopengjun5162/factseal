@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>鉴真 FactSeal · 合规拦截台</title>
+<link rel="stylesheet" href="styles.css"/></head>
+<body>
+<header><h1>鉴真 FactSeal · AI 执行前合规拦截台</h1>
+<p class="sub">AI 每次动手前先过闸门：放行 / 拦截 / 待复核 —— 判定由 Rust 内核（WASM）算出，封签浏览器当场重算。</p></header>
+<main>
+  <section class="panel">
+    <h2>模拟一个 AI 操作</h2>
+    <div id="presets" class="presets"></div>
+    <div class="custom">
+      <label>操作类型
+        <select id="opType">
+          <option value="0">退款 refund</option>
+          <option value="1">导出 export</option>
+          <option value="2">删库 db_delete</option>
+          <option value="3">设备指令 device_cmd</option>
+          <option value="4">其他 other</option>
+        </select></label>
+      <label>金额（分）<input id="amount" type="number" value="0"/></label>
+      <label class="chk"><input id="pii" type="checkbox"/> 含 PII（身份证/手机号）</label>
+      <button id="run">判定</button>
+    </div>
+  </section>
+  <section class="panel result">
+    <h2>判定结果</h2>
+    <div id="card" class="card idle">等待判定…</div>
+    <div id="detail" class="detail"></div>
+  </section>
+</main>
+<section class="panel audit">
+  <h2>审计台（内存，本页追加式）</h2>
+  <ul id="auditList"></ul>
+</section>
+<footer>诚实边界：形式化只保证实现忠实与代码健壮，不保证规则本身合法；证明通过 ≠ 合规无疑。</footer>
+<script type="module" src="app.js"></script>
+</body></html>

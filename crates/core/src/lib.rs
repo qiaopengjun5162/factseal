@@ -191,10 +191,12 @@ impl AuditRule for NumbersGroundedInSource {
         if numbers.is_empty() {
             return Verdict::NotEvaluated("回答里没有可核验的数字".into());
         }
-        let source_norm = audit.source.replace(',', "");
+        // 按完整数字 token 精确比对：避免 "382" 被原文 "3821" 的子串满足（幻觉检测绕过）。
+        let source_numbers: std::collections::HashSet<String> =
+            extract_numbers(&audit.source).into_iter().collect();
         let missing: Vec<String> = numbers
             .into_iter()
-            .filter(|n| !source_norm.contains(n.as_str()))
+            .filter(|n| !source_numbers.contains(n))
             .collect();
         if missing.is_empty() {
             Verdict::Pass
@@ -324,5 +326,11 @@ mod tests {
     fn run_audit_produces_one_finding_per_rule() {
         let a = audit("共 5 条", "共 5 条");
         assert_eq!(run_audit(&default_audit_rules(), &a).len(), 2);
+    }
+    #[test]
+    fn number_substring_does_not_satisfy() {
+        // 回归：answer 的 382 不应被原文 3821 的子串满足（曾用 contains 子串匹配误判通过）
+        let a = audit("共 382 条", "总计 3821 条");
+        assert!(matches!(NumbersGroundedInSource.eval(&a), Verdict::Fail(_)));
     }
 }

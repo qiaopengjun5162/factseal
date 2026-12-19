@@ -1,6 +1,21 @@
 {
   "scans": [
     {
+      "scanId": "scan_both_cea2341a-307",
+      "timestamp": 1797677153300,
+      "summary": {
+        "total": 74,
+        "critical": 16,
+        "high": 5,
+        "medium": 10,
+        "low": 26,
+        "info": 17,
+        "scanDuration": "3min 36s"
+      },
+      "status": "completed",
+      "findingCount": 74
+    },
+    {
       "scanId": "scan_both_89e8b163-230",
       "timestamp": 1797669310995,
       "summary": {
