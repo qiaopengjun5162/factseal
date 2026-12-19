@@ -147,3 +147,46 @@ fn proof_opkind_roundtrip() {
     );
     assert_eq!(OpKind::from_str(OpKind::Other.as_str()), OpKind::Other);
 }
+
+use factseal_core::policystate::{
+    gate_active, transition, PolicyEvent, PolicyStatus, TransitionError,
+};
+
+fn status_of(u: u8) -> PolicyStatus {
+    match u % 4 {
+        0 => PolicyStatus::Draft,
+        1 => PolicyStatus::Proven,
+        2 => PolicyStatus::Active,
+        _ => PolicyStatus::Retired,
+    }
+}
+
+#[kani::proof]
+fn proof_gate_active_requires_all_three_layers() {
+    let st = status_of(kani::any());
+    let has_ref = kani::any::<bool>();
+    let pr: &str = if has_ref { "proof" } else { "" };
+    let receipt = kani::any::<bool>();
+    if let Ok(out) = gate_active(st, Some(pr), receipt) {
+        assert_eq!(out, PolicyStatus::Active);
+        assert!(st == PolicyStatus::Proven);
+        assert!(has_ref);
+        assert!(receipt);
+    }
+}
+
+#[kani::proof]
+fn proof_no_activate_without_proof() {
+    let st = status_of(kani::any());
+    if let Ok(out) = transition(st, PolicyEvent::Activate, false) {
+        assert_ne!(out, PolicyStatus::Active);
+    }
+}
+
+#[kani::proof]
+fn proof_draft_prove_requires_proof() {
+    assert_eq!(
+        transition(PolicyStatus::Draft, PolicyEvent::Prove, false),
+        Err(TransitionError::MissingProof)
+    );
+}

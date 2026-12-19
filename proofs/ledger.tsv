@@ -50,3 +50,6 @@ G07	gate	storage-parity	gates.toml	-	SQLite/PG 存储后端语义对账
 G08	gate	tests	gates.toml	-	全量单元/集成/对账/golden 测试绿
 K13	kani	decide_code_contract	crates/core/tests/proofs_contracts.rs	-	decide_code 函数契约：返回值∈{0,1,2}（proof_for_contract，-Z function-contracts）
 K14	kani	decide_with_cap_code_contract	crates/core/tests/proofs_contracts.rs	-	decide_with_cap_code 函数契约：返回值∈{0,1,2}（proof_for_contract）
+K15	kani	proof_gate_active_requires_all_three_layers	crates/core/tests/proofs_gate.rs	-	gate_active 成功⇒proven∧proofRef∧receipt 三层齐备（Kani）
+K16	kani	proof_no_activate_without_proof	crates/core/tests/proofs_gate.rs	-	无 proof 不得 activate（Kani）
+K17	kani	proof_draft_prove_requires_proof	crates/core/tests/proofs_gate.rs	-	draft→prove 需 proof（Kani）

@@ -73,3 +73,5 @@ python3 scripts/proof_check.py --selftest    # 门禁自测：7 个变异体必�
 ```
 
 - **P24（kernel, PROVED）**：判定内核函数契约 `decide_code`/`decide_with_cap_code` 返回值恒 ∈{0,1,2}（Kani function contracts，证据 K13,K14）。
+
+- **P25（kernel, PROVED）**：策略激活三层门禁 —— 无 proof_ref / 未绑定 receipt 不得 active（Kani：K15/K16/K17）。

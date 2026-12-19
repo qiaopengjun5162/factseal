@@ -5,13 +5,13 @@
 | kind | 数量 |
 |---|---|
 | gate | 8 |
-| kani | 14 |
+| kani | 17 |
 | lean | 11 |
 | parity | 1 |
 | test | 17 |
-| **合计** | **51** |
+| **合计** | **54** |
 
-Kani PASS 记录：**14** 条；gap 登记：**4** 条。
+Kani PASS 记录：**17** 条；gap 登记：**4** 条。
 
 证明链分层（量化范围如实标注，见 `docs/PROOF_CHAIN.md`）：
 
@@ -28,14 +28,14 @@ Kani PASS 记录：**14** 条；gap 登记：**4** 条。
 ```json
 {
   "evidence_counts": {
-    "kani": 14,
+    "kani": 17,
     "lean": 11,
     "parity": 1,
     "test": 17,
     "gate": 8
   },
-  "total_evidence": 51,
-  "kani_pass": 14,
+  "total_evidence": 54,
+  "kani_pass": 17,
   "gaps": 4,
   "layers": [
     {

@@ -152,4 +152,14 @@ theorem clean_cmd_allows (f : CmdFacts) (h1 : f.catastrophicRm = false)
     (h4 : f.gitDestructive = false) : verdictOf f = .allow := by
   simp [verdictOf, h1, h2, h3, h4]
 
+
+/-- 激活三层门禁的规格：proven ∧ proofRef ∧ receiptBound 三者齐备才可 active（与 Kani 性质对偶）。 -/
+def canActivate (proven proofRef receiptBound : Bool) : Bool :=
+  proven && proofRef && receiptBound
+
+theorem canActivate_requires_all (p r c : Bool) (h : canActivate p r c = true) :
+    p = true ∧ r = true ∧ c = true := by
+  simp only [canActivate, Bool.and_eq_true] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
 end FactSeal.Gate

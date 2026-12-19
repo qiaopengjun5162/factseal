@@ -224,6 +224,11 @@
       "id": "P24",
       "strength": "model",
       "direction": "both"
+    },
+    {
+      "id": "P25",
+      "strength": "model",
+      "direction": "both"
     }
   ],
   "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale"

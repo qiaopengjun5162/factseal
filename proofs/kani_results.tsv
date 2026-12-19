@@ -13,3 +13,6 @@ proof_cap_code_agrees_on_non_negative	PASS	1	d26dc22	0.68.0
 proof_opkind_roundtrip	PASS	1	d26dc22	0.68.0
 decide_code_contract	PASS	1	9641594	0.68.0
 decide_with_cap_code_contract	PASS	1	9641594	0.68.0
+proof_gate_active_requires_all_three_layers	PASS	1	f1fc3eb	0.68.0
+proof_no_activate_without_proof	PASS	1	f1fc3eb	0.68.0
+proof_draft_prove_requires_proof	PASS	1	f1fc3eb	0.68.0

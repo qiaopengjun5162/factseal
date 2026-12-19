@@ -57,6 +57,18 @@
     {
       "name": "decide_with_cap_code_contract",
       "expected": "PASS"
+    },
+    {
+      "name": "proof_gate_active_requires_all_three_layers",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_no_activate_without_proof",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_draft_prove_requires_proof",
+      "expected": "PASS"
     }
   ]
 }
