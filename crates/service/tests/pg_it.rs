@@ -1,6 +1,6 @@
 //! PostgreSQL 端到端测试（需真实 PG 实例）。
 //! 运行时读取环境变量 FACTSEAL_PG_TEST_URL；未设置则跳过（不阻断离线测试）。
-//! 运行：FACTSEAL_PG_TEST_URL=postgres://factseal:factseal@127.0.0.1:5432/factseal
+//! 运行：FACTSEAL_PG_TEST_URL=postgres://USER:PASS@127.0.0.1:5432/factseal
 //!       cargo test -p factseal-service --features pg --test pg_it
 //! 需先以 --features pg 编译（PgStore 仅在 pg feature 下存在）。
 #![cfg(feature = "pg")]
