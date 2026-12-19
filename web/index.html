@@ -157,10 +157,14 @@ async function boot(){
 }
 const hex = b => [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
 const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
-const TAG = c => c===1?"BLOCK":c===2?"REVIEW":"ALLOW";
-const CLS = c => c===1?"block":c===2?"review":"allow";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const TAG = c => c===0?"ALLOW":c===2?"REVIEW":"BLOCK";  // 未知码 fail-closed->BLOCK
+const CLS = c => c===0?"allow":c===2?"review":"block";
 async function decideAndLog(op, yuan, pii){
   if(!wasm){ document.getElementById("result").className="idle"; document.getElementById("result").textContent="WASM 尚未就绪…"; return; }
+  if (!Number.isFinite(yuan) || yuan < 0) {
+    const r=document.getElementById("result"); r.className="block"; r.textContent="金额非法（需为非负整数元）"; return;
+  }
   const cents = BigInt(yuan) * 100n;
   const code = wasm.gate_decide_code(OP[op], cents, pii ? 1 : 0);
   const tag = TAG(code);
@@ -175,7 +179,7 @@ async function decideAndLog(op, yuan, pii){
   rc.classList.remove("hidden");
   rc.innerHTML =
     '<div class="rc-head">判定收据 <span>v1:'+seal.slice(0,12)+'</span></div>'+
-    '<div class="rc-meta">'+op+' '+yuan+'元'+(pii?' · PII':'')+' → <b class="t-'+CLS(code)+'">'+tag+'</b></div>'+
+    '<div class="rc-meta">'+esc(op)+' '+yuan+'元'+(pii?' · PII':'')+' → <b class="t-'+CLS(code)+'">'+tag+'</b></div>'+
     '<div class="rc-row proven"><span>已机械验证</span><em>纯函数内核确定 · Kani 证 total · Lean 独立规格+对账 · 封签 SHA-256 可复算</em></div>'+
     '<div class="rc-row assumed"><span>依赖假设</span><em>规则由合规官/法务给出 · 执行前钩子确被调用、AI 未绕过</em></div>'+
     '<div class="rc-row notcov"><span>不覆盖</span><em>规则是否符合现实/法律 · 工具链自身 bug</em></div>';

@@ -13,3 +13,11 @@ lean/.lake/
 # 录屏等大二进制不进 git（用 Release 附件/微信分发）
 *.mov
 *.mp4
+# 密钥/凭证绝不入库
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*.p12

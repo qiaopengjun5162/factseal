@@ -1,0 +1,2046 @@
+{
+  "scanId": "scan_both_89e8b163-230",
+  "status": "completed",
+  "findings": [
+    {
+      "findingId": "fnd_ai_317396871",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "证据包可被任意篡改：无哈希/签名，required_all_pass 为硬编码断言",
+      "description": "项目核心卖点是「每条结论可被第三方重算」，但交付证据 evidence.json 是一个未经签名、未包含自校验哈希的纯文本 JSON，任何人可直接编辑 status 为 pass 并写上 required_all_pass: true，即可伪造「全绿」交付。所谓「可复核」在该文件上不成立，审计链信任根缺失。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-345",
+        "CWE-353",
+        "CWE-1173"
+      ],
+      "location": {
+        "file": "evidence.json",
+        "startLine": 1,
+        "endLine": 11,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "\"required_all_pass\": true,\n\"generated_at\": \"2026-12-19T08:28:29Z\",",
+      "remediation": "为证据包生成规范化 JSON 后计算 SHA-256 摘要并用私钥签名（或至少 HMAC），校验方在验证前先重算摘要；同时把完整 40 位 commit 与门禁输出日志摘要一并纳入签名范围。",
+      "remediationCode": "{\n  \"commit\": \"<full-40-hex>\",\n  \"gates_digest\": \"sha256:...\",\n  \"signature\": \"ed25519:<base64>\"\n}",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3951597722",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "证据时间戳位于未来且结论字段为常量，证据可信度不可验证",
+      "description": "generated_at 为未来的 2026-12-19，说明该文件可能是预先构造/手工编写的模板，而非真实门禁执行产物；required_all_pass 是写死的布尔值而非由门禁结果聚合计算得出，任何人都可以产出「全绿」证据而无需真正跑过测试。",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-1284",
+        "CWE-1173"
+      ],
+      "location": {
+        "file": "evidence.json",
+        "startLine": 3,
+        "endLine": 4,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "\"generated_at\": \"2026-12-19T08:28:29Z\",\n\"required_all_pass\": true,",
+      "remediation": "由门禁执行器在运行时生成并写入 UTC 时间戳（禁止手写），required_all_pass 由各 gate 的 status 与 required 字段在代码中聚合计算，禁止出现在模板中。",
+      "remediationCode": "let required_all_pass = gates.iter().filter(|g| g.required).all(|g| g.status == Status::Pass);",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_510473568",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "证据未覆盖形式化验证门禁（kani/lean-build），内存安全命题无证据",
+      "description": "gates.toml 中 kani（有界模型检查，验证「任意输入不 panic、退款必拦」）与 lean-build 在 evidence.json 中完全缺失。由于这两个门禁被标为 required=false 且 slow=true，可以在不运行任何形式化验证的情况下宣称「全绿交付」，使 README 宣传的「三层验证网（缺一有洞）」在实际证据上缺一层。",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-693",
+        "CWE-1059"
+      ],
+      "location": {
+        "file": "evidence.json",
+        "startLine": 5,
+        "endLine": 10,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "{\"name\": \"tests\", \"status\": \"pass\"},\n{\"name\": \"lean-parity\", \"status\": \"pass\"},\n{\"name\": \"three-way-e2e\", \"status\": \"pass\"}",
+      "remediation": "证据包必须列出 gates.toml 中的全部门禁，未执行的标记为 skipped 并写明原因，同时在报告中区分「必需门禁」与「附带门禁」的证据强度。",
+      "remediationCode": "{\"name\":\"kani\",\"status\":\"skipped\",\"reason\":\"slow gate, run in nightly CI\",\"required\":false}",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_669325549",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "形式化验证门禁（kani/lean-build）标为非必需且 slow，可被常态跳过",
+      "description": "本项目安全可信的核心论据是 Kani 有界模型检查与 Lean 规格对账，但二者均被配置为 required = false + slow = true，意味着「可交付」判定完全不需要它们通过。攻击者（或被投毒的提交）只要让 4 个快速测试门禁变绿，就能发布违反「退款必拦」不变式的构建。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-693",
+        "CWE-16"
+      ],
+      "location": {
+        "file": "gates.toml",
+        "startLine": 28,
+        "endLine": 40,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "cmd  = \"cd crates/core && CARGO_TARGET_DIR=/tmp/factseal-kani cargo kani\",\nrequired = false,\nslow = true",
+      "remediation": "将安全关键门禁（kani、lean-build、rule_parity）在发布流水线中设为 required=true（可只在 release/nightly 运行以控制耗时）；对 gates.toml 启用 CODEOWNERS 评审或签名保护。",
+      "remediationCode": "[[gate]]\nname = \"kani\"\nrequired = true       # 发布流水线必须执行\nslow = true\nprofile = \"release\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2715440856",
+      "ruleId": "AI_COMMAND_INJECTION",
+      "title": "门禁 cmd 字段为任意 shell 字符串，配置可写即等价代码执行",
+      "description": "gates.toml 中每个 gate 的 cmd 都是完整 shell 命令行（含 && 、环境变量赋值、cd 等），由门禁执行器按原样执行。任何能提交 gates.toml 修改的贡献者（或投毒的依赖/PR）都可以加入 `curl ... | sh`、反弹 shell 等命令，在 CI 与开发者机器上以构建身份执行。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-78",
+        "CWE-829"
+      ],
+      "location": {
+        "file": "gates.toml",
+        "startLine": 5,
+        "endLine": 33,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "cmd  = \"cargo nextest run --offline\"\ncmd  = \"cd crates/core && CARGO_TARGET_DIR=/tmp/factseal-kani cargo kani\"\ncmd  = \"node scripts/e2e_parity.js\"",
+      "remediation": "将 cmd 改为程序 + 参数数组（不经 shell），并对可执行程序名做白名单校验；对 gates.toml 的修改强制代码评审。",
+      "remediationCode": "[[gate]]\nname = \"tests\"\nprogram = \"cargo\"\nargs = [\"nextest\", \"run\", \"--offline\"]",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_705738703",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "门禁使用全局可写 /tmp 作为构建目录，存在符号链接/竞态攻击面",
+      "description": "kani 门禁使用 CARGO_TARGET_DIR=/tmp/factseal-kani。多用户或 CI 环境中共用固定 /tmp 路径可被其他本地用户预置符号链接或恶意产物（TOCTOU），导致构建产物被替换、验证结果被污染，甚至覆盖任意文件。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-377",
+        "CWE-367"
+      ],
+      "location": {
+        "file": "gates.toml",
+        "startLine": 31,
+        "endLine": 31,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "cmd  = \"cd crates/core && CARGO_TARGET_DIR=/tmp/factseal-kani cargo kani\"",
+      "remediation": "使用唯一临时目录并在结束时清理。",
+      "remediationCode": "cmd = \"cd crates/core && CARGO_TARGET_DIR=$(mktemp -d) cargo kani\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1845197673",
+      "ruleId": "AI_WEAK_CRYPTO",
+      "title": "审计链/封签使用非密码学哈希 FNV-1a，却对外宣称 SHA-256",
+      "description": "README 的架构图与目录说明声称「SHA-256 封签」「crates/evidence 零依赖 SHA-256 + 追加式审计链」，而 HANDOFF.md 与 START_HERE.md 明确写着证据层当前是 FNV-1a 占位。FNV-1a 是非密码学哈希，碰撞与预映像构造极其容易，攻击者可伪造任意封签/审计记录而不被发现，使「第三方可重算复核」的安全承诺完全失效，同时对外披露的安全属性与实际实现不一致（虚假安全声明）。",
+      "severity": "high",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-327",
+        "CWE-328",
+        "CWE-345"
+      ],
+      "location": {
+        "file": "README.md",
+        "startLine": 9,
+        "endLine": 25,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "Rust 核心：OperationRequest → decide_code → 三态 Decision → SHA-256 封签 → 审计链\n- `crates/evidence` 零依赖 SHA-256 + 追加式审计链",
+      "remediation": "立即以真实 SHA-256（成熟 crate 如 sha2，或经审计的纯 Rust 实现）替换 FNV-1a，并在替换前从所有对外材料中移除 SHA-256 表述；对封签/链条增加 HMAC 或签名以抵抗长度扩展与重放。",
+      "remediationCode": "use sha2::{Sha256, Digest};\nlet mut h = Sha256::new();\nh.update(prev_seal); h.update(data);\nlet seal = h.finalize();",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1058250904",
+      "ruleId": "AI_WEAK_CRYPTO",
+      "title": "证据层封签为 FNV-1a 占位，不满足存证完整性要求",
+      "description": "交接文档确认 crates/evidence 目前使用 FNV-1a 作为封签算法。对于「原始字节落盘 + 哈希存证 + 第三方可重算」这一安全目标，FNV-1a 可被秒级构造碰撞：攻击者可替换样本数据或篡改审计记录并保持封签一致，审计链形同虚设。该占位实现一旦随交付版本流出，将直接摧毁项目的可信性叙事。",
+      "severity": "medium",
+      "confidence": "high",
+      "cwe": [
+        "CWE-327",
+        "CWE-328"
+      ],
+      "location": {
+        "file": "HANDOFF.md",
+        "startLine": 23,
+        "endLine": 42,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "- `crates/evidence`：存证层（现为 **FNV-1a 占位**，待换 SHA-256）\n- 骨架封签为 FNV-1a 占位，生产用 SHA-256。",
+      "remediation": "按文档计划尽快切换 SHA-256，并在 verify 中同时校验链式前序封签，防止条目删除/重排。",
+      "remediationCode": "seal = sha256(prev_seal_bytes || canonical_json(record))",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1784472440",
+      "ruleId": "AI_WEAK_CRYPTO",
+      "title": "自实现（零依赖）SHA-256，存在实现级密码学缺陷风险",
+      "description": "README 强调「零外部依赖」「crates/evidence 零依赖 SHA-256」，而 Cargo.toml 中确实没有任何加密 crate 依赖，说明 SHA-256 是手写实现。手写密码学原语极易出现长度扩展处理错误、填充错误、常量错误或时序侧信道，且不会得到社区审计，风险远高于使用 sha2/ring 等成熟库。",
+      "severity": "medium",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1240",
+        "CWE-327"
+      ],
+      "location": {
+        "file": "README.md",
+        "startLine": 25,
+        "endLine": 25,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "- `crates/evidence` 零依赖 SHA-256 + 追加式审计链",
+      "remediation": "改用经过审计的 sha2 crate（纯 Rust、可编 WASM、无 C 依赖），并对自实现版本补充标准测试向量（NIST FIPS 180-4）与差分测试；如坚持自研，必须做常量时间实现与完备测试向量校验。",
+      "remediationCode": "[dependencies]\nsha2 = \"0.10\"   # 纯 Rust，可编译到 wasm32",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2462816483",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "Web 控制台以无鉴权、明文 HTTP 方式在 0.0.0.0 上暴露",
+      "description": "快速开始提示用 `python3 -m http.server 8765` 启动 Web 控制台。该命令默认监听 0.0.0.0（而非注释所称的仅 127.0.0.1），且 `http.server` 无任何认证、无 TLS、无访问控制。同一局域网内任何人都可访问策略/拦截/审计三屏界面，读取审计记录、查看策略，并可对 WASM 判定内核发起任意判定请求，造成信息泄露与结论篡改演示风险。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-306",
+        "CWE-319",
+        "CWE-1327"
+      ],
+      "location": {
+        "file": "README.md",
+        "startLine": 36,
+        "endLine": 39,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "cd web && python3 -m http.server 8765   # 浏览器开 127.0.0.1:8765",
+      "remediation": "显式绑定回环地址：`python3 -m http.server 8765 --bind 127.0.0.1`；生产演示使用带认证的反向代理 + TLS。",
+      "remediationCode": "cd web && python3 -m http.server 8765 --bind 127.0.0.1",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_278018875",
+      "ruleId": "AI_AUTH_FLAW",
+      "title": "MCP 判定接口无认证/无调用方校验，任意本地进程可调用 gate_decide",
+      "description": "README 示例直接把 JSON-RPC 请求喂给 `factseal mcp` 的标准输入即可完成判定（如 refund 5000000）。MCP 作为「AI 执行前钩子」属于安全决策点，但接口无任何调用方身份校验、无签名、无速率限制。任何能拉起该进程的本地程序（含被注入的 Agent 工具）都可以反复试探策略边界、枚举阈值，或借用「合规放行」结果绕过人工复核。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-306",
+        "CWE-862"
+      ],
+      "location": {
+        "file": "README.md",
+        "startLine": 41,
+        "endLine": 44,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"gate_decide\",\"arguments\":{\"op_type\":\"refund\",\"amount_cents\":5000000}}}' | ./target/debug/factseal mcp",
+      "remediation": "为 MCP 增加调用方令牌（每会话一次性 nonce + HMAC），记录调用方身份到审计链，并对连续探测做速率限制与告警。",
+      "remediationCode": "params.auth = { token: <session-token>, nonce: <uuid>, sig: hmac_sha256(token, body) }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_315984532",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "依赖仅使用 path 且无语义化版本约束，构建依赖离线/无校验",
+      "description": "workspace.dependencies 仅以 path 形式引用内部 crate，未声明 version，也没有任何外部依赖或校验和策略；README 又强调全流程 `--offline`。这使依赖完整性完全依赖本地目录内容：替换 crates/core 或 crates/evidence 目录即可在不触发任何版本校验的情况下改变安全判定逻辑。同时 Cargo.toml 中并无 sha2 等加密依赖，与 README 的 SHA-256 表述矛盾（见对应发现）。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1104",
+        "CWE-1357"
+      ],
+      "location": {
+        "file": "Cargo.toml",
+        "startLine": 11,
+        "endLine": 13,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "[workspace.dependencies]\nfactseal-core = { path = \"crates/core\" }\nfactseal-evidence = { path = \"crates/evidence\" }",
+      "remediation": "为内部依赖补上 version（配合 path），提交并校验 Cargo.lock，在 CI 中执行 `cargo audit` / `cargo deny` 与文件哈希校验。",
+      "remediationCode": "factseal-core = { path = \"crates/core\", version = \"0.1.0\" }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3981618379",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "MCP/Agent 配置与规则被排除出版本控制，安全关键工具链不可审计",
+      "description": "`.codeartsdoer/mcp/`、`agent-team/`、`rule/`、`mem-exp-config.json`、`package.json` 等目录被忽略。对一个把「MCP 执行前钩子」作为安全决策点的项目而言，MCP server 定义、工具描述与 Agent 规则正是最需要评审的攻击面（恶意 MCP server / 提示注入 / 工具描述投毒）。将其排除在 git 之外，意味着这些文件可以任意修改而不留痕迹、不触发评审。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-1053",
+        "CWE-693"
+      ],
+      "location": {
+        "file": ".gitignore",
+        "startLine": 5,
+        "endLine": 12,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": ".codeartsdoer/mcp/\n.codeartsdoer/rule/\n.codeartsdoer/mem-exp-config.json",
+      "remediation": "将 MCP server 定义、工具清单与安全规则纳入仓库（脱敏后）并要求评审；仅忽略真正的临时运行态（缓存、日志、token）。",
+      "remediationCode": ".codeartsdoer/temp/\n.codeartsdoer/*.log\n# mcp/ 与 rule/ 纳入版本控制",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2698185077",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "忽略 *.mp4/*.mov 可夹带二进制绕过评审，且未忽略密钥/凭证文件",
+      "description": "项目忽略全部 *.mov/*.mp4 并把大文件改用微信/Release 分发。二进制不可 diff，配合「不评好坏」的叙事，可被用来夹带隐藏载荷或伪造的录屏证据绕过代码评审。另一方面，.gitignore 缺少 `.env`、`*.pem`、`*.key`、`secrets*` 等条目，而项目宣称有签名密钥/封签私钥的场景，容易造成凭证误提交。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-1053",
+        "CWE-1188"
+      ],
+      "location": {
+        "file": ".gitignore",
+        "startLine": 13,
+        "endLine": 15,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "# 录屏等大二进制不进 git（用 Release 附件/微信分发）\n*.mov\n*.mp4",
+      "remediation": "对交付二进制登记 SHA-256 并附在 evidence.json 中校验；补充 `.env*`、`*.pem`、`*.key`、`*.p12`、`secrets/` 等忽略项，并启用 secret scanning。",
+      "remediationCode": ".env*\n*.pem\n*.key\n*.p12\nsecrets/\n# 二进制交付物需在 evidence.json 中登记 sha256",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1866194937",
+      "ruleId": "AI_INFO_DISCLOSURE",
+      "title": "交接文档明文包含个人真实姓名与交付渠道信息",
+      "description": "HANDOFF.md 与 START_HERE.md 中直接写明参赛者真实姓名（乔鹏军）、赛事联络员姓名（叶嘉祺）以及「微信发送」的交付方式，并包含内部 Agent 工作区结构（.codeartsdoer/*）与项目未完成状态。仓库一旦公开（黑客松项目通常公开），将造成个人信息泄露与社工/钓鱼素材暴露。",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-359",
+        "CWE-200"
+      ],
+      "location": {
+        "file": "HANDOFF.md",
+        "startLine": 11,
+        "endLine": 11,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "例如 `AI+安全可信-乔鹏军-数验.docx`；微信发赛事联络员 **叶嘉祺**。",
+      "remediation": "公开仓库时移除真实姓名与联系方式，替换为占位符；私有交付材料单独存放并做脱敏。",
+      "remediationCode": "例如 `（命题）-（选手）-（项目名）.docx`；通过赛事官方渠道提交。",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3190354057",
+      "ruleId": "AI_WEAK_CRYPTO",
+      "title": "入门文档确认存证层仍为 FNV-1a 占位实现",
+      "description": "START_HERE.md 明确标注 `crates/evidence`（存证，现 FNV-1a 占位）并把切换到 SHA-256 列为待办第 1 项。这说明当前可运行版本不具备密码学级别的封签能力，任何基于该版本生成的「可复核证据」都不具备抗伪造性，与 README 的安全叙事直接冲突（详见 README 相关发现）。",
+      "severity": "info",
+      "confidence": "high",
+      "cwe": [
+        "CWE-327"
+      ],
+      "location": {
+        "file": "START_HERE.md",
+        "startLine": 11,
+        "endLine": 15,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "- 结构：`crates/core`（纯判定，无 IO）/ `crates/evidence`（存证，现 FNV-1a 占位）/ `crates/cli`（check / seal / verify）。\n1. `evidence::seal`：FNV-1a → **SHA-256**（接入 `sha2` crate）。",
+      "remediation": "在公开演示/交付前完成 SHA-256 切换，并在 README 中同步更新能力描述；未完成前不要宣称「可复核封签」。",
+      "remediationCode": "[dependencies]\nsha2 = \"0.10\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1579134788",
+      "ruleId": "AI_OTHER",
+      "title": "通过 PATH 解析执行外部命令（不安全的搜索路径）",
+      "description": "脚本直接以命令名（git、date、cargo、node）调用外部程序，依赖 PATH 环境变量解析。若在 PATH 中放置同名恶意可执行文件（例如在不可信目录或通过环境变量注入），脚本将执行攻击者控制的程序，导致命令执行。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-426"
+      ],
+      "location": {
+        "file": "scripts/evidence.sh",
+        "startLine": 20,
+        "endLine": 23,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "run tests      cargo nextest run --offline\nrun three-way-e2e node scripts/e2e_parity.js",
+      "remediation": "对外部工具使用绝对路径或在脚本开头将 PATH 限定为可信目录。",
+      "remediationCode": "export PATH=\"/usr/local/bin:/usr/bin:/bin\"\ncommand -v cargo >/dev/null || exit 3",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_759210139",
+      "ruleId": "AI_INFO_DISCLOSURE",
+      "title": "硬编码开发者绝对路径导致信息泄露",
+      "description": "脚本硬编码了 '/Users/qiaopengjun/Code/Rust/factseal' 绝对路径，泄露了开发者用户名、项目目录结构与操作系统类型。若该脚本随仓库分发，会将内部环境信息暴露给所有可读代码的人，也导致脚本在其他机器上不可移植。",
+      "severity": "info",
+      "confidence": "high",
+      "cwe": [
+        "CWE-200",
+        "CWE-540"
+      ],
+      "location": {
+        "file": "scripts/e2e_parity.js",
+        "startLine": 5,
+        "endLine": 6,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const ROOT = \"/Users/qiaopengjun/Code/Rust/factseal\";\nconst CLI = ROOT + \"/target/debug/factseal\";",
+      "remediation": "改为基于脚本所在目录或环境变量解析路径，避免提交个人绝对路径。",
+      "remediationCode": "const path = require(\"path\");\nconst ROOT = process.env.FACTSEAL_ROOT || path.resolve(__dirname, \"..\");\nconst CLI = path.join(ROOT, \"target\", \"debug\", \"factseal\");",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3830504027",
+      "ruleId": "AI_WEAK_CRYPTO",
+      "title": "防篡改封签使用非密码学哈希 FNV-1a，可被碰撞伪造",
+      "description": "架构文档声明存证层当前用 FNV-1a 占位。FNV-1a 是非密码学校验和，任何人都可构造出相同封签的伪造内容，使「改一个数字封签就变」「可审计、防篡改」的核心承诺失效：攻击者可在被审计记录中篡改金额/收益率后重新计算 FNV-1a 封签，审计链与收据将无法暴露篡改。同时该文件写明不做账号体系，任何本地/局域网使用者都能直接改写审计文件并重算封签。",
+      "severity": "medium",
+      "confidence": "high",
+      "cwe": [
+        "CWE-328",
+        "CWE-327"
+      ],
+      "location": {
+        "file": "docs/ARCHITECTURE.md",
+        "startLine": 38,
+        "endLine": 39,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "立即将封签算法切换为 SHA-256（并对审计链使用 HMAC-SHA256 或对链头做带密钥签名），在文档与 UI 中标注当前构建的算法版本，禁止在演示/交付中使用 FNV-1a 作为可信凭据。",
+      "remediationCode": "let seal = hmac_sha256(chain_key, canonical_op_bytes); // 替代 fnv1a(canonical_op_bytes)",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1787984763",
+      "ruleId": "AI_WEAK_CRYPTO",
+      "title": "自行手写 SHA-256 实现以替代审计过的密码学库",
+      "description": "为避免 cargo 拉取 crates.io 超时，方案选择「纯 Rust、零依赖」自研 SHA-256。密码学原语的自行实现极易出现填充长度错误、字节序错误、消息长度 >2^32 bit 时截断、非恒定时间比较等问题，一旦出错则整条证据链的完整性校验静默失效（校验通过但哈希并不安全），而使用方无法察觉。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-327",
+        "CWE-1240"
+      ],
+      "location": {
+        "file": "docs/HACKATHON_PLAN.md",
+        "startLine": 34,
+        "endLine": 36,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "优先引入 sha2（可 vendor 离线，不依赖网络）；若坚持零依赖，需加 NIST 官方向量集、长消息（>2^32 bit 边界模拟）、随机差分对比 sha2 crate 的测试，并使用恒定时间比较。",
+      "remediationCode": "assert_eq!(hex(seal(b\"abc\")), \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\");\n// 增加差分测试：随机 1MB 输入与 sha2::Sha256 结果逐一比对",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1729622047",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "用 python3 -m http.server 直接对外提供 Web 控制台，无鉴权且明文暴露审计数据",
+      "description": "文档指导用户在 web 目录执行 `python3 -m http.server 8765` 打开控制台。该内置服务器默认监听 0.0.0.0（局域网可访问）、无身份认证、无 TLS、且会暴露所在目录的全部文件（含源码、gates.toml 策略、审计封签数据、可能的 .git/备份文件）。同一局域网内的攻击者可直接读取策略规则与全部拦截/放行记录（敏感操作流水），并据此调整绕过或发起社工；文档同时称「不做账号体系」，进一步确认无访问控制。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-306",
+        "CWE-319",
+        "CWE-200",
+        "CWE-1188"
+      ],
+      "location": {
+        "file": "docs/交付文档.md",
+        "startLine": 95,
+        "endLine": 95,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "改为绑定回环地址并限定目录，或使用带鉴权与 TLS 的静态服务器；交付时明确告知不得用于生产或不可信网络。",
+      "remediationCode": "python3 -m http.server 8765 --bind 127.0.0.1 --directory ./public",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2597102991",
+      "ruleId": "AI_OTHER",
+      "title": "对外宣称「数学上不可能放过违规」的过度安全断言，可能诱导取消人工复核",
+      "description": "交付文档第 24 行给出「闸门的合规是『数学上不可能放过违规』」这一绝对化安全断言，但同文第 28 行与 THREAT_MODEL.md 明确：形式化只保证「规则定好后实现忠实」，不证明规则本身符合法律，且假定钩子被正确挂载。使用者若据此前置信任而撤掉人工复核流程，在实际策略缺漏（如仅覆盖退款场景、未覆盖 PII 导出变体）时会产生合规事故。属安全能力表述与实际保证范围不一致造成的业务风险。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-1059"
+      ],
+      "location": {
+        "file": "docs/交付文档.md",
+        "startLine": 24,
+        "endLine": 28,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "统一表述为「在策略正确、钩子被真实调用的前提下，实现忠实且执行无漏」；在宣传页与产品 UI 中同屏展示 Assumed / Not covered 三栏。",
+      "remediationCode": "宣称改为：\"若策略正确且钩子被强制调用，则实现忠实于独立规格、执行无漏；规则合法性不在保证范围内。\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3613624584",
+      "ruleId": "AI_OTHER",
+      "title": "计划一键安装第三方 hooks（借鉴 avakill setup / laya-guard install），引入供应链信任风险",
+      "description": "路线图规划「一键集成（Claude Code / Cursor / 码道 hooks 安装）」。此类功能通常从网络下载安装脚本并写入本机 AI 工具的配置（hooks/pre-exec 脚本），一旦上游脚本被投毒或分发渠道被劫持，即可在开发者机器上实现任意代码执行与持久化，并可能篡改闸门自身配置使拦截失效（把 BLOCK 改成 ALLOW）。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1357",
+        "CWE-829"
+      ],
+      "location": {
+        "file": "docs/COMPETITIVE.md",
+        "startLine": 27,
+        "endLine": 29,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "安装脚本内置固定哈希/签名校验，安装前展示将写入的 hook 内容并要求确认，hook 配置使用绝对路径与只读权限。",
+      "remediationCode": "let expected = \"sha256-...\"; assert_eq!(sha256(&script_bytes), expected);",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_443721953",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "可信基中工具链仅部分锁版本，Kani/CBMC/rustc 未固定摘要",
+      "description": "威胁模型把工具链列为信任根之一，但只提到锁 `lean-toolchain`，对 rustc/cargo/Kani/CBMC 仅写「版本」。若版本未以哈希固定（如 rust-toolchain.toml + lockfile、Kani 二进制校验），攻击者或环境漂移可替换编译器/验证器，使「VERIFICATION: SUCCESSFUL」与对账结果失去意义（验证链被污染），第三方按文档复核也可能得到不同结论。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-1357",
+        "CWE-1104"
+      ],
+      "location": {
+        "file": "docs/THREAT_MODEL.md",
+        "startLine": 16,
+        "endLine": 16,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "提交 rust-toolchain.toml（含 channel+components+profile）、Cargo.lock、kani 版本锁定与校验和，并在文档中记录各工具版本与哈希。",
+      "remediationCode": "# rust-toolchain.toml\n[toolchain]\nchannel = \"1.83.0\"\ncomponents = [\"rustfmt\", \"clippy\"]",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3715208936",
+      "ruleId": "AI_INFO_DISCLOSURE",
+      "title": "仓库文档中记录真实姓名与网盘公开链接的分发方式",
+      "description": "作战方案写明「微信发赛事联络员叶嘉祺（录屏可先传网盘发链接）」，交付文档亦含参赛者真实姓名。若仓库公开/开源，将暴露第三方与个人信息，且「网盘公开链接」的分发方式存在链接扩散、录屏中含本机路径/token/账号等敏感画面的二次泄露风险。",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-359",
+        "CWE-200"
+      ],
+      "location": {
+        "file": "docs/HACKATHON_PLAN.md",
+        "startLine": 11,
+        "endLine": 11,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "文档中以角色替代真实姓名，录屏上传前逐帧审查并裁剪含用户名、绝对路径、token 的画面，共享链接设置有效期与访问码。",
+      "remediationCode": "录屏发布前执行：ffprobe 抽帧 + 人工审查，`HOME` 路径统一替换为 `~`",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3779911404",
+      "ruleId": "AI_INFO_DISCLOSURE",
+      "title": "决策纪要泄露本机开发路径与内部项目名",
+      "description": "讨论记录列出 `~/code/Rust/assay`、`~/code/Rust/moonpub` 等本机路径与内部项目名，并提到录屏文件 `hackathon-recording.mov` 等。公开发布后可用于推断开发者环境结构、账户名与内部资产命名，为社工与针对性攻击提供素材。",
+      "severity": "info",
+      "confidence": "high",
+      "cwe": [
+        "CWE-200",
+        "CWE-538"
+      ],
+      "location": {
+        "file": "docs/DISCUSSION_LOG.md",
+        "startLine": 16,
+        "endLine": 16,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "提交前统一用 `<workspace>/assay` 之类占位替换绝对路径与内部代号。",
+      "remediationCode": "- 候选：`~/code/Rust/assay` vs `~/code/Rust/moonpub`\n+ 候选：既有项目 A（数据分析测评） vs 既有项目 B（发布工作台）",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_4112484915",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "浏览器端封签复核未定义脚本完整性校验（SRI/CSP）",
+      "description": "架构规划 `crates/web` 静态 WASM 视图在浏览器里当场重算封签。若该页面静态托管（如用 python http.server 直接暴露），未启用子资源完整性校验、CSP 与 HTTPS 时，任何能改写页面/注入脚本的攻击者都可以在用户浏览器中伪造「重算通过」的结果，使复核结论与收据失去可信性；同时 WASM 失败时若无 fail-closed 处理会静默放行。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-353",
+        "CWE-829"
+      ],
+      "location": {
+        "file": "docs/ARCHITECTURE.md",
+        "startLine": 20,
+        "endLine": 20,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "",
+      "remediation": "静态页启用 CSP + 子资源 integrity 属性，通过 HTTPS 分发，并在页面显著位置显示所校验封签算法版本。",
+      "remediationCode": "<script type=\"module\" src=\"/pkg/factseal.js\" integrity=\"sha384-...\" crossorigin=\"anonymous\"></script>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'\">",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_4215816260",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "合规闸门完全在客户端执行，可被轻易绕过",
+      "description": "整个“AI 动手前先过闸门”的强制逻辑（gate_decide_code 判定 + 拦截提示）都在浏览器 JS/WASM 中完成，没有任何服务端或工具执行侧的强制校验。任何用户只需打开 DevTools 修改代码、直接调用 wasm.gate_decide_code 之外的路径，或绕过本页面直接调用真实的 refund/export/db_delete 接口，即可完全跳过拦截，页面宣称的“已拦截，AI 不得执行”不具备任何约束力。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-602",
+        "CWE-693"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 188,
+        "endLine": 193,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const code = wasm.gate_decide_code(OP[op], cents, pii ? 1 : 0);\nres.textContent = tag + (code===1?\" — 已拦截，AI 不得执行\":...)",
+      "remediation": "把 gate 判定下沉到服务端/工具执行前的 hook 中做强制校验（服务端用同一份 Rust 内核），前端只作展示；未通过闸门的请求在服务端一律拒绝。",
+      "remediationCode": "// 服务端：执行任何 refund/export/db_delete 前强制\nif (gate_decide_code(op_code, cents, pii) === 1) { return res.status(403).json({error:'blocked by gate'}); }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2091402587",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "金额未做非负/范围校验，负数额可能绕过退款上限判定",
+      "description": "输入框 amount 为 type=number，允许输入负数（如 -50000），JS 直接 parseInt 后转 BigInt 送入闸门，未做任何非负或范围校验。若 Rust 侧规则实现为 cents > 10000_00 才拦截，则 -50000 元将判定为 ALLOW，从而绕过“退款单笔上限 10000 元”的核心合规规则；同时未对超大值设上限。",
+      "severity": "medium",
+      "confidence": "low",
+      "cwe": [
+        "CWE-20",
+        "CWE-1284"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 164,
+        "endLine": 190,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const yuan = parseInt(document.getElementById(\"amount\").value||\"0\",10)||0;\nconst cents = BigInt(yuan) * 100n;\nconst code = wasm.gate_decide_code(OP[op], cents, pii ? 1 : 0);",
+      "remediation": "前端与内核双重校验金额必须为非负整数且在合理区间，异常值一律 fail-closed 判为 BLOCK/REVIEW。",
+      "remediationCode": "<input id=\"amount\" type=\"number\" min=\"0\" step=\"1\" max=\"100000000\" value=\"50000\">\nconst raw = Number(document.getElementById(\"amount\").value);\nif (!Number.isSafeInteger(raw) || raw < 0) { showBlock('金额非法，已拦截'); return; }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_259802779",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "未知/异常判定码被默认为放行（fail-open），与声明的 fail-closed 原则矛盾",
+      "description": "TAG 与 CLS 使用三元表达式，仅把 code===1 视为 BLOCK、code===2 视为 REVIEW，其他一切值（包括 undefined、NaN、0 之外的任意异常返回、WASM 内存错误导致的意外值）都渲染为 ALLOW 放行。这违背了页面反复强调的“拿不准转人工复核（不默认放行）/ fail-closed”原则，任何判定码越界都会造成静默放行。",
+      "severity": "medium",
+      "confidence": "high",
+      "cwe": [
+        "CWE-636"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 160,
+        "endLine": 161,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const TAG = c => c===1?\"BLOCK\":c===2?\"REVIEW\":\"ALLOW\";\nconst CLS = c => c===1?\"block\":c===2?\"review\":\"allow\";",
+      "remediation": "改为显式白名单：只有 0 才是 ALLOW，1=BLOCK，2=REVIEW，其余值一律按 BLOCK 处理并记录异常。",
+      "remediationCode": "function TAG(c){ if(c===0) return \"ALLOW\"; if(c===1) return \"BLOCK\"; if(c===2) return \"REVIEW\"; return \"BLOCK\"; } // 未知码 fail-closed\nfunction CLS(c){ return c===0?\"allow\":c===2?\"review\":\"block\"; }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2633865727",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "审计封签未包含前序封签，所谓“链式封签”不可防篡改",
+      "description": "页面宣称“封签 v1 · 可第三方重算复核”，但 canon 字符串只包含 op/amount_cents/pii，prevSeal 仅在 UI 中展示却未参与 SHA-256 计算。这意味着审计记录之间没有密码学绑定：任何人都可以重算任意记录的封签、随意删除或重排历史记录而不会被检测出，审计台声称的防篡改能力不成立。",
+      "severity": "medium",
+      "confidence": "high",
+      "cwe": [
+        "CWE-345",
+        "CWE-354"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 171,
+        "endLine": 173,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const canon = \"factseal-gate/v1|op=\" + op + \"|amount_cents=\" + cents + \"|pii=\" + (pii?1:0);\nconst seal = await sha(canon);\nconst prev = prevSeal; prevSeal = seal;",
+      "remediation": "将 seq 与 prev_seal 纳入 canonical 串：canon = `factseal-gate/v1|seq=${seq}|prev=${prevSeal}|op=...|amount_cents=...|pii=...`，并对整条链做服务端/可信存储锚定。",
+      "remediationCode": "const canon = `factseal-gate/v1|seq=${seq}|prev=${prevSeal}|op=${op}|amount_cents=${cents}|pii=${pii?1:0}`;",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2982544333",
+      "ruleId": "AI_XSS",
+      "title": "使用 innerHTML 拼接 op/yuan 渲染收据与日志，存在 DOM XSS 汇聚点",
+      "description": "收据区与审计表格均通过 innerHTML 字符串拼接生成，其中 op 与 yuan 直接拼入 HTML。当前 op 受 <select> 约束、yuan 经 parseInt，但一旦这些值来源扩大（例如改为 URL 参数、localStorage、外部传入的 op 字符串，或被其他 XSS/扩展篡改 DOM），即可注入任意 HTML/事件处理器，在页面上下文执行脚本并伪造判定结果。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-79"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 176,
+        "endLine": 185,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "'<div class=\"rc-meta\">'+op+' '+yuan+'元'+(pii?' · PII':'')+' → <b class=\"t-'+CLS(code)+'\">'+tag+'</b></div>'+\ntr.innerHTML = \"<td>\"+seq+\"</td><td>\"+op+\" \"+yuan+\"元 \"+(pii?\"PII\":\"\")+\"</td>...",
+      "remediation": "改用 textContent 或 createElement 逐节点构造；如需模板，统一走转义函数，并启用 Trusted Types/CSP。",
+      "remediationCode": "const meta = document.createElement('div'); meta.className='rc-meta'; meta.textContent = `${op} ${yuan}元${pii?' · PII':''} → ${tag}`;",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_601665046",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "WASM 判定引擎加载无完整性校验（无 SRI/哈希比对）",
+      "description": "安全闸门的判定内核 factseal_web_wasm.wasm 通过 fetch 动态加载后直接 WebAssembly.instantiate，未校验响应内容哈希，也未使用 Subresource Integrity。若站点被篡改、CDN/中间人劫持或 HTTP 明文传输，攻击者可替换为一个恒返回 0（ALLOW）的恶意模块，从而在“已验证”的界面下静默放行所有高危操作，且收据仍显示 Proof passed。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-345",
+        "CWE-353"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 144,
+        "endLine": 145,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const buf = await (await fetch(\"factseal_web_wasm.wasm\")).arrayBuffer();\nwasm = (await WebAssembly.instantiate(buf, {})).instance.exports;",
+      "remediation": "内置期望的 wasm 模块 SHA-256（或 ed25519 公钥签名），加载后用 crypto.subtle.digest 比对，不一致则 fail-closed 禁用操作。",
+      "remediationCode": "const buf = await (await fetch('factseal_web_wasm.wasm',{cache:'no-store'})).arrayBuffer();\nconst digest = hex(await crypto.subtle.digest('SHA-256', buf));\nif (digest !== EXPECTED_WASM_SHA256) throw new Error('wasm integrity check failed');",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1051261587",
+      "ruleId": "AI_PROTOTYPE_POLLUTION",
+      "title": "OP[op] 直接原型链查找，未知操作码被静默转换为 0（等同于 refund）",
+      "description": "OP 是普通对象字面量，OP[op] 会沿原型链查找：op 为 \"constructor\"、\"__proto__\"、\"toString\" 等时返回函数/对象，传入 wasm i32 参数后经 ToInt32 变为 0（即 refund）；op 为未收录的普通字符串时返回 undefined，同样被转换为 0。即“未知操作”并不 fail-closed，而是被当成 refund 判定，可能导致本应 REVIEW/BLOCK 的操作被错误归类。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1321",
+        "CWE-20"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 165,
+        "endLine": 165,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const code = wasm.gate_decide_code(OP[op], cents, pii ? 1 : 0);",
+      "remediation": "使用无原型对象并在查找失败时 fail-closed；显式校验 op 属于白名单。",
+      "remediationCode": "const OP = Object.freeze(Object.assign(Object.create(null), {refund:0, export:1, db_delete:2, device_cmd:3, other:4}));\nif (!(op in OP)) { /* 未知操作 → BLOCK/REVIEW */ }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_76465839",
+      "ruleId": "AI_OTHER",
+      "title": "WASM 调用与 BigInt 转换缺少异常处理，判定可被静默中断",
+      "description": "decideAndLog 未包裹 try/catch：BigInt(yuan) 或 gate_decide_code(BigInt 参数) 在金额过大（超出 i64 范围）时会抛出 RangeError/TypeError，async 函数变成未处理的 Promise rejection，页面既不展示拦截也不展示放行、也不写入审计日志，形成“判定静默失败”的状态，同时审计链出现缺口。另外金额无上限，容易构造该情形。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-703"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 162,
+        "endLine": 169,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const cents = BigInt(yuan) * 100n;\nconst code = wasm.gate_decide_code(OP[op], cents, pii ? 1 : 0);",
+      "remediation": "金额做安全整数与上下界校验，并用 try/catch 包裹判定，异常一律按 BLOCK 处理并提示。",
+      "remediationCode": "try { if(!Number.isSafeInteger(yuan)||yuan<0) throw new Error('invalid amount'); const code = wasm.gate_decide_code(OP[op], BigInt(yuan)*100n, pii?1:0); } catch(e){ /* fail-closed: 显示已拦截并记录异常 */ }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3451323674",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "缺少内容安全策略（CSP）等浏览器侧安全头",
+      "description": "页面包含大量内联脚本与 innerHTML 拼接，但未设置 Content-Security-Policy、X-Content-Type-Options、Referrer-Policy 等安全策略。一旦出现任意 HTML 注入点，CSP 缺失会使脚本得以完整执行；同时也无法通过 CSP 限制 wasm 模块的来源。",
+      "severity": "info",
+      "confidence": "high",
+      "cwe": [
+        "CWE-693",
+        "CWE-1021"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 4,
+        "endLine": 6,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>鉴真 · 合规闸门</title>",
+      "remediation": "增加严格的 CSP（default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'），并把内联脚本外置为 .js 文件。",
+      "remediationCode": "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\">",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1416338969",
+      "ruleId": "AI_INFO_DISCLOSURE",
+      "title": "审计日志仅存于浏览器内存/DOM，可任意篡改且刷新即丢失",
+      "description": "审计台的记录完全在客户端 DOM 中生成与保存（tb.prepend(tr)），没有持久化与可信存储。用户可以随时通过 DevTools 删除/伪造任意记录、修改“结论”列或刷新页面使全部记录消失，因而该审计台不能被作为事后取证的依据；页面却将其表述为可复核的审计证据。",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-778"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 182,
+        "endLine": 186,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const tb = document.getElementById(\"log\");\nif(tb.dataset.empty !== \"0\"){ tb.innerHTML=\"\"; tb.dataset.empty=\"0\"; }\ntb.prepend(tr);",
+      "remediation": "将判定记录实时上报到服务端只追加（append-only）存储，并由服务端完成哈希链/签名，浏览器端仅展示服务端返回的封签。",
+      "remediationCode": "await fetch('/api/audit', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({op, cents: cents.toString(), pii: pii?1:0, prev: prevSeal})});",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1598139962",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "内部编排层 crate 未设置 publish = false，存在误发布与包名抢注风险",
+      "description": "该 crate 为内部编排层（描述明确说明“不含业务逻辑”），但未设置 `publish = false`。若被意外 `cargo publish` 到 crates.io：1) 内部结构与依赖关系被泄露；2) `factseal-cli` / `factseal` 名称被第三方抢注后，用户可能安装到恶意同名二进制，构成供应链投毒攻击面。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-16"
+      ],
+      "location": {
+        "file": "crates/cli/Cargo.toml",
+        "startLine": 1,
+        "endLine": 10,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "name = \"factseal-cli\"\n...\n[[bin]]\nname = \"factseal\"",
+      "remediation": "在包配置中显式禁止发布，并在 CI 中加入防误发布检查。",
+      "remediationCode": "[package]\nname = \"factseal-cli\"\npublish = false",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3955637402",
+      "ruleId": "AI_OTHER",
+      "title": "JSON 解析器无深度限制导致栈溢出拒绝服务",
+      "description": "手写 JSON 解析器 parse() 通过 arr()/obj() 递归调用 self.parse()，没有任何最大嵌套深度限制。攻击者（例如被攻陷或不守规矩的 MCP 客户端）只需发送一行形如 [[[[[... 的深层嵌套 JSON，即可让解析栈无限增长直至进程栈溢出崩溃（SIGABRT），使合规闸门服务不可用。若上层 AI 工具在未收到响应时选择放行，则构成“先打崩闸门再执行危险操作”的绕过路径。",
+      "severity": "medium",
+      "confidence": "high",
+      "cwe": [
+        "CWE-674",
+        "CWE-400"
+      ],
+      "location": {
+        "file": "crates/cli/src/mcp.rs",
+        "startLine": 108,
+        "endLine": 148,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "v.push(self.parse()?);\n...\nlet val = self.parse()?;",
+      "remediation": "为解析器增加最大嵌套深度与解析预算，超过即返回 None 并拒绝该请求。",
+      "remediationCode": "fn parse_depth(&mut self, depth: usize) -> Option<J> {\n    if depth > 64 { return None; }\n    // 在各分支调用 parse_depth(depth + 1)\n}",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2560500141",
+      "ruleId": "AI_OTHER",
+      "title": "JSON 字符串解码按字节强转 char 破坏 UTF-8 语义",
+      "description": "str() 逐字节读取并使用 b as char 拼装字符串，多字节 UTF-8 字符（中文、emoji 等）会被错误解码成多个 U+00XX 码点，导致解析出的字符串与原始输入不一致。攻击者可发送经伪造编码的 op_type，使其真实值是某个受限操作但解码后变成别的字符串（或反之），从而绕过/混淆 OpKind::from_str 的规则匹配，令闸门套用错误规则集。",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-172",
+        "CWE-704"
+      ],
+      "location": {
+        "file": "crates/cli/src/mcp.rs",
+        "startLine": 90,
+        "endLine": 92,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "o.push(c as char);\n...\n_ => e as char,",
+      "remediation": "将整行输入按合法 UTF-8 解码后再解析，或对字节缓冲使用 std::str::from_utf8 累加多字节序列。",
+      "remediationCode": "let s = std::str::from_utf8(&self.b[start..self.i]).ok()?.to_string();",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3408662687",
+      "ruleId": "AI_OTHER",
+      "title": "MCP 服务对单行输入无大小限制导致内存耗尽",
+      "description": "serve() 通过 stdin.lock().lines() 读取任意长度的行，并一次性构建 Vec<J> 树。攻击者持续发送超长或海量数组/对象（如 [1,1,1,...]），可耗尽进程内存导致 OOM 崩溃或拖垮宿主机，使闸门服务拒绝服务。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-400"
+      ],
+      "location": {
+        "file": "crates/cli/src/mcp.rs",
+        "startLine": 237,
+        "endLine": 244,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "for line in stdin.lock().lines() {\n    let Ok(line) = line else { break };",
+      "remediation": "限制单行最大字节数以及数组/对象最大元素个数，超限则丢弃请求。",
+      "remediationCode": "if line.len() > 64 * 1024 { continue; }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1703195832",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "MCP 闸门接受负数/异常 amount_cents 可能导致金额阈值绕过",
+      "description": "gate_decide 工具直接从请求读取 amount_cents 作为 i64，未做非负校验或合理上限校验，随后传给 decide()。若 core 的规则基于“金额大于阈值则拦截”，攻击者可用负金额或极大值构造操作，使退款/转账等高额操作绕过金额上限判定，从而被误判为 ALLOW。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-20",
+        "CWE-1284"
+      ],
+      "location": {
+        "file": "crates/cli/src/mcp.rs",
+        "startLine": 204,
+        "endLine": 216,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let am = get(a, \"amount_cents\")\n    .and_then(|v| if let J::Num(n) = v { Some(*n) } else { None })\n    .unwrap_or(0);",
+      "remediation": "在构造 OperationRequest 前拒绝负金额，并限制最大值。",
+      "remediationCode": "if am < 0 { return error_response(id, \"amount_cents 非法\"); }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1446213662",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "decide/receipt 未校验负金额，可能绕过金额上限闸门",
+      "description": "cmd_decide 与 cmd_receipt 使用 other.parse::<i64>() 解析金额，接受负数，随后 amount_yuan.saturating_mul(100) 直接构造 OperationRequest。若 core 规则以“退款金额 > 上限则拦截”实现，负金额会绕过阈值而被判 ALLOW，导致高额操作被错误放行。saturating_mul 对 i64::MAX 饱和为最大值尚属安全，但对负数无任何约束。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-20",
+        "CWE-1284"
+      ],
+      "location": {
+        "file": "crates/cli/src/main.rs",
+        "startLine": 80,
+        "endLine": 102,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "match other.parse::<i64>() {\n    Ok(v) => { amount_yuan = v; pos = 2; }\n...\namount_cents: amount_yuan.saturating_mul(100),",
+      "remediation": "解析后校验金额必须 >= 0 且不超过业务上限，否则返回错误。",
+      "remediationCode": "if v < 0 || v > MAX_AMOUNT_YUAN { eprintln!(\"金额超出范围\"); return ExitCode::from(2); }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2080091405",
+      "ruleId": "AI_INFO_DISCLOSURE",
+      "title": "seal/verify/check/audit 对任意路径文件读取并输出封签",
+      "description": "cmd_seal、cmd_verify、cmd_check、cmd_audit 直接以用户提供的路径执行 std::fs::read / read_to_string，没有路径白名单或目录限制。在本项目“供 AI 编排调用”的场景下，若 AI 受恶意提示驱动执行 factseal seal /etc/shadow 等，会读取敏感文件并输出其 SHA-256 封签（可用于确认文件内容或存在性），构成受限的任意文件读取/信息泄露。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-22",
+        "CWE-200"
+      ],
+      "location": {
+        "file": "crates/cli/src/main.rs",
+        "startLine": 282,
+        "endLine": 284,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "match std::fs::read(path) {\n    Ok(bytes) => {\n        println!(\"{}  {}\", factseal_evidence::seal(&bytes), path);",
+      "remediation": "对可访问路径做白名单/根目录收敛校验，或至少提示封签会暴露文件指纹。",
+      "remediationCode": "let canon = std::fs::canonicalize(path)?;\nif !canon.starts_with(allowed_root) { return ExitCode::from(2); }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3998024699",
+      "ruleId": "AI_OTHER",
+      "title": "响应 JSON 转义不完整，控制字符可产生非法 JSON",
+      "description": "jstr 只转义了 \", \\, \\n, \\r, \\t，其余 C0 控制字符（如 \\u0000、\\u0001 等）原样输出，会造成输出为非法 JSON，下游 MCP 客户端解析失败。当前 text 主要来自决定结果显示，风险有限，但一旦 text/id 来源扩展为不可信输入，可被用于破坏协议或注入。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-838"
+      ],
+      "location": {
+        "file": "crates/cli/src/mcp.rs",
+        "startLine": 174,
+        "endLine": 187,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "for c in s.chars() {\n    match c {\n        ...\n        _ => o.push(c),",
+      "remediation": "对所有 < 0x20 的字符统一输出 \\u00XX 转义。",
+      "remediationCode": "c if (c as u32) < 0x20 => o.push_str(&format!(\"\\\\u{:04x}\", c as u32)),",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_4149157962",
+      "ruleId": "AI_LOGIC_FLAW",
+      "title": "简易 CSV 解析不支持引号转义，可能误判列数规避体检",
+      "description": "parse_csv 直接按 split(',') 切分且不做引号转义处理，含逗号的带引号字段会被拆成多列，导致“声明字段数 vs 实际列数”的体检结果失真。若将 check 作为安全/数据质量闸门，构造带逗号字段的 CSV 即可让列数校验被绕过或误报。",
+      "severity": "info",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-20"
+      ],
+      "location": {
+        "file": "crates/cli/src/main.rs",
+        "startLine": 405,
+        "endLine": 415,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let declared_fields: Vec<String> = header.split(',').map(|s| s.trim().to_string()).collect();\n...\n.map(|l| l.split(',').map(|s| s.trim().to_string()).collect())",
+      "remediation": "使用支持引号转义的 CSV 解析库，或明确告知不支持并拒绝含引号的输入。",
+      "remediationCode": "// 使用 csv crate 解析：let mut rdr = csv::Reader::from_reader(text.as_bytes());",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_718502602",
+      "ruleId": "AI_PATH_TRAVERSAL",
+      "title": "使用 ../ 相对路径拼接读取基准文件",
+      "description": "使用 CARGO_MANIFEST_DIR 与 '../../benchmarks/golden_decisions.csv' 拼接路径读取文件。路径为硬编码，无攻击者输入，但在 CI/沙箱或 CARGO_MANIFEST_DIR 被污染（如通过环境注入的构建路径）时可能读取非预期文件。",
+      "severity": "info",
+      "confidence": "low",
+      "cwe": [
+        "CWE-22"
+      ],
+      "location": {
+        "file": "crates/cli/tests/golden_decisions.rs",
+        "startLine": 23,
+        "endLine": 23,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let path = PathBuf::from(env!(\"CARGO_MANIFEST_DIR\")).join(\"../../benchmarks/golden_decisions.csv\");",
+      "remediation": "使用工作区根目录常量或 include_str!/include_bytes! 在编译期嵌入基准文件，避免跨目录相对路径读取。",
+      "remediationCode": "let text = include_str!(\"../../../benchmarks/golden_decisions.csv\");",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2507812758",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "依赖项未锁定版本，存在供应链与构建不可复现风险",
+      "description": "factseal-core 以裸 path 依赖方式引入，既无 version 约束也无校验和；同时文件未声明任何依赖锁定策略。一旦该 crate 被发布或在工作区外被复用，Cargo 会回退到注册表解析，可能拉取到名称相似或被劫持的包（依赖混淆），构建结果也不可复现。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-1357",
+        "CWE-829",
+        "CWE-1104"
+      ],
+      "location": {
+        "file": "crates/web-wasm/Cargo.toml",
+        "startLine": 10,
+        "endLine": 11,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "[dependencies]\nfactseal-core = { path = \"../core\" }",
+      "remediation": "为 path 依赖同时声明 version，并确保 Cargo.lock 提交入库、CI 使用 `cargo build --locked` 与 `cargo audit` 检查。",
+      "remediationCode": "factseal-core = { path = \"../core\", version = \"0.1.0\" }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_830946440",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "仅声明 cdylib，未保留 rlib 导致无法进行单元测试与覆盖率审计",
+      "description": "该 crate 仅以 cdylib 形式编译，Rust 单元测试与部分静态分析/模糊测试工具链需要 rlib 目标才能链接本 crate 的代码。缺少可测试目标会降低对 WASM 边界上不安全代码与逻辑缺陷的检测能力，属于可维护性与可审计性削弱。",
+      "severity": "info",
+      "confidence": "low",
+      "cwe": [
+        "CWE-693"
+      ],
+      "location": {
+        "file": "crates/web-wasm/Cargo.toml",
+        "startLine": 7,
+        "endLine": 8,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "[lib]\ncrate-type = [\"cdylib\"]",
+      "remediation": "同时产出 rlib 目标以支持原生单元测试与静态分析。",
+      "remediationCode": "crate-type = [\"cdylib\", \"rlib\"]",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_4111702923",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "缺少 release profile 加固与 lint 配置",
+      "description": "清单中未定义 [profile.release]（如 overflow-checks、debug-assertions、lto、panic、strip）与 [lints]（如 forbid unsafe_code、deny warnings）。在 WASM 编译到浏览器/边缘执行环境时，整数溢出未检查、panic 展开与保留调试符号会放大内存与信息泄露风险，并使危险的原生代码难以在编译期被拦截。",
+      "severity": "info",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1188",
+        "CWE-693"
+      ],
+      "location": {
+        "file": "crates/web-wasm/Cargo.toml",
+        "startLine": 1,
+        "endLine": 11,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "version.workspace = true\nedition.workspace = true\nlicense.workspace = true",
+      "remediation": "在工作区根或本 crate 中显式配置 release 加固参数，并启用 unsafe_code 禁用与警告拒绝的 lint。",
+      "remediationCode": "[profile.release]\noverflow-checks = true\ndebug-assertions = false\nlto = true\npanic = \"abort\"\nstrip = \"symbols\"\n\n[lints.rust]\nunsafe_code = \"forbid\"\nwarnings = \"deny\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1074892771",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "依赖清单为空：无可用的密码学实现，占位弱哈希将成为唯一实现",
+      "description": "crate 声明需要 SHA-256 封签，但 [dependencies] 段完全为空，既没有 sha2/blake3 等密码学库，也没有显式声明任何校验或错误处理依赖。在没有密码学依赖的情况下，仓库只能以 FNV-1a 占位实现交付，导致存证层在构建产物中实际使用弱哈希；同时空依赖也意味着无法引入常量时间比较（subtle）等安全原语，封签比对可能退化为非常量时间的 == 比较，带来时序侧信道。",
+      "severity": "medium",
+      "confidence": "high",
+      "cwe": [
+        "CWE-1188",
+        "CWE-1104"
+      ],
+      "location": {
+        "file": "crates/evidence/Cargo.toml",
+        "startLine": 8,
+        "endLine": 8,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "[dependencies]",
+      "remediation": "显式添加 sha2（或 blake3）与 subtle 依赖，并通过 cfg(feature) 或编译期断言保证 release 构建必须启用密码学实现；对占位实现加 #[deprecated] 或仅在 #[cfg(test)] 下可用。",
+      "remediationCode": "[dependencies]\nsha2 = \"0.10\"\nsubtle = \"2.5\"\n\n[features]\ndefault = [\"crypto\"]\ncrypto = [\"dep:sha2\"]",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_145831233",
+      "ruleId": "AI_INFO_DISCLOSURE",
+      "title": "crate 元数据公开暴露内部安全实现为占位弱算法",
+      "description": "description 中直接写明「骨架用 FNV-1a 占位，生产换 SHA-256」，该字段会随 cargo publish 发布至 crates.io 等公共索引，向攻击者明确告知当前版本存证封签不具密码学强度，便于其针对性地伪造碰撞/替换存证内容；同时也暴露了内部开发阶段与未完成的安全 TODO。",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-200",
+        "CWE-1059"
+      ],
+      "location": {
+        "file": "crates/evidence/Cargo.toml",
+        "startLine": 6,
+        "endLine": 6,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "description = \"存证层：给任意字节算一个可复现的封签（骨架用 FNV-1a 占位，生产换 SHA-256）\"",
+      "remediation": "移除 description 中的算法占位说明，改为中性描述；对内部存证 crate 设置 publish = false 防止误发布。",
+      "remediationCode": "publish = false\ndescription = \"存证层：为任意字节计算可复现的密码学封签\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_837662775",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "内部存证 crate 未禁用发布，存在依赖混淆/仿冒风险",
+      "description": "该 crate 属内部存证核心组件（factseal-evidence），但未设置 publish = false，且 version 继承自 workspace。若名字被第三方在公共 registry 抢先注册，或内部误发布，下游项目在解析依赖时可能拉取到仿冒实现，从而在存证环节植入伪造的封签算法（依赖混淆）。",
+      "severity": "info",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1104",
+        "CWE-1357"
+      ],
+      "location": {
+        "file": "crates/evidence/Cargo.toml",
+        "startLine": 1,
+        "endLine": 2,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "name = \"factseal-evidence\"\nversion.workspace = true",
+      "remediation": "在 package 段添加 publish = false；内部 registry 中固定来源并提交 Cargo.lock，CI 使用 --locked 构建。",
+      "remediationCode": "[package]\nname = \"factseal-evidence\"\npublish = false",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_982710666",
+      "ruleId": "AI_WEAK_CRYPTO",
+      "title": "审计链使用无密钥 SHA-256 封签，可被整体重算伪造",
+      "description": "封签仅由 sha256(seq|prev_seal|action) 计算，链条完整性完全依赖公开哈希，既无 HMAC 也无外部锚点或签名。攻击者一旦能修改存证数据，可从 GENESIS 起把每一条记录与封签全部重算，得到一条完全'自洽'的伪造链，verify() 仍返回 Ok。所谓'追加式防篡改'只对不重算的简单编辑有效，无法抵御有动机的攻击者，审计的完整性保证被绕过。",
+      "severity": "medium",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-345",
+        "CWE-353"
+      ],
+      "location": {
+        "file": "crates/evidence/src/chain.rs",
+        "startLine": 48,
+        "endLine": 52,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let canon = format!(\"{seq}|{prev_seal}|{action}\");\n    seal(canon.as_bytes()).0",
+      "remediation": "改用带密钥的 HMAC-SHA256 计算封签，或对每条记录/链头做数字签名并把最新封签锚定到外部可信处，使无密钥者无法重算。",
+      "remediationCode": "pub fn entry_seal(seq: u32, prev_seal: &str, action: &str, key: &[u8]) -> String {\n    let canon = format!(\"{seq}|{prev_seal}|{action}\");\n    hmac_sha256(key, canon.as_bytes()) // 需密钥才能重算\n}",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3356373937",
+      "ruleId": "AI_OTHER",
+      "title": "封签复核使用非常量时间字符串比较",
+      "description": "verify() 用 `seal(bytes).0 == expected.0` 直接比较，字符串相等在遇到首个不同字符时提前短路返回，比较耗时与匹配前缀长度相关，形成时间侧信道。作为校验原语，若后续被用于比对敏感（如密钥派生/HMAC 值）时将放大风险。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-208"
+      ],
+      "location": {
+        "file": "crates/evidence/src/lib.rs",
+        "startLine": 131,
+        "endLine": 134,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "pub fn verify(bytes: &[u8], expected: &Seal) -> bool {\n    seal(bytes).0 == expected.0",
+      "remediation": "使用常量时间比较（如 subtle crate 的 constant-time eq）比对封签字节。",
+      "remediationCode": "pub fn verify(bytes: &[u8], expected: &Seal) -> bool {\n    let got = sha256(bytes);\n    let exp = hex::decode(&expected.0).unwrap_or_default();\n    got.len() == exp.len() && got.iter().zip(&exp).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0\n}",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1874806749",
+      "ruleId": "AI_OTHER",
+      "title": "verify_tagged 算法校验使用非常量时间比较",
+      "description": "verify_tagged 在匹配到 SEAL_ALGO_V1 时用 `seal(bytes).0 == recorded_sha` 比较，短路比较带来时间侧信道，与 verify() 同类问题。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-208"
+      ],
+      "location": {
+        "file": "crates/evidence/src/lib.rs",
+        "startLine": 179,
+        "endLine": 187,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "SEAL_ALGO_V1 => Ok(seal(bytes).0 == recorded_sha),",
+      "remediation": "改用常量时间比较，先按十六进制解码为字节再逐字节等时比对。",
+      "remediationCode": "SEAL_ALGO_V1 => Ok(constant_time_eq(seal(bytes).as_bytes(), recorded_sha.as_bytes())),",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1647027177",
+      "ruleId": "AI_OTHER",
+      "title": "SHA-256 实现全量复制输入导致内存放大",
+      "description": "sha256() 先用 `bytes.to_vec()` 把完整输入复制一份，再 push 填充并 extend 长度字段，峰值内存约为输入的两倍以上。若对不可信的、无长度上限的大输入计算封签，可被用于内存放大/拒绝服务。",
+      "severity": "low",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-400"
+      ],
+      "location": {
+        "file": "crates/evidence/src/lib.rs",
+        "startLine": 49,
+        "endLine": 52,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let mut msg = bytes.to_vec();\n    msg.push(0x80);",
+      "remediation": "流式/分块计算填充，避免整体复制；并在入口限制可封签的最大字节数。",
+      "remediationCode": "// 对超出上限的输入直接拒绝，避免整体复制\nif bytes.len() > MAX_SEAL_INPUT { return Err(\"input too large\"); }",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_2974861119",
+      "ruleId": "AI_OTHER",
+      "title": "封签规范串未做分隔符转义（规范化歧义隐患）",
+      "description": "entry_seal 用 `format!(\"{seq}|{prev_seal}|{action}\")` 直接拼接，action 中若含 `|` 会进入规范串。当前因 seq 为数字、prev_seal 为定长封签，左向右解析无歧义，暂不可利用；但作为哈希链规范化的最佳实践，缺少长度前缀或转义会在结构约束变化时引入碰撞/歧义风险。",
+      "severity": "info",
+      "confidence": "low",
+      "cwe": [
+        "CWE-117"
+      ],
+      "location": {
+        "file": "crates/evidence/src/chain.rs",
+        "startLine": 49,
+        "endLine": 51,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let canon = format!(\"{seq}|{prev_seal}|{action}\");",
+      "remediation": "采用长度前缀或对字段做不可歧义的编码（如按字段长度前缀拼接）后再哈希。",
+      "remediationCode": "let canon = format!(\"{}:{}:{}:{}:{}\", seq, prev_seal.len(), prev_seal, action.len(), action);",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_171775358",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "关键包元数据完全依赖工作区继承，构建与版本不可独立核验",
+      "description": "包版本、edition（编译器语义与安全检查级别）与许可证均通过 *.workspace = true 从根工作区继承。若该 crate 被单独发布或在下游以 path/git 方式复用时，根工作区缺失或不一致会导致 edition 回退、语义差异甚至构建失败；同时攻击者若控制了工作区根文件（例如通过恶意 fork、依赖替换），即可在不改动本文件的情况下改变编译语义（如切换到更旧 edition 影响 unsafe/生命周期相关行为）。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1104",
+        "CWE-1357"
+      ],
+      "location": {
+        "file": "crates/core/Cargo.toml",
+        "startLine": 3,
+        "endLine": 5,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "version.workspace = true\nedition.workspace = true\nlicense.workspace = true",
+      "remediation": "对安全关键 crate 显式固定 edition 与 rust-version（MSRV），并在 CI 中校验工作区清单与 Cargo.lock 的哈希/签名。",
+      "remediationCode": "edition = \"2021\"\nrust-version = \"1.75\"\npublish = false",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_3401315539",
+      "ruleId": "AI_OTHER",
+      "title": "缺少 unsafe 代码与 clippy 安全 lint 的强制约束",
+      "description": "该「纯判定层」crate 未设置 #![forbid(unsafe_code)] 对应的 lint 配置（如 [lints.rust] unsafe_code = \"forbid\"），也未启用 clippy 的安全相关 lint 组。对于承担安全判定逻辑的核心库，一旦后续引入 unsafe 或易错代码（整数溢出、裸指针越界），将没有任何编译期兜底，可能引入内存安全或判定错误问题。",
+      "severity": "info",
+      "confidence": "medium",
+      "cwe": [
+        "CWE-1127",
+        "CWE-1188"
+      ],
+      "location": {
+        "file": "crates/core/Cargo.toml",
+        "startLine": 10,
+        "endLine": 11,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "[lints.rust]\nunexpected_cfgs = \"allow\"",
+      "remediation": "在 crate 根添加 forbid(unsafe_code) 并在 Cargo.toml 中启用 clippy 安全 lint。",
+      "remediationCode": "[lints.rust]\nunsafe_code = \"forbid\"\n\n[lints.clippy]\nall = \"deny\"\ninteger_arithmetic = \"warn\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1464301527",
+      "ruleId": "AI_INSECURE_CONFIG",
+      "title": "未声明依赖审计与锁定策略（供应链完整性）",
+      "description": "当前 [dependencies] 为空，但文件未提供任何关于依赖来源校验、版本锁定或 cargo-audit/cargo-deny 策略的约定。后续一旦添加 workspace 依赖（*.workspace = true），由于版本由根工作区统一定义，任一上游被投毒或发生依赖混淆（名称抢注）都会直接进入该安全判定核心库，且无编译期或清单层面的校验痕迹。",
+      "severity": "info",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1357",
+        "CWE-1104"
+      ],
+      "location": {
+        "file": "crates/core/Cargo.toml",
+        "startLine": 8,
+        "endLine": 8,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "[dependencies]",
+      "remediation": "引入依赖时固定精确版本或使用 vendoring，并在 CI 中启用 cargo-deny（校验来源、许可证与已知漏洞）与 cargo-audit；提交并审查 Cargo.lock。",
+      "remediationCode": "# CI 中执行\n# cargo deny check\n# cargo audit\n[dependencies]\n# 添加依赖时使用精确版本，如 serde = \"=1.0.203\"",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1086042898",
+      "ruleId": "AI_OTHER",
+      "title": "数字核对对超长输入无长度上限，存在资源耗尽风险",
+      "description": "extract_numbers 与随后的 contains 比对未对 answer/source 长度设限，超长输入下对每个数字做一次 O(len) 的 contains，整体可达 O(N*M)，可能被用于 CPU 消耗型拒绝服务。",
+      "severity": "low",
+      "confidence": "low",
+      "cwe": [
+        "CWE-400"
+      ],
+      "location": {
+        "file": "crates/core/src/lib.rs",
+        "startLine": 162,
+        "endLine": 172,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let source_norm = audit.source.replace(',', \"\");\nlet missing: Vec<String> = numbers",
+      "remediation": "对输入文本设上限，或先对原文建立数字哈希集合再进行 O(N) 比对。",
+      "remediationCode": "",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_ai_1822214987",
+      "ruleId": "AI_OTHER",
+      "title": "包名包含非 ASCII Unicode 字符，存在名称欺骗/规范化不一致风险",
+      "description": "Lake 清单中的包名使用了 «factseal-rules» 这种含非 ASCII 字符的写法。若构建/依赖解析工具或下游脚本将该名称用于文件路径、注册表键、日志或包名比较，可能造成同形异义字符欺骗（confusable spoofing）、路径规范化不一致或日志注入。当前仅从该文件无法确认存在实际攻击面，属加固建议级别。",
+      "severity": "info",
+      "confidence": "low",
+      "cwe": [
+        "CWE-1007",
+        "CWE-172"
+      ],
+      "location": {
+        "file": "lean/lake-manifest.json",
+        "startLine": 4,
+        "endLine": 4,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "\"name\": \"«factseal-rules»\",",
+      "remediation": "将包名限制为 ASCII 小写字母、数字、下划线和连字符，并在 CI 中对 lake-manifest.json 的 name 字段做正则校验，防止同形字符欺骗。",
+      "remediationCode": "\"name\": \"factseal-rules\",",
+      "status": "OPEN",
+      "fingerprint": null,
+      "source": "AI_FULL",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_hardcoded_credential_4240257970",
+      "ruleId": "HARDCODED_CREDENTIAL",
+      "title": "Hardcoded credential detected",
+      "description": "A hardcoded credential, password, IP address, or connection string was found. Hardcoded credentials can be extracted from source code or decompiled binaries.",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-798"
+      ],
+      "location": {
+        "file": "README.md",
+        "startLine": 38,
+        "endLine": 38,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "cd web && python3 -m http.server 8765   # 浏览器开 ***REDACTED***:8765",
+      "remediation": "Move credentials to environment variables or a secret management service. Use configuration files that are not committed to version control.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:1127aeaef2a8a90f80c83f333b0d593ce74e999bd6577cb48aef3616125741e8",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_1726425718",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: \" || e. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "scripts/evidence.sh",
+        "startLine": 5,
+        "endLine": 5,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "cd \"$(dirname \"$0\")/..\" || exit 2",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:62694eb7e7d11019b3bc630cd4ff4dfaad3df68d89b66ce8d7adefbb72ea4199",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_3679599894",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: \"+p. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "scripts/e2e_parity.js",
+        "startLine": 44,
+        "endLine": 44,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "console.log(`${c.op} ${c.yuan}${c.pii ? \"+pii\" : \"\"}`.padEnd(22), a.tag.padEnd(7), b.tag.padEnd(7), jsTag.padEnd(7),",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:df7afb6668d12e6e3c10d673d0ab18b3c8924f42cd72f9b2a2d76f515678efff",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_hardcoded_credential_1694524135",
+      "ruleId": "HARDCODED_CREDENTIAL",
+      "title": "Hardcoded credential detected",
+      "description": "A hardcoded credential, password, IP address, or connection string was found. Hardcoded credentials can be extracted from source code or decompiled binaries.",
+      "severity": "low",
+      "confidence": "high",
+      "cwe": [
+        "CWE-798"
+      ],
+      "location": {
+        "file": "docs/交付文档.md",
+        "startLine": 95,
+        "endLine": 95,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "`cd web && python3 -m http.server 8765`，浏览器打开 `http://***REDACTED***:8765/`：① 策略台（含 `Proof passed`）② 拦截台（选操作→过闸门→红/绿/黄）③ 审计台（本地 SHA-256 封签、链式相连）。",
+      "remediation": "Move credentials to environment variables or a secret management service. Use configuration files that are not committed to version control.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:f9230f3ae507dc9c4c0642b7194c16f8a3a1499fd282fb77a2484e65228c06b2",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_4011293699",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: \" + o. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 171,
+        "endLine": 171,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "const canon = \"factseal-gate/v1|op=\" + op + \"|amount_cents=\" + cents + \"|pii=\" + (pii?1:0);",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:e35486dab155e45ac284de8f99cdfd6d13a324c2638bcd307d370443c04e77ad",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_4011293705",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: '+s. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 177,
+        "endLine": 177,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "'<div class=\"rc-head\">判定收据 <span>v1:'+seal.slice(0,12)+'</span></div>'+",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:56b72be781e01c465d2755786213a579156a557e94d12c5ecfe6a11ec2b9c28d",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_4011293706",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: '+o. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 178,
+        "endLine": 178,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "'<div class=\"rc-meta\">'+op+' '+yuan+'元'+(pii?' · PII':'')+' → <b class=\"t-'+CLS(code)+'\">'+tag+'</b></div>'+",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:6fdf85cd68b94c2c4ded2fd0c7fa66ba6548a6ca3b74a06664bf4451d5ad2ee6",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_4011293734",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: \"+s. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 185,
+        "endLine": 185,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "tr.innerHTML = \"<td>\"+seq+\"</td><td>\"+op+\" \"+yuan+\"元 \"+(pii?\"PII\":\"\")+\"</td><td class='t-\"+CLS(code)+\"'>\"+tag+\"</td><td class='seal'>v1:\"+seal.slice(0,12)+\"</td><td class='prev'>\"+(prev===\"GENESIS\"?\"GENESIS\":prev.slice(0,12))+\"</td>\";",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:2a820acb5d14efc87a108665763a0c0281334ce949a10cb835945c0cd55a5575",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_xss_2231204116",
+      "ruleId": "XSS",
+      "title": "Potential XSS vulnerability",
+      "description": "Pattern matched: innerHTML = \"<td>\"+seq+\"</td><td>\"+op+\" \"+yuan+\"元 \"+(pii?\"PII\":\"\")+\"</td><td class='t-\"+CLS(code)+\"'>\"+tag+\"</td><td class='seal'>v1:\"+seal.slice(0,12)+\"</td><td class='prev'>\"+(prev===\"GENESIS\"?\"GENESIS\":prev.slice(0,12))+. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-79"
+      ],
+      "location": {
+        "file": "web/index.html",
+        "startLine": 185,
+        "endLine": 185,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "tr.innerHTML = \"<td>\"+seq+\"</td><td>\"+op+\" \"+yuan+\"元 \"+(pii?\"PII\":\"\")+\"</td><td class='t-\"+CLS(code)+\"'>\"+tag+\"</td><td class='seal'>v1:\"+seal.slice(0,12)+\"</td><td class='prev'>\"+(prev===\"GENESIS\"?\"GENESIS\":prev.slice(0,12))+\"</td>\";",
+      "remediation": "Sanitize and encode output. Use textContent instead of innerHTML.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:0fe3bf39b045fe001e051fa539492dcd0b45d3abf9b4fa82b1ad13c754ebd67d",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_path_traversal_2014355668",
+      "ruleId": "PATH_TRAVERSAL",
+      "title": "Potential path traversal vulnerability",
+      "description": "User input is used in file path operations without proper validation. Path traversal allows attackers to access files outside the intended directory.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-22"
+      ],
+      "location": {
+        "file": "crates/cli/tests/golden_decisions.rs",
+        "startLine": 20,
+        "endLine": 20,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let path = PathBuf::from(env!(\"CARGO_MANIFEST_DIR\")).join(\"../../benchmarks/golden_decisions.csv\");",
+      "remediation": "Validate and normalize file paths. Use an allowlist of permitted paths. Reject paths containing '../' or absolute paths.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:139f7810583b31e5b008b8f8dbf2f45061431ec0a0c60a04cf47de8e5937b493",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_119237001",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: ' || c. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "crates/core/src/cmdguard.rs",
+        "startLine": 29,
+        "endLine": 29,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "cmd.split(|c| c == ';' || c == '&' || c == '|' || c == '\\n')",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:06e72bf13685a6bfdf5ce65747525ef320b76f693cad861ab6a556ac5322d40d",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_sql_injection_728897957",
+      "ruleId": "SQL_INJECTION",
+      "title": "Potential SQL injection vulnerability",
+      "description": "Pattern matched: ' || c. User input appears to flow into a dangerous operation without proper sanitization.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-89"
+      ],
+      "location": {
+        "file": "crates/core/src/lib.rs",
+        "startLine": 133,
+        "endLine": 133,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "} else if (c == '.' || c == ',')",
+      "remediation": "Use parameterized queries (PreparedStatement) instead of string concatenation.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:68d2c403932601ae9fd6429a6de58588988c2e4cf5f80373bee72bd9bf5bfc56",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    },
+    {
+      "findingId": "fnd_path_traversal_3174532736",
+      "ruleId": "PATH_TRAVERSAL",
+      "title": "Potential path traversal vulnerability",
+      "description": "User input is used in file path operations without proper validation. Path traversal allows attackers to access files outside the intended directory.",
+      "severity": "critical",
+      "confidence": "high",
+      "cwe": [
+        "CWE-22"
+      ],
+      "location": {
+        "file": "crates/core/tests/rule_parity.rs",
+        "startLine": 20,
+        "endLine": 20,
+        "startColumn": 0,
+        "endColumn": 0
+      },
+      "codeSnippet": "let path = PathBuf::from(env!(\"CARGO_MANIFEST_DIR\")).join(\"../../lean/parity_table.csv\");",
+      "remediation": "Validate and normalize file paths. Use an allowlist of permitted paths. Reject paths containing '../' or absolute paths.",
+      "remediationCode": null,
+      "status": "OPEN",
+      "fingerprint": "sha256:8401f12cefc40784fdf24e75c4a2fe118ad9e66ea990f1015d7101b1a012ff22",
+      "source": "RULE_AI",
+      "attackPath": null,
+      "validationResult": null
+    }
+  ],
+  "summary": {
+    "total": 76,
+    "critical": 11,
+    "high": 1,
+    "medium": 17,
+    "low": 34,
+    "info": 13,
+    "scanDuration": "2min 35s"
+  },
+  "threatModel": null,
+  "scanMode": "both",
+  "aiPromptTokens": 58538,
+  "aiCompletionTokens": 109363
+}

@@ -1,6 +1,7 @@
 [package]
 name = "factseal-cli"
 version.workspace = true
+publish = false
 edition.workspace = true
 license.workspace = true
 description = "编排层：解析参数、调用 core / evidence，不含业务逻辑"

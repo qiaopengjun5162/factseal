@@ -16,6 +16,9 @@ fn kind_of(k: u8) -> OpKind {
 /// 返回 0=allow 1=block 2=review。kind: 0退款 1导出 2删库 3设备指令 4其他。
 #[no_mangle]
 pub extern "C" fn gate_decide_code(kind: u8, amount_cents: i64, contains_pii: i32) -> i32 {
+    if amount_cents < 0 {
+        return 2; // 负金额 -> 待人工复核，与 CLI/MCP 门面一致
+    }
     decide_code(
         kind_of(kind),
         amount_cents,

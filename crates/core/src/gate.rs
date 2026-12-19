@@ -99,6 +99,9 @@ pub fn decide(op: &OperationRequest) -> Decision {
 
 /// 门面判定：可指定上限，把内核 code 翻译成带理由的三态。
 pub fn decide_with_cap(op: &OperationRequest, cap_cents: i64) -> Decision {
+    if op.amount_cents < 0 {
+        return Decision::Review("金额为负，转人工复核".into());
+    }
     match decide_code(op.kind, op.amount_cents, op.contains_pii, cap_cents) {
         1 => {
             if matches!(op.kind, OpKind::Refund) {
@@ -213,6 +216,11 @@ mod tests {
         assert_eq!(decide(&a), decide(&b));
         assert_eq!(decide(&a), decide(&c));
     }
+    #[test]
+    fn negative_amount_reviews() {
+        assert!(decide(&op(OpKind::Refund, -100, false)).is_review());
+    }
+
     #[test]
     fn deterministic_same_input_same_output() {
         let o = op(OpKind::Refund, 5_000_000, false);
