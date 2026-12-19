@@ -5,12 +5,11 @@
 
 #![forbid(unsafe_code)]
 
-pub mod gate;
 pub mod cmdguard;
-pub mod policy;
 pub mod flowguard;
+pub mod gate;
+pub mod policy;
 pub mod receipt;
-
 
 // 一、数据集体检：声明字段数 vs 实际列数（原有能力）
 // ============================================================
@@ -215,6 +214,7 @@ pub fn run_audit(rules: &[Box<dyn AuditRule>], audit: &Audit) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
 
     fn claim(fields: &[&str], rows: Vec<Vec<&str>>) -> Claim {
@@ -273,7 +273,10 @@ mod tests {
 
     #[test]
     fn hallucinated_number_fails() {
-        let a = audit("该数据集共有 382 条记录，覆盖率 95.2%", "本数据集为空，仅含表头。");
+        let a = audit(
+            "该数据集共有 382 条记录，覆盖率 95.2%",
+            "本数据集为空，仅含表头。",
+        );
         let v = NumbersGroundedInSource.eval(&a);
         match v {
             Verdict::Fail(msg) => {

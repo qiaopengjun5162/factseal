@@ -954,3 +954,40 @@ cargo vendor vendor/
 ## 3.6 供应链与工程化基线（借鉴 sbe 的 CI/发布流程）
 - sbe：SHA-256 校验、build provenance、SPDX SBOM、fmt/clippy(-D)/test/audit/deny/machete、全 SHA 钉版。
 - 落点：`just ci` 固定跑 fmt/clippy(-D warnings)/test/audit/deny；发布产物附 SHA-256 与 SBOM，与"证据包可复核"叙事互证。核心 crate 仍保持零第三方依赖，deny/audit 主要约束边缘 crate 与 CI 工具链。
+
+
+---
+
+# 四、借鉴 MoonPub 的加固项（来源：~/code/Rust/moonpub）
+
+> MoonPub 是"本地优先多平台发布工作台"。领域不同，只借其**工程质量与安全/隐私工程**做法（对 spec §4.8/§4.9/§5.7/§5.8/§6.6/§6.7）。不移植其多平台社媒发布逻辑。
+
+## 4.1 验证可信增强（落 scripts/ + evidence + core）
+- **门禁负向覆盖双向对账**（spec §4.8）：`scripts/gates/coverage.toml` 登记每个门禁的负向样本；`check-gates-coverage` 做「清单↔检查链」双向对账，缺一即失败。
+- **门禁 `--selftest`**：每个检查脚本注入合成坏样本，证明「会红且不误报」。
+- **证据收据 `evidence.json`**（spec §4.8/§6.6）：记录 `source_hash`（源码指纹）、`test_count`（单调不减）、`coverage_floor`、`gates` 结果、公告库版本、commit；`check-evidence` 校：源码变了而证据未重录 → 判 stale 失败。
+- **变异测试防假绿**：对 `core::merge_verdicts` / `parse` 关键分支注入偏移变异，存活=失败（与 Lean 对账互补：Lean 证规格一致，变异证测试抓得住实现偏移）。
+- **零依赖属性测试**（手写伪随机 + 固定种子）：`merge_verdicts`（幂等/单调）、`canonical_encode`（确定性）、`parse`（不 panic）属性断言；同种子可复现。
+- **覆盖率下限门禁**：`cargo llvm-cov` 设行覆盖 floor，低于即失败。
+
+## 4.2 供应链与发布（落 scripts/ + CI）
+- `gitleaks` 密钥扫描、`cargo-deny`（advisories/bans/licenses/sources，unmaintained 全量、版本钉死）、`typos` 拼写检查。
+- 发布产物 `.sha256` 清单 + release-smoke 资产对账（发布后拉资产重算哈希比对）。
+- release-please：语义化版本 + 分节 changelog + draft 发布 + pre-major patch。
+- CI action 版本门禁：拒绝旧运行时/未登记 action。
+
+## 4.3 安全与隐私（落 evidence / wasm-web / mcp-server）
+- **凭据 redacted**：手写 Debug，掩码不泄露长度。
+- **URL query / 错误信息去敏**。
+- **PII 掩码**：证据包 `request_digest` 对敏感字段掩码/摘要，不含明文（对接 §4.3/§6.5）。
+- **媒体元数据剥离**：证据包若含媒体附件，剥离 EXIF/GPS，残留即阻断。
+- **合规包 manifest + checks + receipt + SHA-256 溯源清单**（spec §5.8/§6.7）：`compliance_package` 含 `manifest`（文件清单）、`checks`（publish_action=none、passed）、`receipt`（封签）、溯源清单；校验未过或哈希不符 → 拒绝交付。
+
+## 4.4 本地优先与人工确认（落 core / mcp-server / cli）
+- **默认 dry-run（PLAN ONLY）零副作用**：`decide`/`exec` 默认不产生任何对外部系统调用（spec §5.7）。
+- **高风险二次确认**：`review` 或高风险 `allow` 需显式 `--confirm`/人工 ticket 才能继续（对接 §2.5 三态）。
+- **危险命令误用 `--dry-run` 硬失败**。
+- **能力诚实报告**：输出 next_step/requires_confirmation/limits，模板不带 `--execute`（与 §3.4 sbe 能力报告合并）。
+
+## 4.5 不吸收（边界声明）
+- MoonPub 的多平台社媒发布/抓取领域逻辑（微信/小红书/抖音/快手/B站/YouTube）与内容风控规则：与本项目无关，不移植。

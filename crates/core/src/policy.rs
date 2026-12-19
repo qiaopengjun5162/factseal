@@ -40,7 +40,9 @@ impl Policy {
             if line.is_empty() || line.starts_with('[') {
                 continue;
             }
-            let Some((k, v)) = line.split_once('=') else { continue };
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
             let k = k.trim();
             let v = v.trim();
             match k {
@@ -73,16 +75,25 @@ impl Policy {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
     use crate::gate::{decide_with_policy, Decision, OpKind, OperationRequest};
 
     fn op(k: OpKind, cents: i64) -> OperationRequest {
-        OperationRequest { kind: k, amount_cents: cents, contains_pii: false, channel: "cli".into() }
+        OperationRequest {
+            kind: k,
+            amount_cents: cents,
+            contains_pii: false,
+            channel: "cli".into(),
+        }
     }
 
     #[test]
     fn parse_cap_and_lists() {
-        let p = Policy::parse("refund_cap_cents = 500\nallowed_ops = refund, export\ncmd_extra_deny = evil, hacker\n").unwrap();
+        let p = Policy::parse(
+            "refund_cap_cents = 500\nallowed_ops = refund, export\ncmd_extra_deny = evil, hacker\n",
+        )
+        .unwrap();
         assert_eq!(p.refund_cap_cents, 500);
         assert_eq!(p.allowed_ops, vec!["refund", "export"]);
         assert_eq!(p.cmd_extra_deny, vec!["evil", "hacker"]);
@@ -99,6 +110,9 @@ mod tests {
     fn allowed_ops_restrict() {
         let mut p = Policy::default();
         p.allowed_ops = vec!["export".into()];
-        assert!(matches!(decide_with_policy(&op(OpKind::Refund, 100), &p), Decision::Review(_)));
+        assert!(matches!(
+            decide_with_policy(&op(OpKind::Refund, 100), &p),
+            Decision::Review(_)
+        ));
     }
 }

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# 提交信息守卫（借鉴 tensa no-co-author-trailers）：拒绝 AI 署名 / Co-authored-by 尾注。
+set -e
+msg_file="$1"
+if grep -qiE "^[[:space:]]*co-authored-by:|generated with \[?(claude|codex|cursor|copilot)" "$msg_file"; then
+  echo "[commit-msg] 提交信息不得包含 Co-authored-by 或 AI 署名尾注" >&2
+  exit 1
+fi

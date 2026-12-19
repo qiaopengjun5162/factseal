@@ -36,9 +36,15 @@ impl fmt::Display for ChainError {
             ChainError::Empty => write!(f, "审计链为空"),
             ChainError::FirstSeqWrong { got } => write!(f, "首条序号应为 1，实际 {got}"),
             ChainError::FirstPrevWrong { got } => write!(f, "首条前驱应为 GENESIS，实际 {got}"),
-            ChainError::SeqGap { expected, got } => write!(f, "序号跳号：期望 {expected}，实际 {got}"),
-            ChainError::BrokenPrev { at_seq } => write!(f, "第 {at_seq} 条前驱与前一条封签不符（前面被改过）"),
-            ChainError::SealMismatch { at_seq } => write!(f, "第 {at_seq} 条封签与内容不符（本条被改过）"),
+            ChainError::SeqGap { expected, got } => {
+                write!(f, "序号跳号：期望 {expected}，实际 {got}")
+            }
+            ChainError::BrokenPrev { at_seq } => {
+                write!(f, "第 {at_seq} 条前驱与前一条封签不符（前面被改过）")
+            }
+            ChainError::SealMismatch { at_seq } => {
+                write!(f, "第 {at_seq} 条封签与内容不符（本条被改过）")
+            }
         }
     }
 }
@@ -81,10 +87,15 @@ pub fn verify(chain: &[AuditEntry]) -> Result<(), ChainError> {
             return Err(ChainError::FirstSeqWrong { got: e.seq });
         }
         if e.seq != expected_seq {
-            return Err(ChainError::SeqGap { expected: expected_seq, got: e.seq });
+            return Err(ChainError::SeqGap {
+                expected: expected_seq,
+                got: e.seq,
+            });
         }
         if i == 0 && e.prev_seal != GENESIS {
-            return Err(ChainError::FirstPrevWrong { got: e.prev_seal.clone() });
+            return Err(ChainError::FirstPrevWrong {
+                got: e.prev_seal.clone(),
+            });
         }
         if e.prev_seal != prev {
             return Err(ChainError::BrokenPrev { at_seq: e.seq });
@@ -115,7 +126,10 @@ mod tests {
         let mut c = append(&[], "a");
         c = append(&c, "b");
         c[0].action = "hacked".into();
-        assert!(matches!(verify(&c), Err(ChainError::SealMismatch { at_seq: 1 })));
+        assert!(matches!(
+            verify(&c),
+            Err(ChainError::SealMismatch { at_seq: 1 })
+        ));
     }
 
     #[test]
@@ -137,6 +151,9 @@ mod tests {
         let mut c = append(&[], "a");
         c = append(&c, "b");
         c[1].prev_seal = "WRONG".into();
-        assert!(matches!(verify(&c), Err(ChainError::BrokenPrev { at_seq: 2 })));
+        assert!(matches!(
+            verify(&c),
+            Err(ChainError::BrokenPrev { at_seq: 2 })
+        ));
     }
 }

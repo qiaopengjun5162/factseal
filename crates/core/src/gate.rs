@@ -235,7 +235,6 @@ mod tests {
     }
 }
 
-
 /// 操作请求的规范字节：**全项目唯一权威**的封签输入（移植 assay「字节序只留一份」的教训）。
 /// 只钉操作语义（op / 金额 / PII），**不含 channel/来源**——所以同一操作在 CLI/MCP/Web
 /// 三端得到完全相同的封签，任何人可重算复核。`factseal-gate/v1` 是格式版本，
@@ -255,16 +254,29 @@ mod canon_tests {
 
     #[test]
     fn canonical_ignores_channel() {
-        let a = OperationRequest { kind: OpKind::Refund, amount_cents: 5_000_000, contains_pii: false, channel: "cli".into() };
+        let a = OperationRequest {
+            kind: OpKind::Refund,
+            amount_cents: 5_000_000,
+            contains_pii: false,
+            channel: "cli".into(),
+        };
         let mut b = a.clone();
         b.channel = "web".into();
         assert_eq!(canonical_op(&a), canonical_op(&b));
-        assert_eq!(canonical_op(&a), "factseal-gate/v1|op=refund|amount_cents=5000000|pii=0");
+        assert_eq!(
+            canonical_op(&a),
+            "factseal-gate/v1|op=refund|amount_cents=5000000|pii=0"
+        );
     }
 
     #[test]
     fn canonical_distinguishes_pii_and_amount() {
-        let base = OperationRequest { kind: OpKind::Export, amount_cents: 0, contains_pii: false, channel: "cli".into() };
+        let base = OperationRequest {
+            kind: OpKind::Export,
+            amount_cents: 0,
+            contains_pii: false,
+            channel: "cli".into(),
+        };
         let mut p = base.clone();
         p.contains_pii = true;
         assert_ne!(canonical_op(&base), canonical_op(&p));
@@ -274,12 +286,14 @@ mod canon_tests {
     }
 }
 
-
 /// 按策略判定（门面层）：白名单外->REVIEW；否则用策略的退款上限走 decide_with_cap。
 /// 形式化内核 decide_code 不变；策略只调参数/白名单。
 pub fn decide_with_policy(op: &OperationRequest, policy: &crate::policy::Policy) -> Decision {
     if !policy.allowed_ops.iter().any(|a| a == op.kind.as_str()) {
-        return Decision::Review(format!("操作「{}」不在策略白名单，转人工复核", op.kind.as_str()));
+        return Decision::Review(format!(
+            "操作「{}」不在策略白名单，转人工复核",
+            op.kind.as_str()
+        ));
     }
     decide_with_cap(op, policy.refund_cap_cents)
 }

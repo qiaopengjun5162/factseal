@@ -75,8 +75,12 @@ fmt:
 clippy:
 	cargo clippy --workspace --all-targets   # unwrap/expect/panic 仅告警（warn 级），不阻断
 
+# 拼写检查（借鉴 tensa typos 门禁）
+typos:
+	typos crates web scripts Justfile
+
 # 一键本地门禁（push 前）
-check: fmt-check clippy test parity e2e golden web-test guard-e2e
+check: fmt-check typos clippy test parity e2e golden web-test guard-e2e
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
 full: build test parity e2e golden web-test guard-e2e

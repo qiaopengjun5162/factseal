@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! 合规规格（Lean GateSpec）↔ Rust 实现（core::gate）的穷举对账。
 //! 表由 `lake exe parity` 生成（lean/parity_table.csv），本测试逐行用 Rust 重算比对。
 //! 两者各自独立编写：规格只写 Bool 语义、不引用 Rust；这里逐组合核对，不一致即 bug。

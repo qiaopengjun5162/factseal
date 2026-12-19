@@ -50,7 +50,7 @@ P2 外延：9.3/9.4(策略台/审计台) · 3.3(发布门禁自动化)
 
 - [ ] **1.3 精读 assay 的 `FiresSpec/Parity/ruleparity` 对账模板**（P0）：精读 `~/Code/Rust/assay/lean/FiresSpec.lean`、`Parity.lean`、`crates/gates/src/ruleparity.rs`，提炼「独立规格只写 Bool → Parity 打印全组合 CSV → Rust 逐行比对 + 形状校验 + `--selftest` 负向」完整范式，映射到本项目合规事实域。**验收**：产出对账范式映射表（assay 域→本项目域）；明确 `scripts/check-rule-parity` 三段式与 `--selftest` 负向自测要求。
 
-- [ ] **1.4 精读其余参考仓库，标注各模块借用点**（P1）：逐个精读并记录借用点——`yucun`（`lean/` + 保管链 + 可自验时间线 → 存证/审计/复核参考）、`taiyin-guqin`（Rust WASM + Next.js → WASM 前端参考）、`moonpub`（纯 Rust CLI → CLI 骨架参考）、`roselet`（Rust + Next.js 全栈 → Web 结构参考，仅借结构不引后端）、tyrchen `openfga-rs`/`simple-zanzibar`（策略/授权模型 → 操作类型授权建模）、`postgres-mcp`（MCP server → 执行前钩子形态）、`tyrchen/sbe`（内核沙箱的安全边界/失败处理/CLI 契约/供应链工程 → 见 task 13.x）、`rust-lib-template`（CI 模板）、`termstage`（浏览器终端/wasm 交互）、`better-qs`/`curl-parser`（Rust 解析器写法 → Kani 验解析的对象参考）。**验收**：形成《参考/移植清单》并逐条标注「借鉴什么 / 落在哪个任务 / 不移植什么」，供后续任务回查。
+- [ ] **1.4 精读其余参考仓库，标注各模块借用点**（P1）：逐个精读并记录借用点——`yucun`（`lean/` + 保管链 + 可自验时间线 → 存证/审计/复核参考）、`taiyin-guqin`（Rust WASM + Next.js → WASM 前端参考）、`moonpub`（纯 Rust CLI → CLI 骨架参考；发布/合规包/脱敏/门禁工程见 task 14.x）、`roselet`（Rust + Next.js 全栈 → Web 结构参考，仅借结构不引后端）、tyrchen `openfga-rs`/`simple-zanzibar`（策略/授权模型 → 操作类型授权建模）、`postgres-mcp`（MCP server → 执行前钩子形态）、`tyrchen/sbe`（内核沙箱的安全边界/失败处理/CLI 契约/供应链工程 → 见 task 13.x）、`rust-lib-template`（CI 模板）、`termstage`（浏览器终端/wasm 交互）、`better-qs`/`curl-parser`（Rust 解析器写法 → Kani 验解析的对象参考）。**验收**：形成《参考/移植清单》并逐条标注「借鉴什么 / 落在哪个任务 / 不移植什么」，供后续任务回查。
 
 - [ ] **1.5 配置零外部依赖构建与网络规避双保险**（P0）：在 `.cargo/config.toml` 配置 rsproxy sparse 镜像；`parse/core/rules/evidence` 严格零第三方依赖（不引 `serde`/`serde_json`/`chrono`/`bigdecimal`）；准备 vendor 方案供赛前有网机器 `cargo vendor`。**验收**：`cargo build -p factseal-core -p factseal-evidence` 断网可成；仅 `wasm-web` 引 `wasm-bindgen`；`cargo build --offline` 路径凭 vendor 可通。
 
@@ -231,3 +231,25 @@ P2 外延：9.3/9.4(策略台/审计台) · 3.3(发布门禁自动化)
 - [ ] **13.5 CLI 退出码契约**（P1）：gate exec 采用 `--` 分隔；固定退出码 0/1/125/126/3 语义。**验收**：各退出码用例符合契约并写入 --help。
 
 - [ ] **13.6 工程化基线**（P2）：just ci 跑 fmt/clippy(-D)/test/audit/deny；发布附 SHA-256+SBOM。**验收**：CI 一键跑通；核心 crate 仍零第三方依赖。
+
+
+---
+
+## 14. 借鉴 MoonPub 的加固项（来源 ~/code/Rust/moonpub）
+
+> 对应 design.md 第四章；与任务组 13（sbe）互补，不重复。
+
+- [ ] **14.1 门禁负向覆盖双向对账**（P1）：建 `scripts/gates/coverage.toml` 登记每个门禁负向样本；`check-gates-coverage` 做清单↔检查链双向对账。**验收**：新增门禁未登记负向样本或两清单不一致 → 对账失败（spec §4.8）。
+- [ ] **14.2 门禁 `--selftest`**（P1）：检查脚本注入合成坏样本，证明会红且不误报。**验收**：造坏样本 → 脚本报失败；正常样本不误报（spec §4.8）。
+- [ ] **14.3 证据收据 `evidence.json` + stale 校验**（P1）：记录 source_hash/test_count(单调)/coverage_floor/gates/commit；`check-evidence` 校验。**验收**：源码改了而证据未重录 → 判 stale 失败（spec §4.8/§6.6）。
+- [ ] **14.4 变异测试防假绿**（P2）：对 merge_verdicts/parse 关键分支做变异，存活=失败。**验收**：注入一处等价偏移 → 存活并被判失败（spec §4.8）。
+- [ ] **14.5 零依赖属性测试**（P1）：手写伪随机+固定种子，覆盖 merge 幂等/单调、canonical_encode 确定性、parse 不 panic。**验收**：同种子可复现；破坏性质即失败（spec §4.8）。
+- [ ] **14.6 覆盖率下限门禁**（P2）：cargo llvm-cov 设 floor，低于即失败。**验收**：低于 floor 时 CI 红（spec §4.8）。
+- [ ] **14.7 gitleaks/cargo-deny/typos**（P1）：接入三项扫描。**验收**：植入假密钥/未登记 action/错拼 → 对应检查失败（spec §4.9）。
+- [ ] **14.8 发布产物 sha256 + release-smoke**（P2）：产物附 .sha256 清单；发布后重算资产哈希对账。**验收**：篡改资产 → smoke 失败（spec §5.8）。
+- [ ] **14.9 release-please 语义化版本**（P2）：分节 changelog + draft + pre-major patch。**验收**：合并提交后生成规范版本与 changelog（spec §4.9）。
+- [ ] **14.10 CI action 版本门禁**（P2）：拒绝旧运行时/未登记 action。**验收**：用未登记 action → CI 失败（spec §4.9）。
+- [ ] **14.11 凭据/URL/错误去敏**（P1）：手写 Debug 掩码不泄露长度；URL query/错误信息去除敏感值。**验收**：含密钥/查询参数的输出无明文（spec §5.8）。
+- [ ] **14.12 PII 掩码 + 媒体元数据剥离**（P1）：证据包敏感字段掩码；媒体剥离 EXIF/GPS，残留阻断。**验收**：含身份证明文 → 输出掩码；含 GPS 图片 → 剥离或阻断（spec §5.8）。
+- [ ] **14.13 合规包 manifest+checks+receipt+溯源**（P1）：compliance_package 含 manifest/checks(publish_action=none,passed)/receipt/溯源清单。**验收**：校验未过或哈希不符 → 拒绝交付（spec §5.8/§6.7）。
+- [ ] **14.14 本地优先 + 二次确认 + 危险误用硬失败 + 能力诚实报告**（P1）：默认 dry-run 零副作用；review/高风险 allow 需人工确认；危险命令误用 --dry-run 硬失败；输出 next_step/requires_confirmation/limits。**验收**：默认运行零外部调用；未确认不放行；输出含诚实能力字段（spec §5.7）。

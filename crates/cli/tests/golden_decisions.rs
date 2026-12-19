@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Golden 回归门禁（借鉴 chime 的 replay-gate）：固定一批"操作 -> 期望判定+封签"，
 //! 任何改动导致判定漂移或封签漂移，这里都会红——保证"零退步"。
 //!
@@ -35,8 +36,8 @@ fn golden_path() -> PathBuf {
 }
 
 fn load(path: &Path) -> Vec<Case> {
-    let text =
-        fs::read_to_string(path).unwrap_or_else(|e| panic!("缺 golden 基准 {}: {e}", path.display()));
+    let text = fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("缺 golden 基准 {}: {e}", path.display()));
     let mut cases = Vec::new();
     for line in text.lines().skip(1) {
         let line = line.trim();
@@ -100,8 +101,16 @@ fn golden_decisions_never_regress() {
     let mut n = 0usize;
     for c in &cases {
         let (got_verdict, got_seal) = eval(&c.op_type, c.amount_cents, c.contains_pii);
-        assert_eq!(got_verdict, c.exp_verdict, "判定漂移 @ {} {} pii={}", c.op_type, c.amount_cents, c.contains_pii);
-        assert_eq!(got_seal, c.exp_seal, "封签漂移 @ {} {} pii={}", c.op_type, c.amount_cents, c.contains_pii);
+        assert_eq!(
+            got_verdict, c.exp_verdict,
+            "判定漂移 @ {} {} pii={}",
+            c.op_type, c.amount_cents, c.contains_pii
+        );
+        assert_eq!(
+            got_seal, c.exp_seal,
+            "封签漂移 @ {} {} pii={}",
+            c.op_type, c.amount_cents, c.contains_pii
+        );
         n += 1;
     }
     println!("golden 回归门禁通过：{n} 条判定+封签零退步");

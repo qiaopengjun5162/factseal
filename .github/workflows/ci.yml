@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: typos
+        uses: crate-ci/typos@master
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --offline
+      - name: build
+        run: cargo build --offline
+      - name: test
+        run: cargo test --offline
+      - name: e2e
+        run: node scripts/e2e_parity.js
+      - name: web-test
+        run: node --test web/web.test.mjs
+      # Kani（有界模型检查）与 Lean（独立规格 + 穷举对账）需专用工具链，
+      # 不在默认 CI 中运行，见 Justfile 的 kani / lean-build 任务手动执行。

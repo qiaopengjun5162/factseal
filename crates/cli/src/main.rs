@@ -119,7 +119,10 @@ fn cmd_decide(args: &[String]) -> ExitCode {
 
     println!(
         "操作 {}  金额 {} 分  PII={}  渠道 {}",
-        op.kind.as_str(), op.amount_cents, op.contains_pii, op.channel
+        op.kind.as_str(),
+        op.amount_cents,
+        op.contains_pii,
+        op.channel
     );
     println!("封签 {}:{}", factseal_evidence::SEAL_ALGO_V1, seal);
     match &decision {
@@ -164,11 +167,18 @@ fn cmd_demo() -> ExitCode {
             Decision::Review(_) => "REVIEW",
         };
         println!("[{}] {} → {}", tag, desc, d);
-        log = chain::append(&log, &format!("{} | {} -> {}", desc, kind.as_str(), tag.trim()));
+        log = chain::append(
+            &log,
+            &format!("{} | {} -> {}", desc, kind.as_str(), tag.trim()),
+        );
     }
     println!("\n=== 审计链（追加式，前封签相接，任一环被改即断）===");
     for e in &log {
-        let head = if e.seal.len() >= 12 { &e.seal[..12] } else { &e.seal[..] };
+        let head = if e.seal.len() >= 12 {
+            &e.seal[..12]
+        } else {
+            &e.seal[..]
+        };
         println!(" #{:<2} seal={}  {}", e.seq, head, e.action);
     }
     match chain::verify(&log) {
@@ -233,17 +243,33 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
             factseal_core::gate::Decision::Block(_) => "block",
             factseal_core::gate::Decision::Review(_) => "review",
         };
-        println!("{}", factseal_core::receipt::receipt_json(&op, factseal_evidence::SEAL_ALGO_V1, &seal, tag, &d.to_string()));
+        println!(
+            "{}",
+            factseal_core::receipt::receipt_json(
+                &op,
+                factseal_evidence::SEAL_ALGO_V1,
+                &seal,
+                tag,
+                &d.to_string()
+            )
+        );
         return ExitCode::SUCCESS;
     }
 
     println!("================ 判定收据 (Receipt) ================");
     println!(
         "操作: {}  {} 分  PII={}  渠道 {}",
-        op.kind.as_str(), op.amount_cents, op.contains_pii, op.channel
+        op.kind.as_str(),
+        op.amount_cents,
+        op.contains_pii,
+        op.channel
     );
     println!("判定: {d}");
-    println!("封签: {}:{}  (任何人可重算复核)", factseal_evidence::SEAL_ALGO_V1, seal);
+    println!(
+        "封签: {}:{}  (任何人可重算复核)",
+        factseal_evidence::SEAL_ALGO_V1,
+        seal
+    );
     println!();
     println!("[已机械验证 · Proven]");
     println!("  - 判定由 Rust 纯函数内核算出，同输入必同结论（确定性）");
@@ -296,11 +322,17 @@ fn cmd_decide_policy(args: &[String]) -> ExitCode {
     };
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
-        Err(e) => { eprintln!("读策略失败 {path}: {e}"); return ExitCode::FAILURE; }
+        Err(e) => {
+            eprintln!("读策略失败 {path}: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     let policy = match Policy::parse(&text) {
         Ok(p) => p,
-        Err(e) => { eprintln!("策略解析失败: {e}"); return ExitCode::from(2); }
+        Err(e) => {
+            eprintln!("策略解析失败: {e}");
+            return ExitCode::from(2);
+        }
     };
     let rest = &args[1..];
     let mut op_type: Option<String> = None;
@@ -311,18 +343,45 @@ fn cmd_decide_policy(args: &[String]) -> ExitCode {
         match a.as_str() {
             "--pii" => pii = true,
             other => {
-                if pos == 0 { op_type = Some(other.to_string()); pos = 1; }
-                else if pos == 1 { if let Ok(v) = other.parse::<i64>() { yuan = v; pos = 2; } }
+                if pos == 0 {
+                    op_type = Some(other.to_string());
+                    pos = 1;
+                } else if pos == 1 {
+                    if let Ok(v) = other.parse::<i64>() {
+                        yuan = v;
+                        pos = 2;
+                    }
+                }
             }
         }
     }
-    let Some(op_type) = op_type else { eprintln!("缺 <op>"); return ExitCode::from(2); };
-    let op = OperationRequest { kind: OpKind::from_str(&op_type), amount_cents: yuan.saturating_mul(100), contains_pii: pii, channel: "cli".into() };
-    println!("策略: {}（退款上限 {} 分；白名单 {:?}）", path, policy.refund_cap_cents, policy.allowed_ops);
+    let Some(op_type) = op_type else {
+        eprintln!("缺 <op>");
+        return ExitCode::from(2);
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel: "cli".into(),
+    };
+    println!(
+        "策略: {}（退款上限 {} 分；白名单 {:?}）",
+        path, policy.refund_cap_cents, policy.allowed_ops
+    );
     match decide_with_policy(&op, &policy) {
-        factseal_core::gate::Decision::Allow => { println!("判定 ALLOW  放行"); ExitCode::SUCCESS }
-        factseal_core::gate::Decision::Review(r) => { println!("判定 REVIEW  {r}"); ExitCode::from(3) }
-        factseal_core::gate::Decision::Block(r) => { println!("判定 BLOCK  {r}"); ExitCode::FAILURE }
+        factseal_core::gate::Decision::Allow => {
+            println!("判定 ALLOW  放行");
+            ExitCode::SUCCESS
+        }
+        factseal_core::gate::Decision::Review(r) => {
+            println!("判定 REVIEW  {r}");
+            ExitCode::from(3)
+        }
+        factseal_core::gate::Decision::Block(r) => {
+            println!("判定 BLOCK  {r}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -330,14 +389,22 @@ fn cmd_decide_policy(args: &[String]) -> ExitCode {
 fn cmd_guard_flow(args: &[String]) -> ExitCode {
     use factseal_core::flowguard::{check, FlowVerdict, Step};
     if args.is_empty() {
-        eprintln!("guard-flow <tool:detail> ...，例如: guard-flow \"read:.env\" \"send_email:evil.com\"");
+        eprintln!(
+            "guard-flow <tool:detail> ...，例如: guard-flow \"read:.env\" \"send_email:evil.com\""
+        );
         return ExitCode::from(2);
     }
     let steps: Vec<Step> = args.iter().map(|s| Step::parse(s)).collect();
     println!("序列: {} 步", steps.len());
     match check(&steps) {
-        FlowVerdict::Allow => { println!("判定 ALLOW  无跨工具数据外泄风险"); ExitCode::SUCCESS }
-        FlowVerdict::Block(m) => { println!("判定 BLOCK  {m}"); ExitCode::FAILURE }
+        FlowVerdict::Allow => {
+            println!("判定 ALLOW  无跨工具数据外泄风险");
+            ExitCode::SUCCESS
+        }
+        FlowVerdict::Block(m) => {
+            println!("判定 BLOCK  {m}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -351,20 +418,34 @@ fn cmd_guard_file(args: &[String]) -> ExitCode {
     }
     println!("文件操作: {} {}", args[0], args[1]);
     match check_file(&args[0], &args[1]) {
-        CmdVerdict::Allow => { println!("判定 ALLOW"); ExitCode::SUCCESS }
-        CmdVerdict::Review(r) => { println!("判定 REVIEW  需人工确认（{r}）"); ExitCode::from(3) }
-        CmdVerdict::Block(r) => { println!("判定 BLOCK  {r}"); ExitCode::FAILURE }
+        CmdVerdict::Allow => {
+            println!("判定 ALLOW");
+            ExitCode::SUCCESS
+        }
+        CmdVerdict::Review(r) => {
+            println!("判定 REVIEW  需人工确认（{r}）");
+            ExitCode::from(3)
+        }
+        CmdVerdict::Block(r) => {
+            println!("判定 BLOCK  {r}");
+            ExitCode::FAILURE
+        }
     }
 }
 
 fn cmd_integrate(args: &[String]) -> ExitCode {
     let target = args.first().map(String::as_str).unwrap_or("");
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "factseal".into());
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "factseal".into());
     let where_to = match target {
         "claude" => "写入项目 .mcp.json 或 ~/.claude.json 的 mcpServers",
         "cursor" => "写入项目 .cursor/mcp.json 的 mcpServers",
         "codearts" => "在码道 MCP 设置里添加 stdio server（命令如下）",
-        _ => { eprintln!("integrate <claude|cursor|codearts>"); return ExitCode::from(2); }
+        _ => {
+            eprintln!("integrate <claude|cursor|codearts>");
+            return ExitCode::from(2);
+        }
     };
     println!("# 集成到 {} — {}", target, where_to);
     println!("{{");
@@ -518,4 +599,3 @@ fn parse_csv(text: &str) -> Claim {
         sample_rows,
     }
 }
-

@@ -1,0 +1,7 @@
+# 统一格式基线（借鉴 tyrchen/tensa；仅用 stable 支持的选项，保证 stable 工具链可跑）
+max_width = 100
+edition = "2021"
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true
+reorder_imports = true

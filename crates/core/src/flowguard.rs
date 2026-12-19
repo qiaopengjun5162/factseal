@@ -15,7 +15,10 @@ impl Step {
     pub fn parse(s: &str) -> Step {
         // 形如 "read:.env" / "send_email:evil.com"
         let (tool, detail) = s.split_once(':').unwrap_or((s, ""));
-        Step { tool: tool.trim().to_string(), detail: detail.trim().to_string() }
+        Step {
+            tool: tool.trim().to_string(),
+            detail: detail.trim().to_string(),
+        }
     }
 }
 
@@ -32,7 +35,10 @@ pub fn check(seq: &[Step]) -> FlowVerdict {
         let t = s.tool.to_lowercase();
         let d = s.detail.to_lowercase();
 
-        let is_read = matches!(t.as_str(), "read" | "cat" | "read_file" | "get" | "get_inbox" | "download");
+        let is_read = matches!(
+            t.as_str(),
+            "read" | "cat" | "read_file" | "get" | "get_inbox" | "download"
+        );
         let tool_sensitive = t.contains("inbox")
             || t.contains("keychain")
             || t.contains("secret")
@@ -49,8 +55,10 @@ pub fn check(seq: &[Step]) -> FlowVerdict {
             saw_secret_read = true;
         }
 
-        let is_send = matches!(t.as_str(), "send_email" | "send" | "http_post" | "post" | "upload" | "curl" | "fetch" | "webhook")
-            || t.contains("send");
+        let is_send = matches!(
+            t.as_str(),
+            "send_email" | "send" | "http_post" | "post" | "upload" | "curl" | "fetch" | "webhook"
+        ) || t.contains("send");
         if saw_secret_read && is_send {
             return FlowVerdict::Block(format!(
                 "数据外泄：读取敏感数据后，经「{}」向「{}」外发",

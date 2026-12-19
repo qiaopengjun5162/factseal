@@ -37,8 +37,12 @@ pub fn check(cmd: &str) -> CmdVerdict {
     let full = cmd.to_lowercase();
     // 管道执行（拆分会丢 | 语义，先在整条上判）
     if (full.contains("curl") || full.contains("wget"))
-        && (full.contains("| sh") || full.contains("|sh") || full.contains("| bash")
-            || full.contains("|bash") || full.contains("| sudo") || full.contains("|sudo"))
+        && (full.contains("| sh")
+            || full.contains("|sh")
+            || full.contains("| bash")
+            || full.contains("|bash")
+            || full.contains("| sudo")
+            || full.contains("|sudo"))
     {
         return CmdVerdict::Block("pipe-to-shell".into());
     }
@@ -62,9 +66,15 @@ fn shell_c_inner(s: &str) -> Option<String> {
         if low.starts_with(sh) {
             let rest = s[sh.len()..].trim_start();
             let rl = rest.to_lowercase();
-            if rl.starts_with("-c") || rl.starts_with("-lc") || rl.starts_with("-ic") || rl.starts_with("-lic") {
+            if rl.starts_with("-c")
+                || rl.starts_with("-lc")
+                || rl.starts_with("-ic")
+                || rl.starts_with("-lic")
+            {
                 let after = rest
-                    .trim_start_matches(|c: char| c == '-' || c == 'c' || c == 'l' || c == 'i' || c == ' ')
+                    .trim_start_matches(|c: char| {
+                        c == '-' || c == 'c' || c == 'l' || c == 'i' || c == ' '
+                    })
                     .trim();
                 let inner = after.trim_matches('"').trim_matches('\'').to_string();
                 if !inner.is_empty() {
@@ -92,7 +102,11 @@ fn normalize(s: &str) -> String {
         } else if low.starts_with("env ") {
             let mut r = cur[4..].trim().to_string();
             while let Some((tok, rest)) = r.split_once(' ') {
-                if tok.contains('=') { r = rest.trim().to_string(); } else { break; }
+                if tok.contains('=') {
+                    r = rest.trim().to_string();
+                } else {
+                    break;
+                }
             }
             Some(r)
         } else {
@@ -116,7 +130,8 @@ fn check_segment(seg: &str) -> CmdVerdict {
     let l = seg.to_lowercase();
 
     // 灾难性删除：rm 且带递归强制、目标是根/家/通配
-    if l.contains("rm -rf") || l.contains("rm -fr") || l.contains("rm -r ") || l.contains("rm -rf") {
+    if l.contains("rm -rf") || l.contains("rm -fr") || l.contains("rm -r ") || l.contains("rm -rf")
+    {
         let to_root = l.contains('~')
             || l.ends_with('/')
             || l.contains(" /")
@@ -183,7 +198,10 @@ fn check_segment(seg: &str) -> CmdVerdict {
     }
 
     // 容器破坏
-    if l.contains("docker system prune") || l.contains("docker volume rm") || l.contains("docker rm -f") {
+    if l.contains("docker system prune")
+        || l.contains("docker volume rm")
+        || l.contains("docker rm -f")
+    {
         return CmdVerdict::Block("docker-destructive".into());
     }
     // 集群删除
@@ -296,7 +314,6 @@ pub fn check_file(action: &str, path: &str) -> CmdVerdict {
     CmdVerdict::Allow
 }
 
-
 #[cfg(test)]
 mod extra_tests {
     use super::*;
@@ -315,7 +332,10 @@ mod extra_tests {
     fn extra_rule_categories() {
         assert!(check("docker system prune -af").is_block());
         assert!(check("redis-cli flushall").is_block());
-        assert!(matches!(check("kubectl delete pods --all"), CmdVerdict::Review(_)));
+        assert!(matches!(
+            check("kubectl delete pods --all"),
+            CmdVerdict::Review(_)
+        ));
         assert!(matches!(check("npm publish"), CmdVerdict::Review(_)));
         assert!(matches!(check("iptables --flush"), CmdVerdict::Review(_)));
     }
@@ -326,6 +346,9 @@ mod extra_tests {
         assert!(check_file("read", "~/.ssh/id_rsa").is_block());
         assert!(check_file("edit", ".git/hooks/pre-commit").is_block());
         assert_eq!(check_file("read", "src/main.rs"), CmdVerdict::Allow);
-        assert!(matches!(check_file("delete", "notes.txt"), CmdVerdict::Review(_)));
+        assert!(matches!(
+            check_file("delete", "notes.txt"),
+            CmdVerdict::Review(_)
+        ));
     }
 }

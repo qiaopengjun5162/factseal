@@ -24,7 +24,10 @@ struct P<'a> {
 
 impl<'a> P<'a> {
     fn new(s: &'a str) -> Self {
-        P { b: s.as_bytes(), i: 0 }
+        P {
+            b: s.as_bytes(),
+            i: 0,
+        }
     }
     fn ws(&mut self) {
         while self.i < self.b.len() && (self.b[self.i] as char).is_whitespace() {
@@ -199,7 +202,13 @@ fn handle_gate_call(req: &J, id: &Option<J>) -> String {
     let args = get(req, "params").and_then(|p| get(p, "arguments"));
     let (op_type, amount, pii) = if let Some(a) = args {
         let t = get(a, "op_type")
-            .and_then(|v| if let J::Str(s) = v { Some(s.clone()) } else { None })
+            .and_then(|v| {
+                if let J::Str(s) = v {
+                    Some(s.clone())
+                } else {
+                    None
+                }
+            })
             .unwrap_or_else(|| "other".into());
         let am = get(a, "amount_cents")
             .and_then(|v| if let J::Num(n) = v { Some(*n) } else { None })
@@ -233,21 +242,32 @@ fn handle_gate_call(req: &J, id: &Option<J>) -> String {
     )
 }
 
-
 fn tools_json() -> &'static str {
     r#"[{"name":"gate_decide","description":"执行前合规判定：放行/拦截/待复核","inputSchema":{"type":"object","properties":{"op_type":{"type":"string"},"amount_cents":{"type":"integer"},"contains_pii":{"type":"boolean"}}}},{"name":"guard_cmd","description":"危险 shell 命令检测（命令链拆分/语义解析）","inputSchema":{"type":"object","properties":{"command":{"type":"string"}}}},{"name":"guard_flow","description":"跨工具数据流检测（读敏感->外发拦截）","inputSchema":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"}}}}},{"name":"guard_file","description":"敏感文件路径保护（.env/.ssh/.git/hooks）","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"path":{"type":"string"}}}},{"name":"gate_receipt","description":"结构化判定收据(JSON)","inputSchema":{"type":"object","properties":{"op_type":{"type":"string"},"amount_cents":{"type":"integer"},"contains_pii":{"type":"boolean"}}}}]"#
 }
 
 fn arg_str(o: &J, key: &str) -> String {
     get(o, key)
-        .and_then(|v| if let J::Str(s) = v { Some(s.clone()) } else { None })
+        .and_then(|v| {
+            if let J::Str(s) = v {
+                Some(s.clone())
+            } else {
+                None
+            }
+        })
         .unwrap_or_default()
 }
 fn arg_strs(o: &J, key: &str) -> Vec<String> {
     match get(o, key) {
         Some(J::Arr(a)) => a
             .iter()
-            .filter_map(|v| if let J::Str(s) = v { Some(s.clone()) } else { None })
+            .filter_map(|v| {
+                if let J::Str(s) = v {
+                    Some(s.clone())
+                } else {
+                    None
+                }
+            })
             .collect(),
         _ => vec![],
     }
@@ -282,7 +302,13 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
     let params = get(req, "params");
     let name = params
         .and_then(|p| get(p, "name"))
-        .and_then(|n| if let J::Str(s) = n { Some(s.clone()) } else { None })
+        .and_then(|n| {
+            if let J::Str(s) = n {
+                Some(s.clone())
+            } else {
+                None
+            }
+        })
         .unwrap_or_default();
     let args = params.and_then(|p| get(p, "arguments"));
     match name.as_str() {
@@ -300,10 +326,16 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
                 .map(|s| factseal_core::flowguard::Step::parse(s))
                 .collect();
             let v = factseal_core::flowguard::check(&steps);
-            mk_result(id, &flow_text(&v), matches!(v, factseal_core::flowguard::FlowVerdict::Block(_)))
+            mk_result(
+                id,
+                &flow_text(&v),
+                matches!(v, factseal_core::flowguard::FlowVerdict::Block(_)),
+            )
         }
         "gate_receipt" => {
-            let op_type = args.map(|a| arg_str(a, "op_type")).unwrap_or_else(|| "other".into());
+            let op_type = args
+                .map(|a| arg_str(a, "op_type"))
+                .unwrap_or_else(|| "other".into());
             let amount = args
                 .and_then(|a| get(a, "amount_cents"))
                 .and_then(|v| if let J::Num(n) = v { Some(*n) } else { None })
@@ -322,14 +354,24 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
             let s = seal(canon.as_bytes()).0;
             let d = factseal_core::gate::decide(&op);
             let tag = factseal_core::receipt::decision_tag(&d);
-            let j = factseal_core::receipt::receipt_json(&op, factseal_evidence::SEAL_ALGO_V1, &s, tag, &d.to_string());
+            let j = factseal_core::receipt::receipt_json(
+                &op,
+                factseal_evidence::SEAL_ALGO_V1,
+                &s,
+                tag,
+                &d.to_string(),
+            );
             mk_result(id, &j, matches!(d, factseal_core::gate::Decision::Block(_)))
         }
         "guard_file" => {
             let action = args.map(|a| arg_str(a, "action")).unwrap_or_default();
             let path = args.map(|a| arg_str(a, "path")).unwrap_or_default();
             let v = factseal_core::cmdguard::check_file(&action, &path);
-            mk_result(id, &format!("FILE {action} {path}\n{}", cmd_text(&v)), v.is_block())
+            mk_result(
+                id,
+                &format!("FILE {action} {path}\n{}", cmd_text(&v)),
+                v.is_block(),
+            )
         }
         _ => mk_result(id, &format!("未知工具: {name}"), true),
     }
@@ -349,7 +391,13 @@ pub fn serve() {
         let Some(req) = p.parse() else { continue };
         let id = get(&req, "id").cloned();
         let method = get(&req, "method")
-            .and_then(|m| if let J::Str(s) = m { Some(s.clone()) } else { None })
+            .and_then(|m| {
+                if let J::Str(s) = m {
+                    Some(s.clone())
+                } else {
+                    None
+                }
+            })
             .unwrap_or_default();
         let resp = match method.as_str() {
             "initialize" => format!(
