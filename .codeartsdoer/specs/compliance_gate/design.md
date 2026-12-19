@@ -1622,6 +1622,7 @@ stop
 | **function contracts（R-PERC-5）** | 内核两函数 `#[kani::proof_for_contract]`+`contract_check_*`；plain proof 用已验证契约（`stub_verified`） | 契约证成；篡改被覆盖实现→契约红；scope 仍 bounded_model | Kani | R-PERC-5 / §2.17.5 |
 | **panic/溢出 PO 合取（R-PERC-6）** | `proofs/po.json` 每个可能 panic/unchecked 算术点单列 no-panic/no-wrap；if-it-returns 须∧PO | PO 全覆盖；无证据→结论 conditional；构造溢出→PO 红 | 离线 | R-PERC-6 / §2.17.6 |
 | **逐函数变更检测（R-PERC-7，可选暂缓）** | changed_fns 比对，未变函数复用旧证明；无法判定→保守重录 | 改无关函数→复用；改入口类型→需重建；无法判定→重录 | — | R-PERC-7 / §2.17.7 |
+| **§5.15–§5.18 v5 增补（运维/证明/构建/包契约）** | deploy manifest/preflight/DRY/读回/certify/monitor、承诺强度+方向/blast radius/定理级公理审计、构建 provenance+信任边界+constant-time/liveness gap、组件 registry/包契约/变更路由/运维边界 | 全部 `--selftest`/负向样本可红、fail-closed、进 `gates.toml`↔`coverage.toml` 一一对应 | 离线 / CI | §2.18–§2.21（逐项矩阵见 §2.21.10） |
 
 
 ### 2.14.2 阶段切片（MVP 落地顺序，可拆任务）
@@ -2491,6 +2492,727 @@ slow = true
 | ⑥诚实边界 | **本组核心强化** | 进度不虚增、`UNVERIFIED`/`INTRACTABLE`/`gapped-not-proved` 显式、PO 合取防「条件当无条件」、量化范围不夸大，使「证了什么/证不了什么/假设了什么」可机器核对 |
 
 > **本节诚实边界**：进度路线图、Expected 表、可达性覆盖、gap 登记、function contracts、PO 清单均为**强化诚实边界与防假绿**的工程/证据机制；它们**不扩大**形式化保证范围（L2 仍有界、L5 仍样例级），**不证明规则本身合法**，也**不改变**判定与封签语义。对外仍严格遵守：「证明通过」≠「合规无疑」。**`UNVERIFIED` 绝不冒充 `PASS`；`gapped` 绝不冒充 `PROVED`。**
+
+---
+
+## 2.18 percolator-cli 部署与运维纪律落地（spec §5.15 采纳项 P1–P6 · R-PCLI-1~6）
+
+> **定位**：把 spec §5.15 判定的「适配后采纳」项（P1 deploy manifest / P2 preflight / P3 DRY 彩排 / P4 通用读回 / P5 certify-strict / P6 只读 monitor-canary）翻译为可落地的**部署脚本 / 运维文档 / 门禁自检**设计。与 §2.15–§2.17 同性质**横切增补**，**不改既有 P0–P5 编号语义**，只在既有 tasks（17.x / 18.x / 19.6 / 24.2）内新增 17.4/17.5/17.6/18.6 并补强 24.2/19.6。
+> **边界（贯彻 spec §5.15 总则）**：percolator-cli 面向 Solana/sBPF 链上 DEX（TS 客户端、链上资金账户、keeper 交易/burn）；factseal **无链、无托管资金账户、前端 WASM 纯壳、运维对象是自持服务端进程 + 存储 + 静态 Web**。**只借「运维纪律与脚本人机工程」，不搬 TS 客户端、不引 Solana/链上工具、不做任何链上交易执行**；凡「第三方资金 / 链上账户 / TS 生成链」一律拒绝（X-PCLI-1/X-PCLI-2，与 spec §5.15.3 一致）。
+> **落地层次（不破红线）**：P1–P6 全部落在**部署/运维脚本（`scripts/`、`deploy/`）与文档**层，shell / 标准库实现、零外部依赖、断网可用，**不进 `core`/`evidence` 运行时依赖**；判定/封签仍走唯一 `core::decide`/`canonical_op`/`evidence`；所有运维闸 **fail-closed**（缺失/不符/失败一律中止，绝不默认继续）。
+> **复用底座（不重造，务必回指）**：`scripts/{start,stop,upgrade,rollback}.sh` 已具备 PID 启停 + 端口兜底强杀（17.3 / §2.15.4，但**参数散落硬编码**缺单一清单）；`scripts/release.sh` 已产出 `dist/SHA256SUMS` + release-smoke（19.6）；`scripts/gen_integrity.sh` 已产出 `web/integrity.json`（P4-完整性.1）；`storage/legacy.rs::import_legacy` 导入后 `verify` 全链复校（24.2）；`/healthz`/`/readyz`（18.1/23.5）+ `observe` 指标（6.3）+ `scripts/fault_drill.sh`（18.4）。本节只补「deploy 单一 manifest、改状态前 preflight、DRY 彩排报告、通用读回、certify-strict、只读 monitor/canary」六项**尚未覆盖的运维纪律**。
+
+### 2.18.0 采纳项 → 设计小节 → tasks 映射总表
+
+| 采纳项 | 能力 | 本设计小节 | tasks 映射 | 需求 | 落地优先级（默认假设） |
+|---|---|---|---|---|---|
+| P1 | 部署期运维 manifest 单一事实源 | §2.18.1 | **17.4（新增）** | R-PCLI-1 | P5 部署脚本收敛 |
+| P2 | 改状态运维操作前 preflight 安全闸 | §2.18.2 | **17.5（新增）**、24.2（补强） | R-PCLI-2 | P5 |
+| P3 | DRY 预演 + 彩排报告 | §2.18.3 | **17.6（新增）**、24.2（补强） | R-PCLI-3 | P5 |
+| P4 | 变更后 / 不可逆操作前读回校验 | §2.18.4 | 24.2（回指）、17.6/19.6（补强） | R-PCLI-4 | 横切 |
+| P5 | 发布产物 certify 严格模式 | §2.18.5 | 19.6（补强） | R-PCLI-5 | P5 / 发布 |
+| P6 | 部署侧 permissionless 只读 monitor/canary | §2.18.6 | **18.6（新增）** | R-PCLI-6 | P5 |
+
+> 统计：适配后采纳 6 项 → 新增 4 个任务编号（17.4/17.5/17.6/18.6）+ 补强 24.2/19.6；**已覆盖项一律回指**（见 §2.18.9）：17.2/17.3（compose + PID 启停，§2.18.1 让其从 manifest 读参）、19.6（release sha256，§2.18.5 在其上加 certify 严格）、24.2（导入后 verify，§2.18.4 通用化）、18.1/6.3（探针/指标，§2.18.6 复用告警）。
+
+### 2.18.1 R-PCLI-1 部署期运维 manifest 单一事实源（fail-closed）→ 17.4
+
+**问题**：现状 `deploy/docker-compose.yml` + 各 `scripts/*.sh` + `docs/DEPLOY.md` 中的端点/端口/后端/镜像 digest/策略版本/proof 产物 sha256/数据目录**散落多处且各自硬编码缺省**（如 `start.sh` 的 `$FACTSEAL_ADDR:-127.0.0.1:8099`、`$FACTSEAL_PID_FILE:-.factseal.pid`），改一处端点易漏改其它脚本 → 漂移。
+
+**设计目标**：提供一份**部署期运维清单**（单一文件、版本化入仓），集中声明该环境的非敏感运维参数；`deploy/*` 启停/迁移/发布/监控脚本**全部从该清单派生参数**，禁止在脚本内散落硬编码环境参数。
+
+**载体与分层（拍板点①默认：JSON、独立于 config-center）**：
+- 载体：`deploy/manifest.<env>.json`（如 `deploy/manifest.local.json`、`deploy/manifest.prod.json`；默认 `FACTSEAL_DEPLOY_ENV` 选择，缺省 env 即 fail-closed）。
+- **与运行时业务配置（config-center §2.4.4/6.6）分层分离**：manifest 决定「如何部署/运维」，config-center 决定「如何判定」；**禁止**用 manifest 承载或覆盖判定规则/策略语义。
+- **与 `gates.toml`（门禁事实源）、`registry/components.toml`（§2.21 组件事实源）互链不重复**：manifest 只登记「该环境部署参数」，不重复组件元数据。
+
+**manifest 内容契约（结构说明，非实现代码；JSON schema 字段级）**：
+
+```json
+{
+  "schema_version": "1",
+  "env": "prod",
+  "reviewed_commit_sha": "<40-hex>",
+  "service": { "endpoint": "127.0.0.1:8099", "port": 8099 },
+  "storage": { "backend": "postgres", "data_dir": "/data", "backup_dir": "/data/.backups" },
+  "image": { "name": "factseal-server", "digest": "sha256:<hex>" },
+  "policy": { "active_version": 3 },
+  "proof": { "receipt_path": "proofs/proof-receipt.json", "artifact_sha256": { "factseal": "<hex>", "factseal_web_wasm_bg.wasm": "<hex>" } },
+  "paths": { "pid_file": "/run/factseal.pid", "dist_dir": "dist" }
+}
+```
+
+- **字段分层约束**：`reviewed_commit_sha`（供 §2.21 R-QOS-2 preflight 准入）、`proof.artifact_sha256`（供 §2.18.5 certify 绑定）由 manifest 声明「期望值」，实际产物由脚本重算后比对——manifest 是「期望的单一事实源」，不是「结果」。
+
+**fail-closed 语义**：清单缺失 / 解析失败 / 必填项缺失（`schema_version/env/service/storage/backend/paths` 等）/ `env` 与 `$FACTSEAL_DEPLOY_ENV` 不符 → 依赖它的**任一脚本拒绝执行、非零退出、给出具体缺失项**，**绝不**用默认值「猜一个」继续。`scripts/deploy_manifest.py` 作为唯一解析入口（`get <key>` / `validate` / `export-env`），脚本通过它取值而非各自 `sed`/`grep`。
+
+**与既有脚本衔接**：`start.sh`/`stop.sh`/`upgrade.sh`/`rollback.sh`/`release.sh`/`monitor.sh`/`dry_run.sh`/`preflight.sh` 的端点、端口、PID 文件、数据/备份目录、后端类型均改由 `deploy_manifest.py` 取（旧环境变量作为**显式覆盖**保留但须告警「临时覆盖，偏离 manifest」）。
+
+**验收（R-PCLI-1 a）**：manifest 缺失/字段缺失/格式损坏 → 启停/迁移/发布脚本拒绝执行（非零退出）、无默认放行；改 manifest 一处端点 → 所有脚本行为同步变化、无残留硬编码；manifest 不进入 `core`/`evidence` 依赖图。
+
+### 2.18.2 R-PCLI-2 改状态运维操作前 preflight 安全闸（fail-closed）→ 17.5、24.2 补强
+
+**问题**：factseal 已有**业务操作**执行前钩子（红线⑤），但缺**运维改状态操作（迁移/升级/发布/回滚）前**的前置安全闸——直接改生产状态风险高（误连环境、无回滚点、proof stale、策略版本不匹配、存在冲突数据）。
+
+**设计目标**：`scripts/preflight.sh <operation>`（operation ∈ `migrate|upgrade|release|rollback`），`upgrade`/`rollback`/`release`/迁移脚本**必须先调用 preflight 且通过**才继续；任一检查不通过 → 中止（非零退出），绝不以「先做了再说」继续。
+
+**五项强制校验（对应 spec R-PCLI-2）**：
+
+| # | 校验项 | 判定依据（复用现有能力，不造第二套口径） | 失败语义 |
+|---|---|---|---|
+| ① | 环境标识一致 | manifest.`env` == `$FACTSEAL_DEPLOY_ENV`；endpoint/port 匹配 | 不一致 → 中止（防误连生产） |
+| ② | 回滚点/备份就绪 | `$FACTSEAL_BACKUP_DIR` 存在可用备份（升级/迁移前，复用 17.3 备份） | 无备份 → 中止 |
+| ③ | proof 产物齐备且未 stale | `scripts/proof_receipt.py verify` 退出 0（receipt 与源码/规则/工具/manifest 一致，12.5/§2.16.4.2） | stale/缺失 → 中止 |
+| ④ | active 策略版本与 receipt 绑定一致 | `receipt.policy_version == manifest.policy.active_version` 且 receipt 无 stale（§2.16.4.3） | 不符 → 中止 |
+| ⑤ | 无冲突的未预期数据/租户 | 目标存储无「本次变更之外」的未预期租户/数据（类比 percolator「检测到第三方状态即停」，复用 24.2 导入器/verify 的租户盘点） | 存在冲突 → 中止 |
+
+**「无法判定即失败」**：任一检查项因工具缺失/输出不可解析 → 按**失败**处理（不得默认通过）。preflight 结论**落为可复核产物** `out/preflight-<operation>-<ts>.txt`（通过/失败 + 逐项结果 + 证据来源），并入 §2.18.3 彩排报告。
+
+**验收（R-PCLI-2 a）**：目标环境错误 / 无备份 / proof stale / 策略版本不匹配 / 存在冲突数据 之一命中 → preflight 失败、变更未执行、给出具体失败项；全部通过 → 允许执行且留 preflight 记录；任一项「无法判定」按失败处理。
+
+### 2.18.3 R-PCLI-3 DRY 预演 + 彩排报告产物（可复核）→ 17.6、24.2 补强
+
+**问题**：已有 18.4 **故障注入演练**（模拟下游故障下的 fail-closed），但缺**变更前干跑彩排 + 可复核报告产物**——二者性质不同（演练=故障注入，彩排=变更前流程预演），互补不重复。
+
+**设计目标**：`scripts/dry_run.sh <operation> --shadow <shadow_dsn|snapshot_path>`，在**不改变生产状态**前提下完整走一遍操作流程（对**影子库/只读快照**执行，拍板点③默认：本地影子库 + 只读快照二选一），逐步骤记录「命令 / 预期 / 实际 / 耗时 / 结论」，产出彩排报告 `out/dry-run-<operation>-<ts>.{txt,json}`（机器可读 + 人可读）。
+
+**关键不变量（生产零变更）**：DRY 前记录生产状态指纹（`db` 行数/链头 seal/策略版本/产物 sha256），DRY 后重算比对，**必须一致**；不一致即判「彩排污染生产」并硬失败。
+
+**彩排报告结构（逐步四要素）**：
+
+| 步骤 | 命令（占位） | 预期 | 实际 | 耗时 | 结论 |
+|---|---|---|---|---|---|
+| 1 | preflight | 五项全通过 | ... | ... | PASS/FAIL |
+| 2 | 备份影子库 | 备份文件生成 | ... | ... | ... |
+| 3 | 迁移（影子库） | migrate 幂等成功 | ... | ... | ... |
+| 4 | 读回 verify（影子库） | 链自洽 | ... | ... | ... |
+| 5 | 冒烟判定（影子库） | golden 判定一致 | ... | ... | ... |
+
+**与 18.4 区分**：彩排产 `out/dry-run-*`、演练产 `out/fault-drill-report.txt`，**分栏存放、不混用**（`fault_drill.sh` 归 18.4，`dry_run.sh` 归本节）。
+
+**诚实边界**：彩排**不得**声称「预演通过 = 生产变更必然成功」——仅证明「流程可走通、参数就绪、影子库上无阻断」，**不证明**生产数据/并发下的所有情形（红线⑥）。报告尾部固定诚实声明块，预演失败时报告标红并阻断后续真跑。
+
+**验收（R-PCLI-3 a）**：DRY 模式下生产状态零变更（前后指纹一致）；彩排报告逐步含「命令/预期/实际/结论」且可复核；预演失败时报告标红并阻断后续真跑；报告不含「预演通过即生产无误」表述。
+
+### 2.18.4 R-PCLI-4 变更后 / 不可逆操作前读回校验（write-then-read-back）→ 24.2 回指、17.6/19.6 补强
+
+**问题**：`import_legacy` 导入后 `verify` 全链复校已是「写后读回」实例（24.2 已覆盖），但缺**通用化纪律**——迁移/升级/发布/回滚后、以及不可逆操作（删除/清空/覆盖）前，均须读回实际状态回验。
+
+**设计目标**：在 `upgrade.sh`/`rollback.sh`/`release.sh`/迁移脚本完成之后，以及任何不可逆运维操作之前，**强制读回回验**；不一致即中止并触发回滚，禁止「假定成功」。
+
+**读回校验项（全部复用既有可信能力，不新造第二套口径）**：
+
+| 场景 | 读回内容 | 复用能力 | 不符处理 |
+|---|---|---|---|
+| 迁移/导入后 | `verify` 审计链全链自洽、active 策略已加载、`/readyz` 就绪 | `evidence::chain::verify`（24.2）、`/readyz`（18.1/23.5） | 中止 + 回滚 |
+| 升级重启后 | `/readyz` 就绪 + active 策略版本 | `/readyz`、config-center | 中止 + `rollback.sh` |
+| 发布部署后 | 全部产物 sha256 与 manifest.`proof.artifact_sha256` 一致 | `release.sh` sha256、`web/integrity.json`（gen_integrity） | 判失败 |
+| 不可逆操作（删/清/覆盖）前 | 当前实际状态（链头/行数/版本）与预期一致 | `verify` + `/audit` | 不符则中止不执行 |
+
+**通用化**：24.2 的「导入后 verify」为纪律既有实例；本节**不重复实现**校验算法，只规定「何时必须调用哪些既有校验」。
+
+**验收（R-PCLI-4 a）**：迁移/导入后若链校验失败或 readyz 不就绪 → 操作判失败并回滚；发布后产物 sha256 与清单不符 → 判失败；不可逆操作前读回状态与预期不符 → 中止不执行；回验全部复用现有 verify/readyz/sha256 能力、无重复实现。
+
+### 2.18.5 R-PCLI-5 发布产物 certify 严格模式（sha256 ↔ proof receipt 绑定）→ 19.6 补强
+
+**问题**：`release.sh`（19.6）已有产物 sha256 + smoke，`web/integrity.json`（P4-完整性.1）有 wasm sha256；缺**「全部发布产物 sha256 ↔ proof receipt 产物指纹/manifest_hash」的绑定 + 严格模式拒绝发布**。
+
+**设计目标（在 19.6 上加固，不重造 release.sh）**：`release.sh --certify-strict`（发布默认严格，拍板点⑤）：
+1. 产出**发布产物清单** `dist/ARTIFACTS.json`：逐项 `name + sha256`（native 二进制 `dist/factseal` / WASM `web/pkg/*.wasm`（若构建）/ Web 静态资源 / 关键证明产物 `proofs/proof-receipt.json` 等）。
+2. **绑定**：产物清单的 `sha256` 集合与 `proofs/proof-receipt.json` 的产物指纹 / `manifest_hash` 一致（复用 receipt 的 `manifest_hash`，不新造哈希口径）。
+3. **严格模式**：任一产物缺失、sha256 与清单不符、或 proof receipt 已 stale（`proof_receipt.py verify` 非零）→ **拒绝发布并以非零状态退出**（fail-closed），绝无「带病发布/仅告警放行」。调试可 `--allow-unpinned` 但显式告警降级（默认不加）。
+
+**诚实边界**：certify 只保证「发布产物与所登记指纹/证明收据**一致且未被篡改**」，**不保证**「产物语义/业务规则合法」（红线⑥）。对外材料禁「产物 sha 一致 = 业务合规」表述。
+
+**验收（R-PCLI-5 a）**：篡改任一发布产物 → certify 严格模式判失败、拒绝发布、非零退出；proof receipt stale → 拒绝发布；清单与产物完全一致 → 通过；对外材料无「产物 sha 一致 = 业务合规」表述。
+
+### 2.18.6 R-PCLI-6 部署侧 permissionless 只读 monitor / canary（18.6）
+
+**问题**：有 6.3 服务内建指标、18.1 探针、18.4 演练，但缺**部署侧 permissionless 只读**（运维期持续外部探活 + canary 判定一致性冒烟，无需写权限、任何人可跑）。
+
+**设计目标**：`scripts/monitor.sh`（探活）与 `scripts/canary.sh`（判定一致性冒烟），或合并 `scripts/monitor.sh --canary`：
+1. 周期探活 `/healthz`（liveness）、`/readyz`（readiness）。
+2. 发送一条 **canary 判定请求**（固定 golden 样例，与 `benchmarks/golden_decisions.csv` 同源），将其**判定结论 + 封签**与 golden 基准**逐字节比对**，验证「线上服务与 golden 判定一致」。
+3. 探测失败或 canary 不一致 → **非零退出并告警**（复用 6.3 metrics/alerts，不吞错）。
+
+**permissionless 约束**：脚本**只读**探活 + 只读判定，**禁止**任何改状态操作、**禁止**持有/使用链上/特权密钥；任何人可安全运行（cron / 外部探针调用即可，拍板点⑥：独立只读脚本，不引常驻守护进程、不引 npm/Node）。
+
+**与既有能力关系（互补，不替代）**：6.3/18.1 = 服务内建可观测与就绪判据；18.4 = 测试期故障注入；本节 = **运维期外部只读持续冒烟**；**不替代** Prometheus 告警（复用 6.3 指标与 alerts）。
+
+**诚实边界**：canary 只证明「服务可用 + 当前判定与 golden 一致」的**工程冒烟**，**不证明**「业务规则合法」（红线⑥）。
+
+**验收（R-PCLI-6 a）**：readyz 不就绪或 canary 封签与 golden 不符 → 脚本非零退出并告警；脚本全程只读、无写操作、无特权键；正常运行不改变任何审计/策略状态；不引入 core/evidence 依赖。
+
+### 2.18.7 门禁集成与单一事实源（gates.toml ↔ coverage.toml 一一对应）
+
+本节新增的**全部运维脚本**须提供离线 `--selftest`（注入负样本必红），并以「自检门禁」形式纳入 `gates.toml` 单一事实源；真实环境运维（preflight/dry-run/monitor 对生产）由运维期 cron/人工调用，**不进 CI**（无需真实环境）。按 17 门禁↔负向样本一一对应惯例（coverage_check.py fail-closed）：
+
+| 新增门禁（gates.toml） | cmd（示意） | stage | required | 负向样本（coverage.toml） |
+|---|---|---|---|---|
+| `deploy-manifest` | `python3 scripts/deploy_manifest.py validate --selftest` | ci | true | manifest 缺字段/格式坏 → 校验失败 |
+| `preflight-selftest` | `bash scripts/preflight.sh --selftest` | ci | true | 注入「proof stale / 无备份」→ preflight 失败 |
+| `dry-run-selftest` | `bash scripts/dry_run.sh --selftest` | ci | true | 影子库上制造阻断 → 报告标红、退出非零 |
+| `release-certify` | `bash scripts/release.sh --certify-selftest` | ci | true | 篡改产物 → certify 严格拒绝、非零退出 |
+| `monitor-selftest` | `bash scripts/monitor.sh --selftest` | ci | true | canary 封签偏离 golden → 非零退出 |
+
+> 每个新门禁**必须**在 `coverage.toml` 登记一条负向样本（否则 `coverage_check.py` 红）。门禁总数由 17 增至 17+5（若全部落地）；`coverage_check.py` 自动校验一一对应，无需改其逻辑。
+
+### 2.18.8 待拍板取舍的推荐默认（默认假设 · 待最终确认）
+
+> 用户本轮未逐条拍板；以下以**推荐默认**写入设计并落地，任一项改判仅影响对应小节。
+
+| # | 拍板点（spec §5.15.5） | 推荐默认 | 理由 | 影响面 |
+|---|---|---|---|---|
+| ① | deploy manifest 格式与边界 | **JSON、独立于 config-center** | 部署期运维清单 vs 运行时业务配置分层，避免职责蔓延；与 gates.toml 也是不同维度 | §2.18.1、17.4 |
+| ② | preflight 覆盖范围 | **先覆盖迁移/升级/发布/回滚四类**，其余按需扩展 | 覆盖改状态主路径、成本可控 | §2.18.2、17.5 |
+| ③ | DRY 彩排执行环境 | **本地影子库 + 只读快照二选一**（彩排不触生产） | 成本与真实性权衡 | §2.18.3、17.6 |
+| ④ | 新增编号确认 | **新增 17.4/17.5/17.6/18.6**，不改 17.1–17.3/18.1–18.5 语义 | 与 §5.12 E1→18.5 增补惯例一致 | 全节 |
+| ⑤ | certify 严格度 | **发布默认严格、调试可显式降级但告警** | fail-closed 默认；调试留逃生门但留痕 | §2.18.5、19.6 |
+| ⑥ | monitor/canary 形态 | **独立只读脚本**（cron/外部探针），不引守护进程 | 守零依赖、复用现有 alerts | §2.18.6、18.6 |
+
+> **默认假设 · 待最终确认**：以上 6 项均为推荐值，最终以用户确认或评审为准；涉及取舍均已在对应小节就地标注「默认假设」。
+
+### 2.18.9 文件级改动清单与 tasks 映射
+
+**文件级改动清单（均限部署/运维脚本与文档层，不碰 `core`/`evidence` 运行时依赖）**：
+
+| 文件 | 改动要点 | 关联 |
+|---|---|---|
+| `deploy/manifest.<env>.json`（新） | 部署期运维清单单一事实源（env/endpoint/port/backend/digest/active 版本/proof 指纹/reviewed_commit_sha/路径） | R-PCLI-1 / 17.4、R-QOS-2 |
+| `scripts/deploy_manifest.py`（新，零依赖） | 唯一解析入口：`validate`/`get`/`export-env`/`--selftest`（缺字段/坏格式 fail-closed） | R-PCLI-1 / 17.4 |
+| `scripts/preflight.sh`（新） | 四类改状态前五项安全闸 + `--selftest`；结论落 `out/preflight-*` | R-PCLI-2 / 17.5、R-QOS-2 |
+| `scripts/dry_run.sh`（新） | 影子库/只读快照 DRY 彩排 + 前后指纹零变更 + 报告 `out/dry-run-*` + `--selftest` | R-PCLI-3 / 17.6 |
+| `scripts/monitor.sh` / `scripts/canary.sh`（新，或合并 `--canary`） | 只读探活 + canary golden 逐字节 + 非零退出告警 + `--selftest` | R-PCLI-6 / 18.6 |
+| `scripts/release.sh`（改） | `--certify-strict`：`dist/ARTIFACTS.json`（name+sha256）↔ receipt `manifest_hash` 绑定；缺失/不符/stale → 拒绝发布 | R-PCLI-5 / 19.6 |
+| `scripts/{start,stop,upgrade,rollback}.sh`（改） | 参数改由 `deploy_manifest.py` 取（端点/端口/PID/目录），旧 env 覆盖须告警；upgrade/rollback 前置 preflight + 后置读回 | R-PCLI-1/2/4 / 17.3、17.4、17.5 |
+| `deploy/docker-compose.yml`（改） | 参数与 manifest 对齐（digest/端口/后端），注释指向 manifest | R-PCLI-1 / 17.2、17.4 |
+| `gates.toml`（改） | 新增 `deploy-manifest`/`preflight-selftest`/`dry-run-selftest`/`release-certify`/`monitor-selftest` 门禁（stage=ci, required） | §2.18.7 / 19.8 |
+| `coverage.toml`（改） | 上述 5 门禁各登记负向样本（与 gates.toml 一一对应） | §2.18.7 / 19.3 |
+| `docs/DEPLOY.md`、`deploy/README.md`（改） | 增 manifest/preflight/DRY/读回/certify/monitor 章节与诚实边界 | 文档 |
+
+**tasks 映射（新增 + 补强；不改既有编号语义）**：
+
+| 任务 | 类型 | 本设计小节 | 需求 | 验收要点 |
+|---|---|---|---|---|
+| **17.4 部署期运维 manifest 单一事实源** | 新增 | §2.18.1 | R-PCLI-1 | manifest 缺失/字段缺失/不符 → 脚本拒绝；改一处全脚本同步；不进 core/evidence |
+| **17.5 改状态运维 preflight 安全闸** | 新增 | §2.18.2 | R-PCLI-2 | 五类不符任一 → 中止；无法判定按失败；留 preflight 记录 |
+| **17.6 DRY 预演 + 彩排报告** | 新增 | §2.18.3 | R-PCLI-3 | 生产零变更指纹；逐步四要素报告；失败标红阻断；与 18.4 分栏 |
+| **18.6 部署侧只读 monitor/canary** | 新增 | §2.18.6 | R-PCLI-6 | readyz/canary 不符→非零退出告警；全程只读无特权；不引 core/evidence |
+| 24.2（补强）导入后 verify → 通用读回纪律 | 补强 | §2.18.2/4 | R-PCLI-2/4 | preflight 含导入前；迁移/升级/发布后读回复用 verify/readyz/sha256 |
+| 19.6（补强）release → certify 严格 | 补强 | §2.18.5 | R-PCLI-5 | 产物清单↔receipt 绑定；篡改/stale→拒绝发布非零退出 |
+| 17.2/17.3（回指，不重造） | 回指 | §2.18.1/9 | — | compose + PID 启停已覆盖；本节仅让其从 manifest 读参 |
+| 18.1/6.3/18.4（回指，不重造） | 回指 | §2.18.6 | — | 探针/指标/演练已覆盖；monitor 复用其告警 |
+
+### 2.18.10 六条红线一致性核对
+
+| 红线 | 是否触碰 | 说明 |
+|---|---|---|
+| ①核心零依赖 / 断网可 build / 可编 WASM | **不破** | 全部为 shell/stdlib 部署运维脚本与文档；`core`/`evidence` 依赖仍为空；无链上/TS 工具（X-PCLI-1/2） |
+| ②三端同判定同封签 | **不破且增强** | 不改判定语义；canary 只读比对判定与 golden 一致，强化同源监测 |
+| ③封签唯一权威 / 零 panic | **不破且增强** | 读回复用 `evidence::chain::verify`、certify 绑定产物 sha256 与 receipt，强化完整性与防篡改；运维脚本非生产代码 |
+| ④前端纯壳 | **不破** | 不涉前端业务逻辑；拒绝 TS 生成链 |
+| ⑤执行前钩子强制 + fail-closed | **强化** | manifest 缺失/不符、preflight 不通过、彩排失败、读回不符、certify 不匹配、canary 探测失败，全部中止/拒绝/告警，无默认继续路径 |
+| ⑥诚实边界 | **强化** | 彩排≠生产必成、certify≠业务合规、canary≠规则合法，运维工程保证与业务合法分栏 |
+
+> 本章诚实边界：manifest/preflight/DRY/读回/certify/monitor 均为**运维工程保证（非形式化）**；其正确性由 `--selftest` 负向样本 + 运维期彩排/演练保证，不扩大形式化保证范围，不改变核心判定与封签语义。
+
+---
+
+## 2.19 percolator-lean 证明纪律落地（spec §5.16 采纳项 L1/L2/L4 · R-LEAN-1~3）
+
+> **定位**：把 spec §5.16 判定的「适配后采纳」项（L1 承诺强度/方向标签、L2 组件 blast radius、L4 定理级公理审计）落为 factseal 的可执行技术设计。与 §2.15–§2.18 同性质**横切增补**，**不改既有 P0–P5 编号语义**，只在既有 tasks（12.x / 20.3 / 16.x）内**新增 12.11/12.12** 并**补强 12.8/12.1/12.7/20.3**。
+> **工具边界（贯彻 spec §5.16 总则）**：percolator-lean 用「Lean 模型 → ELF bridge → sBPF 字节码」全栈形式化；factseal 用 **Lean 独立规格 + Kani 有界 + 穷举对账 + 三端逐字节 golden**，**不做 Lean→code 编译、无 ELF bridge、无链上/经济假设**。**只借「证明纪律与诚实标注结构」，不搬其工具链、不做 Lean→sBPF 桥接**（X-LEAN-1/2 拒绝/moot）。
+> **落地层次（不破红线）**：R-LEAN-1/2 为**台账与文档字段（证据期产物）**；R-LEAN-3 的 axiom-audit 用 **Lean 自身 CLI（`lake env lean` 跑 `#print axioms`；`lean-toolchain` 已锁、属既有 TCB）、零外部工具、断网可 build**，全部**不进 `core`/`evidence` 运行时依赖**。
+> **复用底座（不重造，务必回指）**：`proofs/promises.tsv`（现列 `id/level/status/promise/evidence`，24 条承诺）+ `proofs/ledger.tsv`/`kani_results.tsv` + `scripts/proof_check.py`（三方反注水 + `--selftest` 7 变异体）+ `docs/PROOF_CHAIN.md`（L0–L5 分层，含 `quantification.scope`）+ `docs/HONESTY_MATRIX.md`（20.3，按**能力**列边界）+ `docs/PROMISES.md`（四层证据）+ `proofs/gaps.json`（12.10）+ `proof-manifest.json`（`allowed_axioms`/`allowed_trusted_extensions`）。**L3 gaps / L5 分层 / L6 假设-证明分离 / L7 forward 方向已被上述产物覆盖**（回指见 §2.19.7）。
+
+### 2.19.0 采纳项 → 设计小节 → tasks 映射总表
+
+| 采纳项 | 能力 | 本设计小节 | tasks 映射 | 需求 |
+|---|---|---|---|---|
+| L1 | 承诺强度标签（model/compiled/conditional/arithmetic）+ 方向标签（forward/backward） | §2.19.1 | **12.11（新增）**、12.1/12.7/20.3（补强） | R-LEAN-1 |
+| L2 | 逐组件 blast radius（能/不能破坏什么 + proof boundary 链接） | §2.19.2 | 20.3（补强）、16.x、**12.12（可选·机读）** | R-LEAN-2 |
+| L4 | 定理级公理依赖白名单审计（`#print axioms` ⊆ 内核白名单） | §2.19.3 | **12.8（增补）**、20.3 | R-LEAN-3 |
+
+> 统计：适配后采纳 3 项 → 新增 12.11（+可选 12.12）+ 补强 12.8/12.1/12.7/20.3；**已覆盖项回指**（L3→12.10、L5 分层→12.7/12.9、L6→§4/12.1、L7→并入 L1），拒绝/moot（L5 瘦身 9.8x→X-LEAN-2、L8 ELF bridge→X-LEAN-1）见 spec §5.16.3，本节不复述。
+
+### 2.19.1 R-LEAN-1 承诺强度 + 方向标签（与 level/status/quantification 正交并列）→ 12.11
+
+**问题**：`promises.tsv` 已有 `level`（kernel/spec/system/rule）+ `status`（PROVED/TESTED/HEURISTIC/ASSUMED），`PROOF_CHAIN.md` 已有 `quantification.scope`（forall_inputs/exhaustive_domain/bounded_model/sampled）；但**缺「对模型 vs 对编译码 vs 条件 vs 算术」这一正交强度维度**，致「model 层 PROVED」易被误读为「编译产物层也已证」。
+
+**设计目标**：每条承诺显式标注两枚元数据，**与既有 level/status/quantification 正交并列、不互相替代**：
+- **`strength`（四选一）**：`model`（对 Lean 独立模型语义成立）/ `compiled`（对**编译产物**——native 二进制或 WASM——成立，当前仅 golden/逐字节 **sampled** 级，**不得标 PROVED 冒充编译码层已证**）/ `conditional`（仅在显式前置假设或证明义务 PO 成立时才成立，**必须**引用有效 `PO id` 或 `gaps id`）/ `arithmetic`（纯算术/无溢出/无 panic 事实）。
+- **`direction`（二选一）**：`forward`（存在性/可放行——「合规输入必被放行」）/ `backward`（安全性——「非法输入必被拦/成功则检查过」）。
+
+**落地形态（拍板点①：receipt 字段 + promises 列双落）**：
+
+| 载体 | 改动 | 说明 |
+|---|---|---|
+| `proofs/promises.tsv` | 增列 `strength`/`direction`，**每行非空且取值合法** | 与既有 `level/status/evidence` 并列；由 `proof_check.py` 强制校验 |
+| `ProofReceipt.promise_strength[]`（`proofs/proof-receipt.json`） | 每承诺 `{id, strength, direction, conditional_ref?}` | 证据期 JSON，由 `proof_receipt.py::build()` 从 promises.tsv 派生 |
+| `docs/PROOF_CHAIN.md` | 分层表增「强度/方向」列，与 promises 一致 | 人可读同步；`--check` 新鲜度 |
+
+**强制诚实**：当某承诺由 `model` 层证成、但 `compiled` 层仅 `sampled` 时，**必须同时呈现两强度**（如 `model=PROVED / compiled=sampled`），**禁止**把「model 层 PROVED」对外表述为「编译产物层也已证明」。
+
+**门禁（§2.19.4 集成）**：`proof_check.py` 增 `--strength` 校验——(a) 每条承诺 `strength`/`direction` 非空且取值合法（非法 → 红）；(b) `strength=conditional` 必引用**存在**的 `PO id`（`proofs/po.json`，11.8）或 `gaps id`（`proofs/gaps.json`，12.10），引用不存在 → 红；(c) `direction` 与承诺语义矛盾检测（如把「必被拦」标 forward）→ 文档诚实性门禁红。先文档/台账后转硬门禁（拍板点①：先 warn 后硬，见 §2.19.5）。
+
+**与既有关系**：L7 的 forward existence（P2「退款不超上限必放行」/P4「不含 PII 必放行」/P7「白名单放行」）正好是 `direction=forward` 的判定形态——并入本项 `direction` 标签，**不另立表**。量化范围（`quantification.scope`）仍由 PROOF_CHAIN 承载，`strength` 是其**正交**维度（scope 描述「覆盖多广」，strength 描述「对哪一层/何种条件下成立」）。
+
+**验收（R-LEAN-1 a）**：每条承诺 `strength` 与 `direction` 均非空且取值合法；`strength=conditional` 的承诺必引用存在的 `PO id`/`gaps id`（引用不存在 → 门禁红）；把 `compiled=sampled` 承诺对外表述为「编译码层已证」→ 文档诚实性判违规；`direction` 与承诺语义矛盾 → 审阅判违规。
+
+### 2.19.2 R-LEAN-2 逐组件 blast radius 权威边界表（能/不能破坏什么 + proof boundary 链接）→ 20.3 补强、12.12（可选机读）
+
+**问题**：`HONESTY_MATRIX.md`（20.3）按**能力**列「诚实边界（不保证什么）」，**缺按「组件/程序」的权威边界**：core/evidence/service/web/mcp/cli/storage 各自被攻破/出错时「最坏能破坏什么、因隔离而不能破坏什么」未成表。
+
+**设计目标（拍板点②：独立 `docs/BLAST_RADIUS.md` + 20.3 引用）**：新增 `docs/BLAST_RADIUS.md`，对 **7 个部署组件**（`core`/`evidence`/`service`/`web(WASM)`/`mcp`/`cli`/`storage`）显式给出三栏：
+
+| 组件 | ①能破坏什么（若被攻破/出错最坏影响） | ②不能破坏什么（架构隔离不可逾越边界） | ③proof boundary 链接（层号/gap id/PO id/HONESTY 行） |
+|---|---|---|---|
+| core | 判定三态/金额/PII 结论（纯函数，进程内） | 不能改封签算法之外的东西；调用方不可绕其判定 | L0–L2；P1–P8；PO-decide_code |
+| evidence | 封签/链校验结论（纯函数） | 不能决定判定；不能绕过 `canonical_op` 单源 | L3–L4；P16；PO-chain-* |
+| service | 编排/存储/超时/限流（工程层） | 不能篡改 `core::decide` 语义或 `evidence` 封签算法 | L5；G-L5-PG |
+| web(WASM) | 展示/调用（纯壳） | **不能自行决定判定或封签**，必须同源 core | L4；P12/P22；web-test |
+| mcp | 传输（宿主钩子） | 不能自行决定判定，必须同源 core | L4；P12 |
+| cli | 传输（薄适配） | 不能自行决定判定/封签，必须同源 core | L4；P11/P12 |
+| storage | 落盘（DB） | 不能改变 `evidence::chain::verify` 链校验结论 | L5；G-L5-PG；PO-chain-* |
+
+**与 HONESTY_MATRIX 互补**：前者按**组件**、后者按**能力**，交叉覆盖；**必须**与红线②一致——声明「任一前端/工具端都不能各自决定判定，判定唯一权威在 `core`」。**可选机读（12.12）**：`proofs/blast_radius.json`（`{components:[{name, can_break[], cannot_break[], proof_boundary_refs[]}]}`）供门禁/前端复用，与文档同源。
+
+**门禁（文档门禁）**：`scripts/blast_radius_check.py`（或并入 `proof_check.py`）校验——(a) 7 组件三栏齐备（缺任一 → 红）；(b) 每条 proof_boundary 链接**可达**（引用的层号在 `PROOF_CHAIN.md`、gap id 在 `gaps.json`、PO id 在 `po.json` 实际存在，悬空 → 红）；(c) 机读 `blast_radius.json` 与 md 一致（若启用）；(d) 文档内出现「web 端 JS 自行判定绕过 WASM/core」「service 改写封签算法」等与「不能破坏」栏矛盾的描述 → 判违规。
+
+**验收（R-LEAN-2 a）**：7 个组件三栏齐备；每条 proof boundary 链接可达（悬空 → 文档门禁红）；缺任一组件 → 文档门禁红；构造「web 自行判定」「service 改写封签」描述 → 判违规。
+
+### 2.19.3 R-LEAN-3 定理级公理依赖白名单审计（12.8 增补）→ 12.8、20.3
+
+**问题**：现有 `proof_honesty.sh` 第 1 步只做「`lean/` 源码无 `axiom` 声明 ⊆ `allowed_axioms`」的**语法层**检查；**缺「每条定理的传递公理依赖集 ⊆ 内核白名单」的语义层审计**（Lean `#print axioms`）。
+
+**设计目标（在 12.8 上增补，不重造）**：`proof_honesty.sh` 增一步「定理级 axiom-audit」——对 `lean/` 中每条被 `ledger` 引用/被声明的定理，取其**传递公理依赖集**（`lake env lean` 跑 `#print axioms <theorem>`），断言该集合 ⊆ `proof-manifest.json` 声明的**内核公理白名单 `allowed_kernel_axioms`**（默认 `["propext", "Classical.choice", "Quot.sound"]`）。
+
+**manifest 字段扩展（向后兼容新增）**：
+
+```json
+{
+  "allowed_kernel_axioms": ["propext", "Classical.choice", "Quot.sound"],
+  "allowed_trusted_extensions": ["native_decide", "bv_decide"],
+  "trusted_extension_axioms": { "native_decide": ["Lean.ofReduceBool"], "bv_decide": ["Lean.ofReduceBool"] }
+}
+```
+
+- 任一不在白名单的公理出现即**非零退出、CI 红**，尤其 `sorryAx`（假证明残留）、`Lean.ofReduceBool`（`native_decide` 引入）、任何自定义 `axiom`。
+- `native_decide`/`bv_decide` 若被使用，其引入公理（如 `Lean.ofReduceBool`）**必须**在 `trusted_extension_axioms` 中**显式登记**、否则 fail-closed；默认尽量不用（与 §2.16.3.2 的 `allowed_trusted_extensions` 一致，本节补「其引入公理登记」）。
+
+**审计命令（零外部依赖）**：`scripts/proof_check.py --axioms-deep`：生成临时 `#print axioms` Lean 驱动（或对既有定理逐个 `lake env lean`），解析输出取依赖集；未装 Lean 时 SKIP 记 `unverified`（CI 必装）。作为 `proof_honesty.sh` 聚合的一步（§2.19.4 步 c），**失败即门禁红**，并配 `--selftest` 变异体。
+
+**诚实口径**：白名单公理（propext/Classical.choice/Quot.sound）为 **Lean 内核标准公理**，属 TCB 工具链；本审计只保证「定理不依赖**额外**公理或 `sorryAx`」，**不**证公理本身真伪（后者在 TCB，§3.3）。
+
+**验收（R-LEAN-3 a）**：注入一条依赖非白名单公理的定理 → `proof_honesty.sh` exit≠0 且 CI 红；某定理依赖集 ⊆ {propext, Classical.choice, Quot.sound} → 通过；用 `native_decide` 而未登记 `Lean.ofReduceBool` → 红；`--selftest` 造「定理额外依赖某 axiom」变异体 → 门禁必红。
+
+### 2.19.4 门禁集成（proof_honesty.sh 聚合增步 + gates.toml 单一事实源）
+
+在既有 §2.17.9 的 a–e 步之后**追加**（严格 fail-closed，沿用现有 `fail=1` 累加等价模式）：
+
+| 步 | 命令 | 校验 | 失败语义 |
+|---|---|---|---|
+| f | `python3 scripts/proof_check.py --strength` | R-LEAN-1：每条承诺 strength/direction 非空合法；conditional 引用 PO/gap 存在 | exit≠0 |
+| g | `python3 scripts/blast_radius_check.py`（或并入 proof_check） | R-LEAN-2：7 组件三栏齐 + proof boundary 链接可达 | exit≠0 |
+| h | `python3 scripts/proof_check.py --axioms-deep` | R-LEAN-3：定理传递公理集 ⊆ allowed_kernel_axioms + trusted extension 登记 | exit≠0 |
+
+- **`gates.toml` 不新增独立 gate**：统一由既有 `proof`（`cmd=bash scripts/proof_honesty.sh`, `stage=ci`, `required=true`, `slow=true`）覆盖——新步即自动纳入 CI required（守 19.8 单一事实源）。
+- **`--selftest` 扩展**：f/g/h 各配至少一变异体（伪造非法 strength、删一组件、注入额外 axiom）→ 必红。
+- **`coverage.toml`**：`proof` 门禁既有负向样本已覆盖「注入 sorry/未登记公理」，本节在描述中补「/非法 strength/缺组件/额外 axiom」即可（不新增门禁，不改一一对应关系）。
+
+### 2.19.5 待拍板取舍的推荐默认（默认假设 · 待最终确认）
+
+| # | 拍板点（spec §5.16.5） | 推荐默认 | 理由 | 影响面 |
+|---|---|---|---|---|
+| ① | L1 强度标签落地形态 | **receipt 字段 + `promises.tsv` 新增列双落**，`proof_check.py` 强制非空与取值合法，**先文档后转硬门禁** | 双落保证人读+机核；先 warn 后硬降低存量改造冲击 | §2.19.1、12.11 |
+| ② | L2 blast radius 载体 | **独立 `docs/BLAST_RADIUS.md` + 20.3 引用**，可选机读 `blast_radius.json`（12.12） | 按组件维度展开清晰，不挤压按能力矩阵 | §2.19.2、12.12 |
+| ③ | L4 axiom-audit 严格度与时机 | **纯内核公理白名单 + trusted extension 显式登记其引入公理、默认不用**；审计先 warn → 再转硬门禁 | 兼顾严谨与可用；先 warn 平滑过渡 | §2.19.3、12.8 |
+
+> **默认假设 · 待最终确认**：以上 3 项均为推荐值，最终以用户确认或评审为准；对应小节已就地标注「默认假设」。
+
+### 2.19.6 文件级改动清单与 tasks 映射
+
+**文件级改动清单（均限台账/文档/门禁脚本/证据期 JSON，不碰 `core`/`evidence` 运行时依赖）**：
+
+| 文件 | 改动要点 | 关联 |
+|---|---|---|
+| `proofs/promises.tsv`（改） | 增列 `strength`/`direction`，24 条全行填值 | R-LEAN-1 / 12.11 |
+| `scripts/proof_check.py`（改） | 增 `--strength`（非空/合法/conditional 引用存在）与 `--axioms-deep`（定理级 `#print axioms`）+ selftest 变异体 | R-LEAN-1/3 / 12.11、12.8 |
+| `scripts/proof_receipt.py`（改） | `build()` 增 `promise_strength[]`（从 promises.tsv 派生）；不改绑定哈希语义 | R-LEAN-1 / 12.1 |
+| `proof-manifest.json`（改） | 增 `allowed_kernel_axioms` + `trusted_extension_axioms` | R-LEAN-3 / 12.8 |
+| `docs/BLAST_RADIUS.md`（新） | 7 组件三栏权威边界表 + proof boundary 链接 + 与 HONESTY_MATRIX 互补声明 | R-LEAN-2 / 20.3 |
+| `proofs/blast_radius.json`（可选新） | 机读 `{components:[{name,can_break[],cannot_break[],proof_boundary_refs[]}]}` | R-LEAN-2 / 12.12 |
+| `scripts/blast_radius_check.py`（新，或并入 proof_check） | 三栏齐 + 链接可达 + 机读一致 | R-LEAN-2 |
+| `docs/PROOF_CHAIN.md`（改） | 分层表增「强度/方向」列 | R-LEAN-1 / 12.7 |
+| `docs/HONESTY_MATRIX.md`（改） | 增「组件 blast radius」引用 + 强度/方向说明 | 20.3 |
+| `scripts/proof_honesty.sh`（改） | 聚合增 f/g/h 步（strength/blast/axioms-deep）+ selftest | §2.19.4 |
+
+**tasks 映射（新增 + 补强；不改既有编号语义）**：
+
+| 任务 | 类型 | 本设计小节 | 需求 | 验收要点 |
+|---|---|---|---|---|
+| **12.11 承诺强度 + 方向标签** | 新增 | §2.19.1 | R-LEAN-1 | promises 增列 + receipt 字段双落；非空合法；conditional 引用 PO/gap 存在；compiled=sampled 禁冒充已证 |
+| **12.12 组件 blast radius 机读（可选）** | 新增·可选 | §2.19.2 | R-LEAN-2 | `blast_radius.json` 与 md 一致；7 组件三栏；链接可达 |
+| 20.3（补强）blast radius + 强度/方向 | 补强 | §2.19.2 | R-LEAN-2 | HONESTY_MATRIX 增组件 blast radius 引用；与能力矩阵交叉覆盖 |
+| 12.8（增补）定理级公理审计 | 补强 | §2.19.3 | R-LEAN-3 | `--axioms-deep` ⊆ allowed_kernel_axioms；trusted extension 登记；selftest 变异必红 |
+| 12.1/12.7（补强）receipt/PROOF_CHAIN 增强度列 | 补强 | §2.19.1 | R-LEAN-1 | receipt `promise_strength[]` + PROOF_CHAIN 强度/方向列 |
+| L3/L5/L6/L7（回指，不重造） | 回指 | §2.19.7 | — | gaps(12.10)/分层(12.7/12.9)/假设(§4/12.1)/方向(并入 L1) 已覆盖 |
+
+### 2.19.7 六条红线一致性核对
+
+| 红线 | 是否触碰 | 说明 |
+|---|---|---|
+| ①核心零依赖 / 断网可 build / 可编 WASM | **不破** | 台账/文档字段 + Lean CLI（已锁 toolchain、属 TCB）审计；`core`/`evidence` 依赖仍为空；拒绝 ELF bridge（X-LEAN-1） |
+| ②三端同判定同封签 | **不破且增强** | 只强化「承诺强度/组件边界/公理审计」的声明与核对，不改判定语义；blast radius 显式声明判定唯一权威在 core |
+| ③封签唯一权威 / 零 panic | **不破且增强** | 定理级公理审计强化证明可信度、防 `sorryAx`/额外公理假绿；脚本非生产代码 |
+| ④前端纯壳 | **不破** | blast radius 明确 web 为纯壳、不能破坏判定权威 |
+| ⑤执行前钩子强制 + fail-closed | **强化** | conditional 引用悬空 → 红；axiom-audit 失败 → 红；blast radius 缺组件/悬空链接 → 红；无默认通过路径 |
+| ⑥诚实边界 | **本组核心强化** | 强度标签杜绝「模型层=编译码层」夸大、blast radius 摊开能/不能破坏、公理审计杜绝「用了额外公理却称无公理」 |
+
+> 本章诚实边界：强度/方向标签、blast radius、定理级公理审计均为**强化诚实边界与防假绿**；不扩大形式化保证范围（L2 仍有界、L5 仍样例级），不证明规则本身合法，不改变判定与封签语义。
+
+---
+
+## 2.20 rattle 构建信任与诚实边界落地（spec §5.17 采纳项 R1/R2/R5/R8 · R-RATTLE-1~3）
+
+> **定位**：把 spec §5.17 判定的「适配后采纳」项（R1+R2 构建输入 provenance/受保证产物、R5 脚本-产品输入信任非对称、R8 constant-time/liveness 未证 gap）落为可执行技术设计。与 §2.15–§2.19 同性质**横切增补**，**不改既有 P0–P5 编号语义**，只在既有 tasks（19.x / 20.3 / 12.10 / §4）内**新增 19.9** 并**补强 19.6/20.3/12.10/§4.2/§4.3**。
+> **工具边界（贯彻 spec §5.17 总则）**：rattle 用 AnTT/Rattle（Haskell 证明检查器 + 立方类型论）+ x86/Linux 形式模型 + Bazel；factseal 用 **Lean + Kani（本地、零外部服务）+ cargo/Justfile**。**只借「构建来源可信性、产物↔证明绑定、诚实边界声明」方法论，绝不引入 AnTT/Rattle 语言与证明助手、x86 模型、Bazel、Lean→MIR→x86 链**（X-RATTLE-1/2/3/4 拒绝，外部工具链破红线①）。
+> **落地层次（不破红线）**：R-RATTLE-1/2/3 全部落在**证据期清单 / 文档 / 门禁脚本层**，不进 `core`/`evidence` 运行时依赖。
+> **复用底座（不重造，务必回指）**：`scripts/release.sh`（19.6 产物 sha256 + smoke）+ `web/integrity.json`（gen_integrity）+ `ProofReceipt`（`source_hash/manifest_hash/proof_tool_version`，§2.16.4）+ `docs/THREAT_MODEL.md`（TCB/已知 hole/环境假设，R3 已覆盖）+ `docs/HONESTY_MATRIX.md`（20.3，R4 model↔real=sampled 已覆盖）+ `proofs/gaps.json`（12.10）+ `§4 TCB`/`§4.3 明确不覆盖`。**R3/R4 已覆盖**、**R6/R7 部分已覆盖**（11.5/11.8）——回指见 §2.20.7。
+
+### 2.20.0 采纳项 → 设计小节 → tasks 映射总表
+
+| 采纳项 | 能力 | 本设计小节 | tasks 映射 | 需求 |
+|---|---|---|---|---|
+| R1+R2 | 构建输入 provenance + 「受保证产物=带证明构建」三方绑定 | §2.20.1 | **19.9（新增）**、19.6（补强） | R-RATTLE-1 |
+| R5 | 开发期脚本 vs 产品运行时 输入信任非对称声明 | §2.20.2 | 20.3（补强）、§4.2/§4.3（补强） | R-RATTLE-2 |
+| R8 | constant-time / liveness 未证 gap 机读登记 | §2.20.3 | 12.10（补强）、20.3 | R-RATTLE-3 |
+
+> 统计：适配后采纳 4 项（R1/R2 合并 R-RATTLE-1、R5→R-RATTLE-2、R8→R-RATTLE-3）→ 新增 19.9 + 补强 19.6/20.3/12.10/§4；已覆盖 R3/R4、部分覆盖 R6/R7（回指）；拒绝 R9 组（X-RATTLE-1/2/3/4）见 spec §5.17.3，本节不复述。
+
+### 2.20.1 R-RATTLE-1 构建输入 provenance + 「受保证产物=带证明构建」绑定（R1+R2）→ 19.9、19.6 补强
+
+**问题**：`release.sh` 仅算产物 sha256 + demo 冒烟，**不记录构建输入 provenance、不声明缓存/build 文件信任边界**；R-PCLI-5 已要求「产物 sha256 ↔ proof receipt 绑定 + certify 严格」，但缺**「构建输入（源码 tree/lock/工具链/依赖）provenance + 三方绑定 + 受保证产物定义」**。
+
+**设计目标（拍板点①：独立 `provenance.json` + 引用 receipt）**：发布/构建流程产出**构建输入清单** `proofs/provenance.json`，至少覆盖**四元组**（拍板点②：commit + Cargo.lock + toolchain + registry 摘要，先粗后细）：
+
+| 元组 | 内容 | 采集方式（零依赖） |
+|---|---|---|
+| ① 源码指纹 | `git rev-parse HEAD`（commit）+ 关键 crate 源码树摘要 | git + `sha256(排序拼接源码)`（复用 proof_receipt.sha_files 口径） |
+| ② 锁文件指纹 | `Cargo.lock`、`lean-toolchain` 的 sha256 | sha256 |
+| ③ 工具链版本 | rustc / cargo / lean / kani / cbmc 版本 | `--version` 采集（未装记 unknown，不进受保证判定） |
+| ④ 依赖来源指纹 | registry 摘要（如 `Cargo.lock` 的 registry 段摘要 / 镜像 digest） | sha256 |
+
+**三方绑定（R-RATTLE-1 核心）**：`产物 sha256 ↔ provenance.json ↔ ProofReceipt`：
+- `provenance.commit` / `provenance.lock_hash` / `provenance.toolchain` 与 `ProofReceipt.source_hash`/`proof_tool_version` **一致**；
+- 产物 `sha256`（`dist/ARTIFACTS.json`，§2.18.5）与 `ProofReceipt.manifest_hash` 及 provenance 记录的构建输入**可重算比对**；任一不一致即判「来源不明产物」。
+
+**受保证产物定义（R2）**：只有**附带与 provenance + proof receipt 绑定一致**的构建产物，才可被对外宣称「受证明保证」；**无 proof receipt / receipt 已 stale / 来源不明**的产物，系统**必须**显式标注「不提供保证」并**拒绝**作为受保证产物发布（拍板点③：发布默认硬拒绝、debug 显式标注「不提供保证」，与 §2.18.5 一致）。
+
+**诚实边界（R1 缓存/build 信任）**：构建与缓存输入**视为可信**——校验与闸门**不防御恶意构建脚本（`build.rs`/构建配置）、也不防御被伪造的编译缓存/被投毒的 CI 环境**；该信任边界在 §2.20.2 与 R-RATTLE-2 一并显式声明，**禁止**把「能构建出受保证产物」表述为「构建链路本身已受防篡改保护」。
+
+**落地脚本**：`scripts/provenance.py`（新，零依赖）——`write`（生成 `proofs/provenance.json`）/`verify`（重算比对 provenance ↔ receipt ↔ 产物）；`scripts/release.sh --certify-strict` 前置调 `provenance.py verify`，未过即拒绝发布。
+
+**验收（R-RATTLE-1 a）**：篡改任一发布产物 / `Cargo.lock` / toolchain / proof receipt → provenance 三方绑定不一致、拒绝发布（非零退出）；无 proof receipt 的产物被标「不提供保证」且不可作为受保证产物发布；provenance 清单可由第三方按 `sha256` 独立重算；对外材料无「产物 sha256 一致 = 业务合规」表述。
+
+### 2.20.2 R-RATTLE-2 开发期脚本与产品运行时 输入信任边界声明（R5）→ 20.3 补强、§4.2/§4.3
+
+**问题**：`THREAT_MODEL.md` 有「环境假设/不覆盖」，但**未显式声明「开发/CI 脚本面向可信仓库输入、不防御恶意 build 文件/伪造缓存/投毒 CI；产品运行时面向不可信外部输入须防御性判定」这一非对称**，照搬易被误用为「CI 绿 = 产品防恶意输入」。
+
+**设计目标（拍板点④：并入 `HONESTY_MATRIX.md` 分节 + 与 `THREAT_MODEL.md` 交叉引用，不新增文档碎片）**：在 `docs/HONESTY_MATRIX.md` 增「输入信任边界」分节，显式声明两类信任边界的**非对称**：
+
+| 类别 | 面向输入 | 信任假设 / 不防御什么 | 绿/通过的含义 |
+|---|---|---|---|
+| 开发 / CI 脚本（`release.sh`、`proof_check.py`、`kani.sh`、`proof_honesty.sh`、`gaps_check.py`、`provenance.py` 等） | **可信仓库输入** | 假设源码/构建文件/缓存/台账均可信已审；**不防御**恶意 `build.rs`/伪造缓存/投毒 CI；不对不可信外部输入做安全判定 | 「通过/绿」**仅在可信前提下**有意义 |
+| 产品运行时（`core::decide`/`evidence`/服务端闸门） | **不可信外部输入** | 对 AI 工具/Agent/客户端任意输入做**确定性、fail-closed 防御性判定**（未知/异常/越权一律 block/review） | 绿=对不可信输入的安全判定 |
+
+**与 THREAT_MODEL 分栏并列**：前者=「脚本 vs 产品的输入信任假设」，后者=「证明覆盖与假设」，二者共同构成完整可信边界，**不混用**。
+
+**验收（R-RATTLE-2 a）**：文档含该非对称声明两栏；以「CI 脚本绿了」推断「产品能防恶意输入」时文档明确其为**误用**；声明不把脚本产出夸大为「对不可信输入的保证」；`core`/`evidence` 依赖不因本文档变更而新增。
+
+### 2.20.3 R-RATTLE-3 constant-time / liveness 未证 gap 机读登记（R8）→ 12.10 补强、20.3
+
+**问题**：`gaps.json` 现仅 G-L4/G-L5/G-KANI/G-TERMINATION，**无 constant-time 与 liveness 项**——PII 比较/Ed25519 签名的时序侧信道、服务端活性/终止上界确未形式化证明。
+
+**设计目标**：在 `proofs/gaps.json`（gapped-not-proved）**增补两条**如实 gap，遵循既有 schema（`id/area/reason/impact/owner/fallback` + `status=gapped-not-proved`）：
+
+| id | area | reason | impact | fallback |
+|---|---|---|---|---|
+| **G-CONSTANT-TIME** | 判定/脱敏/签名时序 | 未做恒定时间（constant-time）证明；密钥/口令/敏感比较的时序侧信道仅依赖所用库（如 Ed25519 实现）的既有努力与假设 | 侧信道无形式化保证 | 库级假设 + 敏感数据本地处理/不外发 |
+| **G-LIVENESS** | 服务端活性/终止上界 | 「任意请求在有限时间内必响应」无形式化证明；`core::decide` total 由 Kani 有界覆盖、可用性由就绪探针 + P99 基准覆盖，但「活性」本身 gapped | 活性无形式化证明 | Kani total + `/readyz` + P99（18.3） |
+
+- **与 `simplifications[]` 分栏并列、不混用**；受其影响的承诺（签名/加密相关）`status` **不得**为 `PROVED` 冒充，须相应降级或标注假设（与 12.10 校验一致）。
+- **拍板点⑤：G-CONSTANT-TIME 仅登记 gap**，不引恒时实测工具（如 dudect，守红线①），后续按需实测。
+- `gaps_check.py` 既有校验（四要素齐 + INTRACTABLE ⊆ gaps）自动覆盖这两条，无需改逻辑；`proof_receipt.py` 若已增 `gaps[]` 则自动带入（据实核对：现 `build()` 尚无 `gaps[]`，随 12.10 一并补）。
+
+**验收（R-RATTLE-3 a）**：`gaps.json` 含上述两条且四要素齐、`fallback` 指向真实库假设/证据；`gaps_check.py` 通过；对外无「恒定时间已证」「活性已证」表述；受影响承诺状态已相应降级/标注。
+
+### 2.20.4 门禁集成
+
+| 门禁（gates.toml） | cmd（示意） | stage | required | 负向样本（coverage.toml） |
+|---|---|---|---|---|
+| `provenance` | `python3 scripts/provenance.py verify`（CI 跑 `--selftest` 离线变体） | ci | true | 篡改 lock/toolchain/产物 → 三方绑定不一致、非零退出 |
+| `release-certify`（与 §2.18.5 共用） | `bash scripts/release.sh --certify-selftest` | ci | true | 无 receipt/stale → 拒绝受保证产物发布 |
+
+- `gaps_check.py` 已由 `proof` 聚合门禁覆盖（12.10），两条新 gap 无需新增门禁。
+- `blast radius`/`HONESTY_MATRIX` 信任边界为文档门禁（可并入 `proof_check.py --docs` 或 `blast_radius_check.py`）。
+
+### 2.20.5 待拍板取舍的推荐默认（默认假设 · 待最终确认）
+
+| # | 拍板点（spec §5.17.5） | 推荐默认 | 理由 | 影响面 |
+|---|---|---|---|---|
+| ① | provenance 载体 | **独立 `provenance.json` + 引用 receipt** | 避免污染 receipt 绑定哈希，语义清晰 | §2.20.1、19.9 |
+| ② | 构建输入采集粒度 | **commit + `Cargo.lock` + toolchain + registry 摘要四元组，先粗后细** | 覆盖主要来源、成本可控 | §2.20.1、19.9 |
+| ③ | 无 receipt 产物处理 | **发布默认硬拒绝、debug 显式标注「不提供保证」** | 与 §2.18.5 拍板⑤一致，fail-closed 默认 | §2.20.1、19.6 |
+| ④ | R5 信任边界载体 | **并入 `HONESTY_MATRIX.md` + 与 `THREAT_MODEL.md` 交叉引用** | 不新增文档碎片 | §2.20.2、20.3 |
+| ⑤ | G-CONSTANT-TIME 是否实测 | **先仅登记 gap**（不引重依赖工具，守红线①），后续按需实测 | 守零依赖；先如实登记 | §2.20.3、12.10 |
+
+> **默认假设 · 待最终确认**：以上 5 项均为推荐值，最终以用户确认或评审为准；对应小节已就地标注「默认假设」。
+
+### 2.20.6 文件级改动清单与 tasks 映射
+
+**文件级改动清单（均限证据期清单/文档/门禁脚本，不碰 `core`/`evidence` 运行时依赖）**：
+
+| 文件 | 改动要点 | 关联 |
+|---|---|---|
+| `scripts/provenance.py`（新，零依赖） | `write`/`verify` provenance 四元组 ↔ receipt ↔ 产物三方绑定 + selftest | R-RATTLE-1 / 19.9 |
+| `proofs/provenance.json`（新，生成物） | commit/源码树摘要/lock/toolchain/registry 摘要 | R-RATTLE-1 / 19.9 |
+| `scripts/release.sh`（改） | `--certify-strict` 前置 `provenance.py verify`；无 receipt/stale → 拒绝受保证产物 | R-RATTLE-1 / 19.6 |
+| `proofs/gaps.json`（改） | 增 G-CONSTANT-TIME / G-LIVENESS | R-RATTLE-3 / 12.10 |
+| `docs/HONESTY_MATRIX.md`（改） | 增「输入信任边界」分节（脚本 vs 产品非对称）+ constant-time/liveness 说明 | R-RATTLE-2 / 20.3 |
+| `docs/THREAT_MODEL.md`（改） | 与信任边界分节交叉引用 | R-RATTLE-2 |
+| `scripts/gaps_check.py`（无需改） | 既有四要素校验覆盖两条新 gap | 复用 |
+| `gates.toml` / `coverage.toml`（改） | 新增 `provenance` 门禁 + 负向样本 | §2.20.4 |
+
+**tasks 映射（新增 + 补强；不改既有编号语义）**：
+
+| 任务 | 类型 | 本设计小节 | 需求 | 验收要点 |
+|---|---|---|---|---|
+| **19.9 构建输入 provenance + 受保证产物绑定** | 新增 | §2.20.1 | R-RATTLE-1 | 四元组 provenance；产物↔provenance↔receipt 三方绑定；无 receipt/stale→拒绝；第三方可重算 |
+| 19.6（补强）release certify 绑定 provenance | 补强 | §2.20.1 | R-RATTLE-1 | certify 前置 provenance verify；来源不明硬拒绝 |
+| 20.3（补强）输入信任边界分节 | 补强 | §2.20.2 | R-RATTLE-2 | 脚本 vs 产品非对称两栏；与 THREAT_MODEL 交叉引用；防「CI 绿=防恶意输入」误用 |
+| 12.10（补强）gaps 增 G-CONSTANT-TIME/G-LIVENESS | 补强 | §2.20.3 | R-RATTLE-3 | 两 gap 四要素齐；受影响承诺非 PROVED；gaps_check 通过 |
+| R3/R4（回指，不重造） | 回指 | §2.20.7 | — | THREAT_MODEL / HONESTY_MATRIX sampled 已覆盖 |
+| R6/R7（回指，部分覆盖） | 回指 | §2.20.7 | — | 11.5 function contracts / 11.8 PO / G-TERMINATION 已覆盖；syscall 不适用 |
+
+### 2.20.7 六条红线一致性核对
+
+| 红线 | 是否触碰 | 说明 |
+|---|---|---|
+| ①核心零依赖 / 断网可 build / 可编 WASM | **不破** | 证据期清单/文档/门禁脚本；`core`/`evidence` 依赖仍为空；拒绝 AnTT/Rattle/x86/Bazel/Lean→MIR→x86（X-RATTLE-1/2/3/4）；G-CONSTANT-TIME 不引实测工具 |
+| ②三端同判定同封签 | **不破且增强** | 受保证产物须绑同一 proof receipt；不改判定语义 |
+| ③封签唯一权威 / 零 panic | **不破且增强** | 产物↔provenance↔receipt 三方绑定强化完整性与防篡改；脚本非生产代码 |
+| ④前端纯壳 | **不破** | 不涉前端业务逻辑；来源声明涵盖 WASM 但不改纯壳 |
+| ⑤执行前钩子强制 + fail-closed | **强化** | 来源不明/无 receipt/stale → 拒绝发布（非零退出）；gap 如实标 gapped 不冒充通过 |
+| ⑥诚实边界 | **本组核心强化** | 受保证产物定义杜绝「未带证明构建=受保证」夸大；脚本-产品信任非对称杜绝「CI 绿=防恶意输入」误用；constant-time/liveness gap 如实登记 |
+
+> 本章诚实边界：provenance、受保证产物定义、信任边界声明、未证 gap 登记均为**强化诚实边界**的工程/证据机制；不扩大形式化保证范围，不证明规则合法，不改变判定与封签语义。
+
+---
+
+## 2.21 qintopia-agent-os 包契约与工程纪律落地（spec §5.18 采纳项 Q1/Q3/Q4/Q5/Q6 · R-QOS-1~4）
+
+> **定位**：把 spec §5.18 判定的「适配后采纳」项（Q1+Q4 组件 registry/包契约、Q3 增量 reviewed-commit 部署准入、Q5 变更路由、Q6 运维边界声明）落为可执行技术设计。与 §2.15–§2.20 同性质**横切增补**，**不改既有 P0–P5 编号语义**，只在既有 tasks（17.x / 19.x / 20.x / 12.x）内**新增 25.1/25.2/25.3**、衔接 20.3/12.12/17.4/17.5/19.9。
+> **边界（贯彻 spec §5.18 总则）**：qintopia-agent-os 是 **Agent OS 运行时**（托管 agent 的 profile/memory/skills、Node 工具链 + release-please）；factseal 是**操作闸门**（执行前拦截判定，不托管/不运行 agent，前端 WASM 纯壳）。**只借「组件契约结构化与机读化、发布-部署来源可信绑定、变更路由、运维边界」工程纪律，不搬 agent profile/memory/personality、不引 Node/npm 工具链、不做 Agent OS 域组织**（X-QOS-1/2 拒绝）。
+> **落地层次（不破红线）**：R-QOS-1/2/3/4 全部落在**组件清单 / 文档 / 门禁脚本 / 部署清单**层，shell / 标准库 / 现有零依赖工具实现，不进 `core`/`evidence` 运行时依赖。
+> **复用底座（不重造，务必回指）**：Q3 主体（deploy manifests/smoke/rollback notes）已由 §2.15 **R-PCLI-1（17.4）/ R-PCLI-2（17.5）/ R-PCLI-3（17.6）/ R-PCLI-6（18.6）** + 19.6 release-smoke 覆盖；Q6 密钥不入库已由 `gitleaks`（19.5）+ `.gitignore` 覆盖；Q8 CI 权威已由 19.8 `gates.toml` + `ci.yml --all-files` 覆盖；Q2 allowed/forbidden 精神已由 13.x `guard-cmd/flow/file` 规则库覆盖；Q5 document-first 已由 spec/design/tasks 三件套 + `DEV_PRINCIPLES.md`（§7.4 六红线）覆盖。**本节只补「组件 registry 与包契约模板、reviewed-commit 部署准入增量、变更路由索引、运维边界声明」四项尚未覆盖的轻量增量。**
+
+### 2.21.0 采纳项 → 设计小节 → tasks 映射总表
+
+| 采纳项 | 能力 | 本设计小节 | tasks 映射 | 需求 |
+|---|---|---|---|---|
+| Q1+Q4 | 组件 registry 机读清单 + 包契约模板 | §2.21.1 | **25.1（新增）**、**25.2（新增）**、衔接 20.3/12.12/17.4 | R-QOS-1 |
+| Q3 增量 | 按 reviewed commit SHA 发布/部署准入 | §2.21.2 | 17.4（manifest `reviewed_commit_sha`）、17.5（preflight 校验）、19.9（provenance 回指） | R-QOS-2 |
+| Q5 | 变更路由索引（改 X → 同步文档/门禁/证据） | §2.21.3 | **25.3（新增）**、衔接 19.x/12.x/20.3/20.4 | R-QOS-3 |
+| Q6 | 运维边界：无 live 状态/密钥入 git、服务器非编辑区 | §2.21.4 | 17.x（DEPLOY.md 补强）、19.5 回指、`.gitignore` 补 `*.pid`/live DB | R-QOS-4 |
+
+> 统计：适配后采纳 4 组 → 新增 25.1/25.2/25.3 + 衔接 17.4/17.5/19.9/20.3；已覆盖/回指（Q3 主体、Q6 密钥、Q8 CI、Q2 精神、Q5 document-first）；拒绝（Q2 agent 运行时→X-QOS-2、Q7 Node 工具链→X-QOS-1）见 spec §5.18.3，本节不复述。
+
+### 2.21.1 R-QOS-1 组件 registry 机读清单 + 包契约模板（Q1+Q4）→ 25.1、25.2
+
+**问题**：factseal 无统一「组件 registry」；现有 `gates.toml`（门禁事实源）/`kani-list.json`/`proof-manifest.json`/`coverage.toml`/`registry/components.toml`（新增）是零散事实源，缺「有哪些组件 + 入口/依赖方向/契约/证据/生产边界/退役」的集中机读清单。
+
+**载体（拍板点①：独立 `registry/components.toml` + 引用现有事实源）**：新增 `registry/components.toml`（单一事实源、版本化入仓；拍板点②：**先覆盖 7 个部署/发布组件** core/evidence/service/web-wasm/mcp/cli/storage，其余按需扩展）。每组件登记七类元数据：
+
+```toml
+[[component]]
+name = "core"
+kind = "pure_kernel"            # pure_kernel|evidence|service|web_shell|transport|storage
+entry = "crates/core/src/lib.rs"
+depends_on = []                 # 核心不得反向依赖服务层；check-arch 守
+contracts = ["decide", "canonical_op", "guard_*"] # CLI 命令/MCP 工具/HTTP 端点/WASM 导出 ABI
+evidence = { proof_chain = ["L0","L1","L2"], ledger = ["P1","P2","P8"], gates = ["golden","proof"] }
+production_boundary = "纯函数判定；不 IO、不网络；不保证规则业务合法"
+decommission = "n/a（基线组件）"
+```
+
+- **证据入口（`evidence`）** 引用 `PROOF_CHAIN` 层号 / ledger id / `gates.toml` 门禁名；须**可达**（门禁核对存在性，悬空即红）。
+- **与 blast radius（§2.19.2 12.12）/ deploy manifest（17.4）/ gates.toml 互链不重复**：registry 管「组件是什么/契约/入口/退役」，blast radius 管「被攻破能/不能破坏什么」，二者互补、交叉链接。
+
+**包契约模板（Q4 · R-QOS-1 第二半）**：每组件遵循统一模板——**README（职责/边界）+ 机读 manifest（上述七类元数据）+ `tests`/`fixtures` 指针 + production boundary notes + rollback/decommission notes**；缺失字段即文档门禁红。
+
+**诚实/分工（防夸大）**：registry 管「组件是什么、契约、入口、退役」，blast radius 管「组件被攻破能/不能破坏什么」，二者互补、交叉链接；**禁止**把「有 registry 条目/契约齐备」表述为「该组件已被证明安全」（红线⑥）。
+
+**fail-closed**：清单缺失 / 解析失败 / 必填字段缺 → 引用它的文档门禁**红**，不得静默跳过。
+
+**验收（R-QOS-1 a）**：每组件在 registry 有条目且七类元数据齐；门禁校验每条**证据入口可达**（引用的层号 / ledger id / gate 名实际存在，悬空即红）；缺组件或缺字段 → 文档门禁红；registry 不引入 `core`/`evidence` 运行时依赖。
+
+### 2.21.2 R-QOS-2 按 reviewed commit SHA 发布/部署绑定（Q3 增量）→ 17.4/17.5/19.9
+
+**问题**：deploy manifest/smoke/rollback 已由 §2.18 覆盖，**唯一增量**=「部署/发布绑定到 reviewed commit SHA」并作 preflight 准入项（provenance 采集已由 §2.20 R-RATTLE-1/19.9 覆盖，本节只做**部署侧准入绑定**，不重造 provenance）。
+
+**设计目标（拍板点③：preflight 硬拒绝，发布默认严格）**：
+- deploy manifest（§2.18.1 / 17.4）**必须**登记本环境**应部署产物的 source commit（`reviewed_commit_sha`）**。
+- 发布/部署流程**必须**记录发布产物的**构建来源 commit**（来源 provenance 由 §2.20 采集 `git commit + 源码树摘要 + lock + toolchain`）。
+- preflight 安全闸（§2.18.2 / 17.5）**增一项校验**：待部署产物的 `provenance.commit` **必须等于** manifest 的 `reviewed_commit_sha`，且该产物 proof receipt 未 stale；任一不符即**中止**（fail-closed），不得「先部署再查」。
+
+**诚实边界**：只保证「部署的产物来自被指定的 reviewed commit 且与证明收据一致」，**不保证**该 commit 的代码/规则业务合法（红线⑥）。
+
+**验收（R-QOS-2 a）**：部署产物 `provenance.commit` ≠ manifest `reviewed_commit_sha` → preflight 失败、部署未执行、指出不符 commit；一致 → 允许并留读回记录；对外材料无「reviewed commit 一致 = 业务合规」表述。
+
+### 2.21.3 R-QOS-3 变更路由索引（change-routing）→ 25.3
+
+**问题**：document-first（spec/design/tasks + DEV_PRINCIPLES）已具备，但缺「改 X → 同步哪些文档/门禁/证据重录」的**变更路由索引**（可机械发现「改了忘了同步」）。
+
+**设计目标（拍板点④：独立轻量 `docs/CHANGE_ROUTING.md` + 最小机读映射，先文档后转硬门禁）**：新增 `docs/CHANGE_ROUTING.md`，按变更类型给出「须同步更新哪些文档 / 须重跑哪些门禁与证明（对应 `gates.toml` 项）/ 须重录哪些证据（receipt / stale 校验）」映射：
+
+| 变更类型 | 须同步文档 | 须重跑门禁/证明 | 须重录证据 |
+|---|---|---|---|
+| 改判定内核（core/gate） | design §2.x、PROOF_CHAIN、BLAST_RADIUS | `proof`（proof_honesty 全步）、`golden`、`three-way-e2e`、`kani` | `proof-receipt.json`（source_hash/rule_set_hash）、`promises.tsv` |
+| 改规则数据（rules-data） | PROMISES、HONESTY_MATRIX | `proof`、`guard-e2e` | `rule_set_hash`、`gaps.json`（如需） |
+| 改证据·封签（evidence/canonical） | PROOF_CHAIN、RECEIPT | `golden`、`three-way-e2e`、`proof` | `source_hash`、canonical 向量 |
+| 改服务·存储 | SERVICE、DEPLOY、gaps（G-L5-PG） | `storage_parity`、`tests`、`procedence/readyz` | `proof-receipt`（如触达 source_hash） |
+| 改前端 | design §2.11、pure-shell | `web-test`、`pure-shell`、`three-way-e2e` | `integrity.json`（wasm sha256） |
+| 改证明 harness | PROOF_CHAIN、EXPECTED_KANI、ROADMAP | `proof`（expected/reach/po/roadmap） | `kani_results.tsv`、`roadmap.json`、`reachability.json` |
+| 改策略语义 | spec §6.1、design §2.4.3 | `golden`、`proof` | `rule_set_hash`、`policy_version` |
+| 改部署脚本 | DEPLOY、deploy manifest | `deploy-manifest`/`preflight-selftest`/`release-certify` | manifest 期望值、`provenance.json` |
+
+- **与 `gates.toml`（单一门禁事实源）、12.x 证据 stale、12.9 进度路线图互相引用、不各自维护第二套清单**；可选最小机读 `registry/change_routing.json`（`{change_type:[{docs[], gates[], evidence[]}]}`）。
+- **验收（R-QOS-3 a）**：文档含「变更类型 → 文档/门禁/证据」映射表；任一「改内核/规则却未按路由重跑对应 proof/parity gate 或未更新诚实边界文档」可被路由表指认；路由表引用的 gate 名/文档路径均真实存在（悬空即红）；不新增运行时依赖。
+
+### 2.21.4 R-QOS-4 运维边界声明：无 live 状态/密钥入 git、服务器为部署目标非编辑工作区（Q6）→ 17.x 补强、19.5 回指
+
+**问题**：密钥不入库已由 `gitleaks`（19.5）+ `.gitignore` 覆盖；缺**显式声明**「live 运行态不入库 + 服务器为部署目标非编辑工作区」。
+
+**设计目标（拍板点⑤：`.gitignore` 补 `*.pid`/live DB）**：在 `deploy/DEPLOY.md`（或 `deploy/README.md`）显式声明三条运维边界纪律：
+1. **密钥/凭据/私钥绝不入库**（已由 19.5 `gitleaks` + `.gitignore` 覆盖，回指）；
+2. **live 运行态不入库**——PID 文件、运行期 DB/审计库、`.backups/`、`out/`、`dist/`、构建缓存一律不入 git；`.gitignore` **须覆盖 `*.pid` / live DB**（现状已忽略 `/dist/`/`/out/`/`/.backups/`，**未显式列 `*.pid` 与 live DB 如 `*.db`/`factseal.db`** → 补全）；构造 `git status` 不含这些 live 产物。
+3. **服务器/生产环境是部署目标，不是编辑工作区**——变更须经版本化产物 + §2.21.2 reviewed-commit 部署准入 + preflight（17.5）落地，**禁止**直接在服务器手改文件/手改策略绕过版本与证明。
+
+**与 R-RATTLE-2 分栏并列、不混用**：前者=「什么不入库 / 服务器非编辑区」，后者=「脚本 vs 产品的输入信任假设」，二者共同构成完整边界。
+
+**验收（R-QOS-4 a）**：文档含上述三条声明；`.gitignore` 覆盖 `*.pid` / live DB / `.backups/` / `out/` / `dist/`（`git status` 不含这些 live 产物）；文档明确「服务器手改绕过版本化/证明」为违规；无密钥入库（`gitleaks` 门禁回指）。
+
+### 2.21.5 拒绝项回指（不照搬）
+
+- **X-QOS-1 拒绝 Node/npm 工具链（commitlint/husky/prettier/release-please）**：需 npm/Node 依赖链与联网安装，破零依赖/断网 build；husky/commitlint 属对既有 `.githooks`（`core.hooksPath=.githooks`）的平行第二套钩子路径，重现 19.8 要根治的「安装漂移/静默失效」。**只保留 Conventional Commits 文案约定 + 现有零依赖 `commit-msg` 轻量校验**，据此收敛 tasks 附录 D 的「可选 release-please」为「可选文案约定、不引工具」（见 §2.21.8 tasks 备注）。
+- **X-QOS-2 拒绝 agent 运行时/每 agent profile**：factseal 是操作闸门、不托管/不运行 agent，无 agent/memory/personality；其 allowed/forbidden 精神已由 13.x `guard-cmd/flow/file` 覆盖，无需 agent profile。
+
+### 2.21.6 门禁集成
+
+| 门禁（gates.toml） | cmd（示意） | stage | required | 负向样本（coverage.toml） |
+|---|---|---|---|---|
+| `registry` | `python3 scripts/registry_check.py` | ci | true | 组件缺字段/证据入口悬空 → 校验红 |
+| `change-routing` | `python3 scripts/change_routing_check.py`（可选，先文档） | ci | false | 路由表引用不存在的 gate/文档 → 红 |
+
+- `registry_check.py` 校验：7 组件七类元数据齐 + `evidence` 引用的层号/ledger id/gate 名可达（读 `PROOF_CHAIN.md`/`proofs/ledger.tsv`/`gates.toml`）+ depends_on 不含反向依赖（core 不依赖 service）。文档门禁，与 `blast_radius_check.py` 分工。
+- 若新增 `registry`/`change-routing` 门禁，**必须**在 `coverage.toml` 登记负向样本（一一对应，`coverage_check.py` 自动校验）。
+
+### 2.21.7 待拍板取舍的推荐默认（默认假设 · 待最终确认）
+
+| # | 拍板点（spec §5.18.5） | 推荐默认 | 理由 | 影响面 |
+|---|---|---|---|---|
+| ① | registry 载体与粒度 | **独立 `registry/components.toml` + 引用现有事实源** | 与 gates.toml 门禁事实源、proof-manifest 证明事实源分层，避免职责蔓延 | §2.21.1、25.1 |
+| ② | 包契约适用范围 | **先覆盖部署/发布涉及的 7 组件，其余按需扩展** | 聚焦发布路径、成本可控 | §2.21.1、25.2 |
+| ③ | reviewed-commit 准入强度 | **发布默认硬拒绝、调试显式标注降级** | 与 §2.18 拍板⑤、§2.20 拍板③一致 | §2.21.2、17.4/17.5 |
+| ④ | change-routing 形态 | **独立轻量 `docs/CHANGE_ROUTING.md` + 最小机读映射，先文档后转硬门禁** | 不挤占既有文档、可逐步硬化 | §2.21.3、25.3 |
+| ⑤ | `.gitignore` 补全 | **补 `*.pid` / live DB**（已忽略 `.backups/`/`out/`/`dist/`） | 低成本、直接满足 R-QOS-4 ② | §2.21.4 |
+| ⑥ | Q7 边界复核 | **不引 npm 工具链、仅保留 Conventional Commits 文案约定 + 自写零依赖 `commit-msg`** | 守零依赖偏好；收敛附录 D | §2.21.5 |
+
+> **默认假设 · 待最终确认**：以上 6 项均为推荐值，最终以用户确认或评审为准；对应小节已就地标注「默认假设」。
+
+### 2.21.8 文件级改动清单与 tasks 映射
+
+**文件级改动清单（均限组件清单/文档/门禁脚本/部署清单层，不碰 `core`/`evidence` 运行时依赖）**：
+
+| 文件 | 改动要点 | 关联 |
+|---|---|---|
+| `registry/components.toml`（新） | 7 组件七类元数据（名/类型/入口/依赖方向/契约/证据入口/production boundary/退役）；引用现有事实源不内嵌 | R-QOS-1 / 25.1 |
+| `scripts/registry_check.py`（新，零依赖） | 七类字段齐 + 证据入口可达 + 依赖方向无反向边 + `--selftest` | R-QOS-1 / 25.1 |
+| 各组件 README/manifest 指针（最小·可选，扩） | 职责/边界 + tests 指针 + 生产边界 + 退役说明（包契约模板） | R-QOS-1 / 25.2 |
+| `docs/CHANGE_ROUTING.md`（新） | 变更类型 → 文档/门禁/证据 映射表 + 与 gates.toml/12.x/12.9 互引 | R-QOS-3 / 25.3 |
+| `registry/change_routing.json`（可选新） | 最小机读映射 `{change_type:[{docs,gates,evidence}]}` | R-QOS-3 / 25.3 |
+| `deploy/manifest.<env>.json`（改） | 增 `reviewed_commit_sha`（与 §2.18.1 同文件） | R-QOS-2 / 17.4 |
+| `scripts/preflight.sh`（改） | 增 reviewed_commit == provenance.commit 校验（与 §2.18.2 同文件） | R-QOS-2 / 17.5 |
+| `deploy/DEPLOY.md` / `deploy/README.md`（改） | 运维边界三条声明（无密钥/无 live 状态/服务器非编辑区） | R-QOS-4 / 17.x |
+| `.gitignore`（改） | 补 `*.pid` + live DB（`*.db`/`*.db-wal`/`*.db-shm`/`factseal.db`） | R-QOS-4 |
+| `gates.toml` / `coverage.toml`（改） | 新增 `registry`（+可选 `change-routing`）门禁 + 负向样本 | §2.21.6 |
+
+**tasks 映射（新增 + 补强；不改既有编号语义）**：
+
+| 任务 | 类型 | 本设计小节 | 需求 | 验收要点 |
+|---|---|---|---|---|
+| **25.1 组件 registry 机读清单** | 新增 | §2.21.1 | R-QOS-1 | 7 组件七类元数据齐；证据入口可达；缺字段/悬空→红；不进 core/evidence |
+| **25.2 包契约模板 + 门禁** | 新增 | §2.21.1 | R-QOS-1 | README+manifest+tests 指针+生产边界+退役；缺字段文档门禁红 |
+| **25.3 变更路由索引** | 新增 | §2.21.3 | R-QOS-3 | 变更类型→文档/门禁/证据映射；引用真实；改内核未重跑可指认 |
+| 17.4（补强）manifest 增 reviewed_commit_sha | 补强 | §2.21.2 | R-QOS-2 | manifest 登记 reviewed SHA；部署准入绑定 |
+| 17.5（补强）preflight 校验 reviewed commit | 补强 | §2.21.2 | R-QOS-2 | provenance.commit≠manifest.reviewed_commit_sha→中止 |
+| 19.9（回指）provenance 采集 commit | 回指 | §2.21.2 | R-QOS-2 | 来源 commit 由 19.9 采集，本节不重造 |
+| 20.3（衔接）blast radius/registry 分工 | 衔接 | §2.21.1 | R-QOS-1 | registry 管契约/退役、blast radius 管能/不能破坏，交叉链接 |
+| Q3/Q6/Q8/Q2/Q5（回指，不重造） | 回指 | §2.21.0 | — | deploy 主体/gitleaks/CI 权威/13.x/document-first 已覆盖 |
+| 附录 D「可选 release-please」 | 收敛 | §2.21.5 | X-QOS-1 | 收敛为「可选文案约定、不引 npm 工具」 |
+
+### 2.21.9 六条红线一致性核对
+
+| 红线 | 是否触碰 | 说明 |
+|---|---|---|
+| ①核心零依赖 / 断网可 build / 可编 WASM | **不破** | 组件清单/文档/门禁脚本/部署清单；`core`/`evidence` 依赖仍为空；拒绝 Node/npm 工具链（X-QOS-1）与 agent 运行时（X-QOS-2） |
+| ②三端同判定同封签 | **不破且增强** | registry 显式声明「判定唯一权威在 core、任一前端/工具端不得各自决定判定」；部署绑定只涉产物来源 |
+| ③封签唯一权威 / 零 panic | **不破** | 清单/文档/部署纪律，不改 `canonical_op`/`seal` 算法；运维脚本非生产代码 |
+| ④前端纯壳 | **不破** | registry 明确 `web-wasm` 为纯壳组件、其 ABI 由 Rust 单源导出 |
+| ⑤执行前钩子强制 + fail-closed | **强化** | registry/契约缺失、证据入口悬空、reviewed commit 不符、preflight 不通过 → 红/中止，无默认通过路径 |
+| ⑥诚实边界 | **强化** | registry production boundary + blast radius 分工杜绝「有契约=已证安全」夸大；reviewed-commit 准入不冒充业务合规；运维边界声明杜绝「服务器手改/CI 绿=防恶意输入」误用 |
+
+> 本章诚实边界：组件 registry、包契约模板、变更路由、运维边界声明均为**工程纪律与诚实边界**机制；不扩大形式化保证范围，不证明规则合法，不改变判定与封签语义。
+
+### 2.21.10 §2.18–§2.21 统一测试矩阵（追加至 §2.14.1）与已覆盖项回指
+
+**测试矩阵增行（追加至 §2.14.1）**：
+
+| 类别 | 用例 | 期望 | 环境 | 关联 |
+|---|---|---|---|---|
+| **deploy manifest（R-PCLI-1）** | manifest 缺失/字段缺失/格式坏/ env 不符 | 依赖脚本拒绝执行、非零退出、无默认放行 | 离线 | §2.18.1 / 17.4 |
+| **运维 preflight（R-PCLI-2）** | 环境错/无备份/proof stale/策略版本不符/冲突数据 任一命中 | preflight 失败、变更未执行、给出失败项；无法判定按失败 | 离线(selftest) | §2.18.2 / 17.5 |
+| **DRY 彩排（R-PCLI-3）** | 影子库走迁移/升级/发布 | 生产零变更指纹；报告逐步四要素；失败标红阻断 | 离线/影子库 | §2.18.3 / 17.6 |
+| **写后读回（R-PCLI-4）** | 迁移/升级/发布后读回；不可逆操作前读回 | 不符→中止/回滚；复用 verify/readyz/sha256 | 两后端 | §2.18.4 / 24.2 |
+| **certify 严格（R-PCLI-5）** | 篡改产物 / receipt stale | 拒绝发布、非零退出；清单一致→通过 | 离线 | §2.18.5 / 19.6 |
+| **只读 monitor/canary（R-PCLI-6）** | readyz 不就绪 / canary 偏离 golden | 非零退出并告警；全程只读无特权 | 离线(selftest) | §2.18.6 / 18.6 |
+| **承诺强度/方向（R-LEAN-1）** | promises 每行 strength/direction 非空合法；conditional 引用 PO/gap | 非法/悬空→红；compiled=sampled 禁冒充已证 | 离线 | §2.19.1 / 12.11 |
+| **组件 blast radius（R-LEAN-2）** | 7 组件三栏齐；proof boundary 链接可达 | 缺组件/悬空链接→文档门禁红 | 离线 | §2.19.2 / 20.3、12.12 |
+| **定理级公理审计（R-LEAN-3）** | 注入依赖额外 axiom / 未登记 native_decide | `proof_honesty` exit≠0、CI 红 | Lean(CI) | §2.19.3 / 12.8 |
+| **构建 provenance（R-RATTLE-1）** | 篡改产物/lock/toolchain/receipt | 三方绑定不一致、拒绝发布；第三方可重算 | 离线 | §2.20.1 / 19.9、19.6 |
+| **输入信任边界（R-RATTLE-2）** | 文档含脚本 vs 产品非对称两栏 | 「CI 绿=防恶意输入」判误用 | 文档 | §2.20.2 / 20.3 |
+| **constant-time/liveness gap（R-RATTLE-3）** | gaps.json 含两 gap、四要素齐 | gaps_check 通过；受影响承诺非 PROVED | 离线 | §2.20.3 / 12.10 |
+| **组件 registry（R-QOS-1）** | 7 组件七类元数据齐；证据入口可达 | 缺字段/悬空→红；依赖无反向边 | 离线 | §2.21.1 / 25.1、25.2 |
+| **reviewed-commit 准入（R-QOS-2）** | provenance.commit ≠ manifest.reviewed_commit_sha | preflight 失败、部署未执行 | 离线(selftest) | §2.21.2 / 17.4、17.5 |
+| **变更路由（R-QOS-3）** | 路由表引用不存在的 gate/文档 | 红；改内核未重跑可指认 | 离线 | §2.21.3 / 25.3 |
+| **运维边界（R-QOS-4）** | `.gitignore` 覆盖 `*.pid`/live DB | `git status` 不含 live 产物；文档三条声明 | 离线 | §2.21.4 / 17.x |
+
+**已覆盖项回指（本节不重造，仅衔接）**：
+
+| spec 采纳项 | 已覆盖产物/任务 | 本节衔接点 |
+|---|---|---|
+| 17.2/17.3（compose + PID 启停） | `deploy/docker-compose.yml`、`scripts/{start,stop,upgrade,rollback}.sh`（§2.15.4） | §2.18.1 让其从 manifest 读参（不重写启停逻辑） |
+| 19.6（release sha256 + smoke） | `scripts/release.sh` | §2.18.5 在其上加 certify-strict；§2.20.1 加 provenance 绑定 |
+| 24.2（导入后 verify） | `storage/legacy.rs::import_legacy` | §2.18.4 通用化为「改状态操作后/不可逆前」读回纪律 |
+| 18.1/6.3/18.4（探针/指标/演练） | `/healthz`/`/readyz`、`observe`、`fault_drill.sh` | §2.18.6 monitor 复用其告警，与演练分栏 |
+| 12.x（promises/ledger/gaps/PROOF_CHAIN） | `proofs/*.tsv`、`gaps.json`、`PROOF_CHAIN.md`、`proof_check.py` | §2.19.1/3 在其上增强度列 + 公理审计；§2.20.3 加两 gap |
+| 12.10（gaps 登记） | `proofs/gaps.json` + `gaps_check.py` | §2.20.3 增 G-CONSTANT-TIME/G-LIVENESS |
+| 19.8（单一门禁事实源） | `gates.toml` + `ci.yml --all-files` | 所有新增 `--selftest` 门禁纳入 gates.toml + coverage.toml 一一对应 |
+| 13.x（规则库 allowed/forbidden） | `guard-cmd/flow/file` | Q2 agent profile 精神已覆盖（X-QOS-2 拒绝） |
+| gitleaks（19.5）+ .gitignore | 密钥不入库 | §2.21.4 补 live 状态声明 + `*.pid`/live DB |
+
+> **tasks 新增汇总**：17.4、17.5、17.6、18.6、19.9、12.11、12.12（可选）、25.1、25.2、25.3；**补强**：24.2、20.3、12.8、12.10、19.6、12.1/12.7、§4.2/§4.3；**回指不重造**：17.2/17.3、19.6 基础、12.x、13.x、18.1/6.3/18.4。全部新增门禁以 `--selftest`/负向样本可红，并入 `gates.toml` 与 `coverage.toml`（17 门禁↔负向样本一一对应，必要时同步扩充）。
 
 ---
 
