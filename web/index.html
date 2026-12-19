@@ -78,7 +78,7 @@
 <div class="wrap">
   <header>
     <div class="brand"><div class="mark">鉴</div><div><h1>鉴真 · 合规闸门</h1><div class="s">AI 动手前先过闸门 · 违规当场拦 · 每次开一张能自己验的发票</div></div></div>
-    <div class="chips"><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip">CLI = MCP = Web 同源</span></div>
+    <div class="chips"><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip" id="srvChip" style="cursor:pointer">服务端模式: 关</span><span class="chip">CLI = MCP = Web 同源</span></div>
   </header>
 
   <main class="hero">
@@ -112,7 +112,7 @@ allowed_ops = refund,export,db_delete,device_cmd
 [cmdguard]
 cmd_enabled = true
 cmd_extra_deny = production-db, drop-all</textarea>
-            <button class="mini" id="policyBtn">解析策略</button></div>
+            <button class="mini" id="policyBtn">解析策略</button> <button class="mini" id="policySave">保存到服务端</button></div>
           <div><label class="f">解析结果（WASM）</label><div id="policyOut" class="gout">—</div></div>
         </div>
       </div>
@@ -148,10 +148,12 @@ cmd_extra_deny = production-db, drop-all</textarea>
 
 <script type="module">
 import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file, policy_parse } from "./pkg/factseal_web_wasm.js";
+const SRV = "http://127.0.0.1:8099";
 const $ = id => document.getElementById(id);
-let ready = false, cur = 0, cnt = { allow: 0, block: 0, review: 0 };
+let ready = false, serverMode = false, cur = 0, cnt = { allow: 0, block: 0, review: 0 };
 const tagOf = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
 const clsOf = c => c === 0 ? "allow" : c === 2 ? "review" : "block";
+const clsTag = t => t === "BLOCK" ? "block" : t === "REVIEW" ? "review" : "allow";
 
 const SCEN = [
   { k: "退 5 千", nl: "AI 客服想给客户退款 5,000 元", op: "refund", amt: 5000, pii: false },
@@ -160,8 +162,7 @@ const SCEN = [
   { k: "未授权脚本", nl: "AI 想执行一个未在授权名单里的删除脚本", op: "other", amt: 0, pii: false },
 ];
 function renderScenarios() {
-  const box = $("scenarios");
-  box.innerHTML = "";
+  const box = $("scenarios"); box.innerHTML = "";
   SCEN.forEach((s, i) => {
     const b = document.createElement("button");
     b.className = "scn" + (i === cur ? " sel" : "");
@@ -171,7 +172,6 @@ function renderScenarios() {
   });
   $("narr").textContent = SCEN[cur].nl;
 }
-
 async function boot() {
   try {
     await init(); ready = true; audit_reset();
@@ -182,19 +182,12 @@ async function boot() {
     const r = $("result"); r.className = "block"; r.textContent = "WASM 加载失败：安全闸门不可用，已禁止操作（fail-closed）";
   }
 }
-
-function runScenario(i) {
-  const s = SCEN[i];
-  const cents = BigInt(s.amt) * 100n;
-  const code = gate_decide(s.op, cents, s.pii);
-  const tag = tagOf(code);
-  const seal = canonical_and_seal(s.op, cents, s.pii);
-  const receiptStr = gate_receipt_json(s.op, cents, s.pii);
+function showResult(cls, tag, decision) {
+  const res = $("result"); res.className = cls;
+  res.innerHTML = tag + (decision ? "<span class='why'>" + decision + "</span>" : "");
+}
+function renderInvoice(seal, receiptStr) {
   const rc = JSON.parse(receiptStr);
-  const res = $("result"); res.className = clsOf(code);
-  res.innerHTML = tag + (code === 1 ? " — 已拦截" : code === 2 ? " — 待人工复核" : " — 放行") + "<span class='why'>" + rc.decision + "</span>";
-  cnt[clsOf(code)]++; $("nAllow").textContent=cnt.allow; $("nBlock").textContent=cnt.block; $("nReview").textContent=cnt.review;
-
   const inv = $("invoice");
   inv.innerHTML =
     '<div class="inv-head">判定发票 <span>' + seal + '</span><span class="inv-stamp">可复核</span></div>' +
@@ -203,50 +196,107 @@ function runScenario(i) {
     '<div class="inv-row notcov"><span>不覆盖</span><em>' + rc.not_covered.join(" · ") + '</em></div>' +
     '<div class="inv-actions"><button id="copyInv">复制发票 JSON</button></div>';
   $("copyInv").onclick = () => navigator.clipboard.writeText(receiptStr).then(() => { $("copyInv").textContent = "已复制 ✓"; });
+}
+function bump(cls) { cnt[cls]++; $("nAllow").textContent = cnt.allow; $("nBlock").textContent = cnt.block; $("nReview").textContent = cnt.review; }
 
+async function runScenario(i) {
+  const s = SCEN[i];
+  if (serverMode) {
+    let j;
+    try {
+      const r = await fetch(SRV + "/decide", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tenant": "default", "x-user": "alice" },
+        body: JSON.stringify({ op_type: s.op, amount_cents: s.amt * 100, contains_pii: s.pii }),
+      });
+      if (r.status === 403) { showResult("block", "403 — 服务端鉴权拒绝（fail-closed）", "未授权：用户不是该租户成员"); return "BLOCK"; }
+      if (!r.ok) { showResult("review", "REVIEW — 服务端错误 " + r.status); return "REVIEW"; }
+      j = await r.json();
+    } catch (e) {
+      showResult("review", "REVIEW — 服务端不可用", String(e)); return "REVIEW";
+    }
+    const tag = (j.verdict || "review").toUpperCase();
+    showResult(clsTag(tag), tag, j.decision);
+    renderInvoice(j.seal, j.receipt);
+    bump(clsTag(tag).toLowerCase());
+    await refreshAudit();
+    return tag;
+  }
+  // 本地 WASM 模式
+  const cents = BigInt(s.amt) * 100n;
+  const code = gate_decide(s.op, cents, s.pii);
+  const tag = tagOf(code);
+  const seal = canonical_and_seal(s.op, cents, s.pii);
+  const receiptStr = gate_receipt_json(s.op, cents, s.pii);
+  const decision = JSON.parse(receiptStr).decision;
+  showResult(clsOf(code), tag, decision);
+  renderInvoice(seal, receiptStr);
+  bump(clsOf(code));
   const seqSeal = audit_append(s.k + " -> " + tag);
   const [seq, hex] = seqSeal.split(":");
   const tb = $("log"); if (tb.dataset.empty !== "0") { tb.innerHTML = ""; tb.dataset.empty = "0"; }
   const tr = document.createElement("tr");
-  tr.innerHTML = "<td>" + seq + "</td><td>" + s.k + "</td><td class='t-" + clsOf(code) + "'>" + tag + "</td><td class='seal'>v1:" + (hex||"").slice(0,12) + "</td>";
+  tr.innerHTML = "<td>" + seq + "</td><td>" + s.k + "</td><td class='t-" + clsOf(code) + "'>" + tag + "</td><td class='seal'>v1:" + (hex || "").slice(0, 12) + "</td>";
   tb.prepend(tr);
   return tag;
 }
 
-$("run").addEventListener("click", () => { if (ready) runScenario(cur); });
+async function refreshAudit() {
+  try {
+    const r = await fetch(SRV + "/audit", { cache: "no-store" });
+    if (!r.ok) return;
+    const j = await r.json();
+    const tb = $("log"); tb.innerHTML = ""; tb.dataset.empty = "0";
+    (j.entries || []).slice().reverse().forEach(e => {
+      const tr = document.createElement("tr");
+      const m = /-> (\w+)/.exec(e.action || ""); const tg = m ? m[1].toUpperCase() : "";
+      tr.innerHTML = "<td>" + e.seq + "</td><td>" + e.action + "</td><td class='t-" + clsTag(tg).replace("allow","allow") + "'>" + tg + "</td><td class='seal'>v1:" + (e.seal||"").slice(0,12) + "</td>";
+      tb.appendChild(tr);
+    });
+  } catch (e) { /* ignore */ }
+}
+
+$("srvChip").onclick = () => {
+  serverMode = !serverMode;
+  $("srvChip").textContent = "服务端模式: " + (serverMode ? "开" : "关");
+  $("srvChip").className = "chip" + (serverMode ? " acc" : "");
+  if (serverMode) refreshAudit();
+};
+$("run").addEventListener("click", () => { if (ready || serverMode) runScenario(cur); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 $("demoBtn").addEventListener("click", async () => {
-  if (!ready) return;
   audit_reset();
-  for (let i = 0; i < SCEN.length; i++) { cur = i; renderScenarios(); $("narr").textContent = SCEN[i].nl; runScenario(i); await sleep(900); }
+  for (let i = 0; i < SCEN.length; i++) { cur = i; renderScenarios(); $("narr").textContent = SCEN[i].nl; await runScenario(i); await sleep(900); }
 });
-
-// tabs
 document.querySelectorAll(".tabbar button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabbar button").forEach(x => x.classList.remove("on"));
   b.classList.add("on");
   document.querySelectorAll(".pane").forEach(p => p.classList.remove("on"));
   $("pane-" + b.dataset.tab).classList.add("on");
 });
-
-// policy / guard
 $("policyBtn").onclick = () => {
-  if (!ready) return;
   const el = $("policyOut");
   try { const j = JSON.parse(policy_parse($("policyIn").value));
     if (j.error) { el.className="gout block"; el.textContent="解析失败: "+j.error; return; }
     el.className="gout allow"; el.textContent="退款上限 "+j.refund_cap_cents+" 分 · 命令护栏 "+(j.cmd_enabled?"启用":"关闭")+" · 白名单 ["+j.allowed_ops.join(", ")+"]";
   } catch(e){ el.className="gout block"; el.textContent="解析失败: "+e; }
 };
+$("policySave").onclick = async () => {
+  const el = $("policyOut");
+  try {
+    const r = await fetch(SRV + "/policy", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ toml: $("policyIn").value }) });
+    if (!r.ok) { el.className="gout block"; el.textContent="保存失败 HTTP "+r.status; return; }
+    const j = await r.json();
+    el.className="gout allow"; el.textContent="已保存到服务端：上限 "+j.refund_cap_cents+" 分 · 白名单 ["+j.allowed_ops.join(", ")+"]";
+  } catch(e){ el.className="gout block"; el.textContent="保存失败: "+e; }
+};
 const gOut=(id,c,extra)=>{ const el=$(id); el.className="gout "+clsOf(c); el.textContent=tagOf(c)+(extra?" — "+extra:""); };
 $("gCmdBtn").onclick=()=>{ if(!ready)return; const c=$("gCmd").value; gOut("gCmdOut",guard_cmd(c),guard_cmd_reason(c)); };
 $("gFlowBtn").onclick=()=>{ if(!ready)return; gOut("gFlowOut",guard_flow($("gFlow1").value+"\n"+$("gFlow2").value)); };
 $("gFileBtn").onclick=()=>{ if(!ready)return; gOut("gFileOut",guard_file($("gAct").value,$("gPath").value)); };
-
 async function loadEvidence(){ const el=$("evChip"); try{ const r=await fetch("evidence.json",{cache:"no-store"}); if(!r.ok)throw 0; const ev=await r.json();
   if(ev.required_all_pass){ el.className="chip ok"; el.textContent="✓ 已验证 · "+ev.gates.map(g=>g.name).join(" · "); } else { el.className="chip"; el.textContent="证据 · 门禁未全过"; }
 } catch { el.className="chip"; el.textContent="证据 · 未生成（just evidence）"; } }
-
 renderScenarios(); loadEvidence(); boot();
 </script>
 </body></html>
