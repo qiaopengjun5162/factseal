@@ -1,6 +1,7 @@
 //! 持久化审计存储（SQLite，rusqlite）。**链结构与校验复用 `factseal_evidence::chain`**，
 //! 数据库只负责持久化，链的正确性仍由 evidence 保证（同源逻辑）。
 
+use factseal_core::redact::redact;
 use factseal_evidence::chain::{self, AuditEntry, ChainError};
 use rusqlite::{params, Connection};
 
@@ -56,6 +57,7 @@ impl AuditStore {
 
     /// 追加一条操作留痕，自动接上一条封签。
     pub fn append(&self, action: &str) -> Result<AuditEntry, StoreError> {
+        let action = &redact(action); // PII 脱敏后再落库/封签
         let (last_seq, prev) = self.head()?;
         let seq = last_seq + 1;
         let seal = chain::entry_seal(seq, &prev, action);
