@@ -157,3 +157,97 @@ mod tests {
         ));
     }
 }
+
+// ================= 链锚定（防删尾，见 THREAT_MODEL 第九章） =================
+
+/// 外部锚点：(链长, 链头封签)。把锚点存到"可信外部位置"后，
+/// `verify_against_anchor` 能发现"删链尾/截断"与"锚点内篡改"。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Anchor {
+    pub len: u32,
+    pub head_seal: String,
+}
+
+impl Anchor {
+    /// 取当前链的锚点（len=head.seq, head_seal=head.seal）。
+    pub fn of(chain: &[AuditEntry]) -> Option<Anchor> {
+        chain.last().map(|e| Anchor { len: e.seq, head_seal: e.seal.clone() })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AnchorError {
+    /// 链自身不自洽。
+    Chain(ChainError),
+    /// 链比锚点短（被删尾/截断）。
+    TooShort { have: usize, need: u32 },
+    /// 锚点位置封签不符（锚点内的历史被改）。
+    HeadMismatch { at_seq: u32 },
+}
+
+impl fmt::Display for AnchorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AnchorError::Chain(e) => write!(f, "链不自洽: {e}"),
+            AnchorError::TooShort { have, need } => {
+                write!(f, "链被截断：当前 {have} 条 < 锚点 {need} 条")
+            }
+            AnchorError::HeadMismatch { at_seq } => {
+                write!(f, "锚点封签不符（第 {at_seq} 条起被改）")
+            }
+        }
+    }
+}
+impl std::error::Error for AnchorError {}
+impl From<ChainError> for AnchorError {
+    fn from(e: ChainError) -> Self {
+        AnchorError::Chain(e)
+    }
+}
+
+/// 用外部锚点校验审计链：先校验链自洽，再校验"包含锚点"（长度≥锚点且锚点处封签一致）。
+pub fn verify_against_anchor(chain: &[AuditEntry], anchor: &Anchor) -> Result<(), AnchorError> {
+    verify(chain)?;
+    if (chain.len() as u32) < anchor.len {
+        return Err(AnchorError::TooShort { have: chain.len(), need: anchor.len });
+    }
+    let at = &chain[(anchor.len as usize) - 1];
+    if at.seal != anchor.head_seal {
+        return Err(AnchorError::HeadMismatch { at_seq: at.seq });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    fn chain3() -> Vec<AuditEntry> {
+        let c = append(&[], "a");
+        let c = append(&c, "b");
+        append(&c, "c")
+    }
+
+    #[test]
+    fn complete_chain_ok() {
+        let c = chain3();
+        let a = Anchor::of(&c).unwrap();
+        assert!(verify_against_anchor(&c, &a).is_ok());
+    }
+
+    #[test]
+    fn truncation_detected() {
+        let c = chain3();
+        let a = Anchor::of(&c).unwrap();
+        let cut = vec![c[0].clone()]; // 删掉后两条
+        assert!(matches!(verify_against_anchor(&cut, &a), Err(AnchorError::TooShort { .. })));
+    }
+
+    #[test]
+    fn head_mismatch_detected() {
+        let c = chain3();
+        let a = Anchor { len: 3, head_seal: "deadbeef".into() };
+        assert!(matches!(verify_against_anchor(&c, &a), Err(AnchorError::HeadMismatch { .. })));
+    }
+}
