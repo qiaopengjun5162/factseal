@@ -1,9 +1,9 @@
 {
-  "done": 144,
+  "done": 146,
   "total": 155,
-  "pct": 92.9,
-  "commit": "84a92c3",
-  "updated_at": "2026-12-20 00:39",
+  "pct": 94.2,
+  "commit": "55ac3b6",
+  "updated_at": "2026-12-20 00:41",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -49,9 +49,9 @@
     },
     {
       "name": "7. P2-① 一键安装（`install`，写配置+备份+diff+撤销）",
-      "done": 3,
+      "done": 4,
       "total": 4,
-      "pct": 75.0
+      "pct": 100.0
     },
     {
       "name": "8. P2-② 真实客户端联调（非 printf 模拟）",
@@ -169,9 +169,9 @@
     },
     {
       "name": "附录 D：来源补充任务（simple-zanzibar / qintopia-agent-os）",
-      "done": 1,
+      "done": 2,
       "total": 3,
-      "pct": 33.3
+      "pct": 66.7
     }
   ]
 }
