@@ -2,14 +2,15 @@
 
 | 指标 | 值 |
 |---|---|
-| 源码 pub fn 总数 | 30 |
+| 源码 pub fn 总数 | 31 |
 | 在证据中出现的 | 9 |
-| 未出现的（可达性待审候选） | 21 |
+| 未出现的（可达性待审候选） | 22 |
 
 > 启发式线索，非精确调用图。未出现者需人工判断是否有 harness/测试覆盖。
 
 待审候选（前 30）：
 
+- `can_only_tighten`
 - `check_file`
 - `check_from`
 - `check_with_rules`
@@ -35,10 +36,11 @@
 <!-- reachability:begin -->
 ```json
 {
-  "public_fns": 30,
+  "public_fns": 31,
   "referenced": 9,
-  "unreferenced_count": 21,
+  "unreferenced_count": 22,
   "unreferenced": [
+    "can_only_tighten",
     "check_file",
     "check_from",
     "check_with_rules",

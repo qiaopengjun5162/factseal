@@ -1,8 +1,9 @@
 {
-  "public_fns": 30,
+  "public_fns": 31,
   "referenced": 9,
-  "unreferenced_count": 21,
+  "unreferenced_count": 22,
   "unreferenced": [
+    "can_only_tighten",
     "check_file",
     "check_from",
     "check_with_rules",
