@@ -118,10 +118,10 @@ required = false
 [[gate]]
 name = "kani"
 desc = "Kani 有界模型检查（慢；未安装则 SKIP）"
-cmd = "bash -c 'command -v cargo-kani >/dev/null 2>&1 && (cd crates/core && CARGO_TARGET_DIR=/tmp/factseal-kani cargo kani) || echo \"[skip] kani 未安装\"'"
+cmd = "bash scripts/kani_ci.sh"
 stage = "ci"
 scope = "all-files"
-required = false
+required = true
 slow = true
 
 [[gate]]
