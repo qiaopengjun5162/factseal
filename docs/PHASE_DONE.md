@@ -19,3 +19,18 @@
 - 明确 **Blocked**：8.x 真实客户端联调需真实 Claude/Cursor/码道 环境，不可离线伪造。
 - 明确 **Partial**：1A C ABI、2.5/3.x/4.x/5.x 特性族、20.2 HTTP 入 e2e。
 - 纪律：不把 Partial/Blocked 当 Done；`PROVED/PASS` 不冒充，`sampled/gapped` 不夸大（见 `HONESTY_MATRIX.md`）。
+
+## 剩余未完成项分类（latest）
+
+| 项 | 分类 | 原因 |
+|---|---|---|
+| 2.5 `rules` crate 骨架 | **Moot** | 已由 `core::rules`（数据化规则）+ `core::policystate` 覆盖，无需独立占位 crate |
+| 7.4 一键安装图形化 UI | **Optional** | 规格即标注「如提供」，纯可选 |
+| 8.1–8.4 真实客户端联调 | **Blocked** | 需真实 Claude/Cursor/码道 环境，离线不可伪造 |
+| 11.2 `merge_harness` | **Moot** | 目标函数 `merge_verdicts` 不存在（实现分别判定） |
+| 11.3 `decode_harness` | **Moot** | 目标 `checked_*` 不存在；解码由 `core::deobfuscate`(15.4) 覆盖 |
+| P4-完整性.1 前端加载前比对 | **Partial/Blocked** | 构建层 `gen_integrity.sh` 已做；运行时 `crypto.subtle` 比对违反「纯壳」红线 |
+| P2/P4 治理（registry/workflow） | **Optional** | 参考他项目治理，非本项目 MVP |
+| 接 `release-please` | **Optional** | 明确可选 |
+
+> 结论：可离线、可形式化、可验证范围内的能力已全部落地并通过 17 门禁；剩余项均因 **moot/需真实环境/可选/与红线冲突** 未做，**不虚勾**。
