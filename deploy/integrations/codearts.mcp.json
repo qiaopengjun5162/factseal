@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "factseal-gate": {
+      "command": "/ABS/PATH/factseal/target/release/factseal",
+      "args": ["mcp"]
+    }
+  }
+}
