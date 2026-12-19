@@ -40,6 +40,11 @@ if (!www.includes("Content-Security-Policy")) err("www/index.html 缺 CSP");
 const sriCount = (www.match(/integrity="sha384-/g) || []).length;
 if (sriCount < 2) err(`www/index.html 外部资源 SRI 不足（需 app.js + styles.css，实际 ${sriCount}）`);
 
+// www/install.html：纯渲染安装向导，需 CSP 且无业务算法。
+const inst = read("../www/install.html");
+checkPureShell("www/install.html", inst);
+if (!inst.includes("Content-Security-Policy")) err("www/install.html 缺 CSP");
+
 if (fail === 0) {
   console.log("[ok] 前端纯壳 + CSP + SRI：无业务算法、两页含 CSP、www 外部资源带 SRI");
 }
