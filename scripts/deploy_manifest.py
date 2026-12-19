@@ -4,13 +4,14 @@
 - `--reviewed`（部署前）：另要求 manifest.commit == 当前 git HEAD（reviewed-commit 部署准入）。
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MAN = ROOT / "deploy/manifest.local.json"
+MAN = pathlib.Path(os.environ["DEPLOY_MANIFEST"]) if os.environ.get("DEPLOY_MANIFEST") else ROOT / "deploy/manifest.local.json"
 REQ = ["env", "commit", "storage", "db", "addr", "health", "backup_dir", "rollback"]
 
 

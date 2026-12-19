@@ -1,6 +1,6 @@
 {
   "env": "local",
-  "commit": "dd3a3953b9b0ceb85053a1dc6c7218e026b16c28",
+  "commit": "e3b50c65cdda9408e1423da83eaf86585dc04906",
   "artifact": "dist/factseal",
   "artifact_sha256": "",
   "storage": "sqlite",
