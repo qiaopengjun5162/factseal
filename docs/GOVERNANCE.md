@@ -1,0 +1,35 @@
+# 治理与发布流程（GOVERNANCE）
+
+factseal 的工程治理纪律（借鉴 qintopia-agent-os / percolator-cli 结构，不搬其工具链）。
+
+## 组件治理
+
+- 组件清单：`registry/components.toml`（`scripts/registry_check.py` 校验：字段/路径/依赖/id 唯一 + 包契约存在）。
+- 包契约：`docs/PACKAGE_CONTRACT.md`（README + manifest + 测试证据 + 生产边界 + 退役）。
+- 权威边界：`docs/BLAST_RADIUS.md`（每组件「能/不能破坏什么」；`scripts/blast_radius_check.py` 校验与 registry 一致）。
+- 变更路由：`docs/CHANGE_ROUTING.md`（改 X → 需同步的文档/门禁/证据）。
+
+## 门禁（单一事实源）
+
+- `gates.toml` 为唯一清单；本地 pre-commit、`just check`、CI 均经 `scripts/gates.py` 派生（`python3 scripts/gates.py ci`）。
+- `coverage.toml` 与 `gates.toml` **一一对应**（`scripts/coverage_check.py`）。
+- 证明门 `scripts/proof_honesty.sh`（15 步：无 sorry/公理、证据反注水、Expected/Kani、gaps、roadmap、reach、PO、coverage、provenance、promise-strength、blast-radius）。
+
+## 发布与部署
+
+- **reviewed-commit 部署准入**：`scripts/deploy_manifest.py --reviewed` 要求 `deploy/manifest.local.json.commit == HEAD`（`scripts/preflight.sh` 六闸强制）。
+- **DRY 彩排**：`scripts/dry_run.sh <op>` 生成 `out/dry-run-report.txt`（生产零变更指纹）。
+- **只读监控**：`scripts/monitor.sh`、`scripts/canary.sh`（仅 GET，不写审计）。
+- **受保证产物**：`scripts/provenance.py`（产物↔provenance↔receipt 三方绑定）；`scripts/release.sh` 产出 sha256。
+
+## 提交与版本
+
+- Conventional Commits（`feat:`/`fix:`/`docs:`/`chore:`/`test:`/`refactor:`）。
+- 每完成一个任务即提交并合并（在 `main` 上即视为已合并）。
+- 可选：Release Please 自动 changelog（`.release-please-config.json` + `.github/workflows/release-please.yml`），仅 CI 工具，不影响 cargo 零依赖构建。
+
+## 诚实边界
+
+- 只证「实现忠实（对规格）、执行无漏（强制闸门）、代码健壮（无 panic/溢出）」，**不证规则本身合法**。
+- trusted base：Rust 工具链、Lean4/Lake、SHA-256、sqlx/rusqlite 与 DB 引擎语义。
+- Blocked/Moot/Optional 项见 `docs/PHASE_DONE.md`，绝不虚勾。
