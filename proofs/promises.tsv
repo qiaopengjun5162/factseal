@@ -22,3 +22,4 @@ P20	system	TESTED	诚实边界：链内自洽不防整段截尾（防删尾靠 r
 P21	rule	HEURISTIC	命令/数据流/文件护栏为规则/模式匹配层，不构成形式化保证	G03,T14
 P22	system	TESTED	前端纯壳（业务逻辑全在 Rust/WASM）+ 核心零依赖架构边界	G04,G05,G06
 P23	system	TESTED	SQLite/PostgreSQL 双存储后端审计链/策略语义一致	G07
+P24	kernel	PROVED	判定内核函数契约：decide_code/decide_with_cap_code 返回值恒∈{0,1,2}（Kani function contracts）	K13,K14

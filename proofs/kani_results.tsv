@@ -11,3 +11,5 @@ proof_decide_with_cap_code_in_range	PASS	1	d26dc22	0.68.0
 proof_negative_amount_never_allows	PASS	1	d26dc22	0.68.0
 proof_cap_code_agrees_on_non_negative	PASS	1	d26dc22	0.68.0
 proof_opkind_roundtrip	PASS	1	d26dc22	0.68.0
+decide_code_contract	PASS	1	9641594	0.68.0
+decide_with_cap_code_contract	PASS	1	9641594	0.68.0

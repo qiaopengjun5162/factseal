@@ -83,10 +83,12 @@ mod tests {
 
     static INSTALL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     fn temp_path() -> PathBuf {
+        let c = INSTALL_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let p = std::env::temp_dir().join(format!(
-            "factseal_install_{}_{}.json",
+            "factseal_install_{}_{}_{}.json",
             std::process::id(),
-            unique_ts()
+            unique_ts(),
+            c
         ));
         let _ = std::fs::remove_file(&p); // 防御：清掉可能残留的同名文件
         p

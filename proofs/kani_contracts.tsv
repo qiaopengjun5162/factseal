@@ -1,0 +1,3 @@
+harness	status	flag	kani_version	commit
+decide_code_contract	PASS	-Z function-contracts	0.68.0	9641594
+decide_with_cap_code_contract	PASS	-Z function-contracts	0.68.0	9641594

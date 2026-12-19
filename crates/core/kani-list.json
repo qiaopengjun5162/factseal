@@ -16,6 +16,10 @@
       "proof_negative_amount_never_allows",
       "proof_cap_code_agrees_on_non_negative",
       "proof_opkind_roundtrip"
+    ],
+    "tests/proofs_contracts.rs": [
+      "decide_code_contract",
+      "decide_with_cap_code_contract"
     ]
   }
 }

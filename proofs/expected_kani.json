@@ -2,17 +2,61 @@
   "version": "1",
   "note": "Expected Kani Results（11.6）：每个 harness 的期望结论。PASS=必须有 PASS 记录；INTRACTABLE=超出求解器预算/不可证，必须在 proofs/gaps.json 登记。无记录而期望 PASS 视为 UNVERIFIED（不通过）。",
   "harnesses": [
-    { "name": "proof_decide_code_in_range", "expected": "PASS" },
-    { "name": "proof_refund_over_cap_blocks", "expected": "PASS" },
-    { "name": "proof_refund_within_cap_allows", "expected": "PASS" },
-    { "name": "proof_pii_export_blocks", "expected": "PASS" },
-    { "name": "proof_clean_export_allows", "expected": "PASS" },
-    { "name": "proof_other_requires_review", "expected": "PASS" },
-    { "name": "proof_db_delete_allows", "expected": "PASS" },
-    { "name": "proof_device_cmd_allows", "expected": "PASS" },
-    { "name": "proof_decide_with_cap_code_in_range", "expected": "PASS" },
-    { "name": "proof_negative_amount_never_allows", "expected": "PASS" },
-    { "name": "proof_cap_code_agrees_on_non_negative", "expected": "PASS" },
-    { "name": "proof_opkind_roundtrip", "expected": "PASS" }
+    {
+      "name": "proof_decide_code_in_range",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_refund_over_cap_blocks",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_refund_within_cap_allows",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_pii_export_blocks",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_clean_export_allows",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_other_requires_review",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_db_delete_allows",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_device_cmd_allows",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_decide_with_cap_code_in_range",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_negative_amount_never_allows",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_cap_code_agrees_on_non_negative",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_opkind_roundtrip",
+      "expected": "PASS"
+    },
+    {
+      "name": "decide_code_contract",
+      "expected": "PASS"
+    },
+    {
+      "name": "decide_with_cap_code_contract",
+      "expected": "PASS"
+    }
   ]
 }
