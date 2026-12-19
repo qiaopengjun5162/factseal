@@ -11,3 +11,9 @@ license = "MIT"
 [workspace.dependencies]
 factseal-core = { path = "crates/core" }
 factseal-evidence = { path = "crates/evidence" }
+
+# 严格 clippy（借鉴 chime）：安全闸门应避免 panic/unwrap/expect
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"

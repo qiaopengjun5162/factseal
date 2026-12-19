@@ -7,3 +7,6 @@ license.workspace = true
 description = "存证层：给任意字节算一个可复现的封签（骨架用 FNV-1a 占位，生产换 SHA-256）"
 
 [dependencies]
+
+[lints]
+workspace = true

@@ -10,3 +10,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 factseal-core = { path = "../core" }
+
+[lints]
+workspace = true

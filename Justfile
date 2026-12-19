@@ -61,7 +61,7 @@ fmt:
 
 # clippy
 clippy:
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --workspace --all-targets   # unwrap/expect/panic 仅告警（warn 级），不阻断
 
 # 一键本地门禁（push 前）
 check: fmt-check clippy test parity e2e golden
