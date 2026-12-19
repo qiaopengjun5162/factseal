@@ -1,9 +1,9 @@
 {
-  "done": 94,
+  "done": 95,
   "total": 145,
-  "pct": 64.8,
-  "commit": "96d089d",
-  "updated_at": "2026-12-19 23:26",
+  "pct": 65.5,
+  "commit": "1414771",
+  "updated_at": "2026-12-19 23:27",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -73,9 +73,9 @@
     },
     {
       "name": "11. P3-② Kani harness 扩展（独立 `kani/`）",
-      "done": 3,
+      "done": 4,
       "total": 8,
-      "pct": 37.5
+      "pct": 50.0
     },
     {
       "name": "12. P3-③ CI 化证明 + 机器可读 proof receipt",
