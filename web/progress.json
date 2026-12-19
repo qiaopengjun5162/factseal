@@ -1,9 +1,9 @@
 {
-  "done": 104,
+  "done": 105,
   "total": 145,
-  "pct": 71.7,
-  "commit": "4c46ca5",
-  "updated_at": "2026-12-19 23:40",
+  "pct": 72.4,
+  "commit": "8f44a90",
+  "updated_at": "2026-12-19 23:41",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -67,9 +67,9 @@
     },
     {
       "name": "10. P3-① 更多规则纳入 Lean + 对账扩展（可与 P1/P2 并行）",
-      "done": 1,
+      "done": 2,
       "total": 4,
-      "pct": 25.0
+      "pct": 50.0
     },
     {
       "name": "11. P3-② Kani harness 扩展（独立 `kani/`）",
