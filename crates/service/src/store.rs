@@ -50,6 +50,12 @@ impl AuditStore {
                 action TEXT NOT NULL,
                 seal TEXT NOT NULL,
                 created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS policy(
+                version INTEGER PRIMARY KEY,
+                toml TEXT NOT NULL,
+                proof_ref TEXT NOT NULL,
+                created_at TEXT NOT NULL
             );",
         )?;
         Ok(())
@@ -120,5 +126,38 @@ mod tests {
         let (seq, seal) = s.head().unwrap();
         assert_eq!(seq, 2);
         assert_eq!(seal.len(), 64);
+    }
+}
+
+// ================= 策略持久化 / 版本 / 回滚 =================
+impl AuditStore {
+    /// 追加一个策略版本，返回版本号。
+    pub fn save_policy(&self, toml: &str, proof_ref: &str) -> Result<u32, StoreError> {
+        let next: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(version),0)+1 FROM policy", [], |r| r.get(0))?;
+        self.conn.execute(
+            "INSERT INTO policy(version,toml,proof_ref,created_at) VALUES(?1,?2,?3,datetime('now'))",
+            params![next, toml, proof_ref])?;
+        Ok(next as u32)
+    }
+    /// 当前(最新)策略：version, toml, proof_ref。
+    pub fn current_policy(&self) -> Result<Option<(u32, String, String)>, StoreError> {
+        let mut st = self.conn.prepare("SELECT version,toml,proof_ref FROM policy ORDER BY version DESC LIMIT 1")?;
+        let mut rows = st.query([])?;
+        if let Some(r) = rows.next()? {
+            Ok(Some((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?)))
+        } else { Ok(None) }
+    }
+    /// 全部版本：version, created_at, proof_ref（倒序）。
+    pub fn policy_versions(&self) -> Result<Vec<(u32, String, String)>, StoreError> {
+        let mut st = self.conn.prepare("SELECT version,created_at,proof_ref FROM policy ORDER BY version DESC")?;
+        let it = st.query_map([], |r| Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?)))?;
+        let mut v = Vec::new(); for e in it { v.push(e?); } Ok(v)
+    }
+    /// 取指定版本策略 toml。
+    pub fn policy_toml(&self, version: u32) -> Result<Option<String>, StoreError> {
+        let mut st = self.conn.prepare("SELECT toml FROM policy WHERE version=?1")?;
+        let mut rows = st.query(params![version as i64])?;
+        if let Some(r) = rows.next()? { Ok(Some(r.get(0)?)) } else { Ok(None) }
     }
 }
