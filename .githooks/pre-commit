@@ -6,6 +6,12 @@ echo "[pre-commit] cargo fmt --check"
 cargo fmt --all -- --check
 echo "[pre-commit] typos"
 typos crates web scripts Justfile
+if command -v gitleaks >/dev/null 2>&1; then
+  echo "[pre-commit] gitleaks (staged)"
+  gitleaks git --staged --config .gitleaks.toml --redact 2>/dev/null || gitleaks protect --staged --config .gitleaks.toml --redact
+else
+  echo "[pre-commit] gitleaks 未安装，跳过（CI 仍会跑）"
+fi
 echo "[pre-commit] golden 零退步"
 cargo test -p factseal-cli --offline --test golden_decisions -q
 echo "[pre-commit] OK"

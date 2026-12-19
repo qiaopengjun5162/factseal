@@ -23,5 +23,15 @@ jobs:
         run: bash scripts/guard_e2e.sh
       - name: pure-shell
         run: node web/pure_shell_check.mjs
+      - name: fmt
+        run: cargo fmt --all -- --check
       - name: web-test
         run: node --test web/web.test.mjs
+      - name: gitleaks (secret scan)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          config-path: .gitleaks.toml
+      - name: cargo deny (依赖/许可/advisory 审计)
+        uses: EmbarkStudios/cargo-deny-action@v2
