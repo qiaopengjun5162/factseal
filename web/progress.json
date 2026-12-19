@@ -1,9 +1,9 @@
 {
-  "done": 108,
+  "done": 110,
   "total": 145,
-  "pct": 74.5,
-  "commit": "8d7dba7",
-  "updated_at": "2026-12-19 23:49",
+  "pct": 75.9,
+  "commit": "edf2100",
+  "updated_at": "2026-12-19 23:51",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -79,9 +79,9 @@
     },
     {
       "name": "12. P3-③ CI 化证明 + 机器可读 proof receipt",
-      "done": 7,
+      "done": 9,
       "total": 10,
-      "pct": 70.0
+      "pct": 90.0
     },
     {
       "name": "13. P4-① 危险命令规则库数据化（`cmdguard` 改造）",
