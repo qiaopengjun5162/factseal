@@ -1,9 +1,9 @@
 {
-  "done": 112,
+  "done": 113,
   "total": 145,
-  "pct": 77.2,
-  "commit": "3a498a7",
-  "updated_at": "2026-12-19 23:52",
+  "pct": 77.9,
+  "commit": "9ee8e47",
+  "updated_at": "2026-12-19 23:53",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -91,9 +91,9 @@
     },
     {
       "name": "14. P4-② 跨会话行为追踪（`flow-state`，承接 guard-flow）",
-      "done": 2,
+      "done": 3,
       "total": 3,
-      "pct": 66.7
+      "pct": 100.0
     },
     {
       "name": "15. P4-③ PII 脱敏 + 防绕过解码",
