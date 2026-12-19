@@ -18,6 +18,7 @@ fn usage() -> String {
         "  factseal guard-cmd <shell命令>   拦截危险 shell 操作（命令链拆分、最坏胜出）",
         "  factseal decide-policy <policy.toml> <op> <金额元> [--pii]  按策略文件判定",
         "  factseal guard-flow <tool:detail> ...   跨工具数据流检测（读敏感->外发拦截）",
+        "  factseal guard-file <read|write|edit|delete> <path>   敏感路径保护（.env/.ssh/.git/hooks）",
         "  factseal integrate <claude|cursor|codearts>  打印 MCP 集成配置",
         "  factseal demo                    一拦一放 + 审计链 演示（可直接录屏）",
         "  factseal check  <file.csv>        按规则体检：声明字段数 vs 实际列数",
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
         Some("guard-cmd") => cmd_guard_cmd(&args[1..]),
         Some("decide-policy") => cmd_decide_policy(&args[1..]),
         Some("guard-flow") => cmd_guard_flow(&args[1..]),
+        Some("guard-file") => cmd_guard_file(&args[1..]),
         Some("integrate") => cmd_integrate(&args[1..]),
         Some("demo") => cmd_demo(),
         Some("mcp") => {
@@ -338,6 +340,21 @@ fn cmd_guard_flow(args: &[String]) -> ExitCode {
 }
 
 /// 打印 MCP 集成配置（一键集成 Claude Code / Cursor / 码道）。
+/// 文件操作敏感路径保护（借鉴 laya-guard --files）。
+fn cmd_guard_file(args: &[String]) -> ExitCode {
+    use factseal_core::cmdguard::{check_file, CmdVerdict};
+    if args.len() < 2 {
+        eprintln!("guard-file <read|write|edit|delete> <path>");
+        return ExitCode::from(2);
+    }
+    println!("文件操作: {} {}", args[0], args[1]);
+    match check_file(&args[0], &args[1]) {
+        CmdVerdict::Allow => { println!("判定 ALLOW"); ExitCode::SUCCESS }
+        CmdVerdict::Review(r) => { println!("判定 REVIEW  需人工确认（{r}）"); ExitCode::from(3) }
+        CmdVerdict::Block(r) => { println!("判定 BLOCK  {r}"); ExitCode::FAILURE }
+    }
+}
+
 fn cmd_integrate(args: &[String]) -> ExitCode {
     let target = args.first().map(String::as_str).unwrap_or("");
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "factseal".into());
