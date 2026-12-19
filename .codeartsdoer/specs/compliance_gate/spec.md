@@ -744,6 +744,122 @@ CODEARTS --> GATE : 交付已证明策略/机器可读证明 receipt
 
 ---
 
+## 5.14 借鉴 percolator 的证明工程化（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `aeyakovenko/percolator`（Rust 永续合约风险引擎 + 大规模 Kani 证明工程）与 `aeyakovenko/percolator-antt`（AnTT 功能模型 + all-sequence promises 证明）的候选**方法论**逐条评估后的取舍结论。与 §5.12、§5.13 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（11.x / 12.x / 19.x / 20.x / 9.x）内"新增 / 补强 / 无需采纳"，不另起平行体系。
+> **重要边界（务必贯穿）**：percolator 用 **Aristotle 云证明服务 + AnTT/Rattle（Haskell 证明检查器）+ Rattle 工具链**，factseal 用 **Lean + Kani（本地、零外部服务）**；**只借方法论、结构与组织纪律，绝不引入 Aristotle/AnTT/Rattle 或任何外部证明工具链，也不引第三方 fuzz 框架**——引入会破坏红线①「断网可 build」，直接拒绝（见 X-PERC-1/X-PERC-2）。
+> **已迁移的事实（避免重复造轮子，务必回指）**：factseal **已经**从 percolator 移植了证明工程骨架——`crates/core/kani-list.json`（证明资产清单）、`scripts/kani.sh`（逐条隔离 runner，借鉴 `isolated_runner/contracts_runner` 组织）、`proofs/kani_results.tsv`（逐 harness 结果台账）、`proofs/{ledger,promises}.tsv`（逐条证据台账 + 用户承诺）、`scripts/proof_check.py`（借鉴 `slop_check.py` 的反注水三方门禁）、`docs/PROMISES.md`、`docs/KANI.md`；并已从 **percolator-antt / svm-antt** 移植了证明链分层、无洞·无未登记公理一键门禁、ProofReceipt 版本绑定（§5.13 的 **12.7/12.8/12.1/12.5 已完成**）。**本节只增补"尚未覆盖的证明工程化纪律"**（进度路线图、Expected Kani Results/unverified 显式、intractable gap 机读登记、Kani function contracts、溢出/panic PO 纪律、逐函数变更检测、跨端 ABI fixture），已覆盖项一律回指，不重造。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12/§5.13 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳；⑤执行前钩子强制 + fail-closed；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；外部**工具链/云服务/fuzz 框架**一律判"拒绝/已覆盖"，**方法论**层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.14.1 判定总表（来源 → 方法论 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移方法论 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| C1 | percolator | **proof_ledger 逐条台账 + ROADMAP 分阶段（phase 级「已证/总数」+ 每片证据类型 Kani/Aristotle/测试）** | **已覆盖（逐条台账）+ 适配后采纳（进度路线图）** | 逐条台账已由 `proofs/ledger.tsv`（K/L/P/T/G + kind 分类）与 `promises.tsv` 移植；缺 **"按证明层/领域 已证 vs 计划总数"的证明进度视图**（现 `docs/ROADMAP.md` 是产品里程碑完成度、非证明维度） | 12.9（新增·进度路线图）、20.3（补强） |
+| C2 | percolator | **Expected Kani Results 表 + 把「无 verdict 的 harness」显式列为 unverified-not-passing（绝不把超时/无结果当通过）；`kani_reach/kani_cov_report` 可达性/覆盖报告；`kani_gap_map`** | **适配后采纳** | 「无 PASS 记录即不通过」已由 `proof_check.py` 第 3 条（每个 `#[kani::proof]` 须在清单+台账+`kani_results.tsv` 有 PASS 记录）覆盖；缺 **逐 harness「预期结论」声明 + `UNVERIFIED/INTRACTABLE` 显式机读状态 + 可达性/覆盖/gap map 报告** | 11.6（新增·Expected 表+unverified）、11.7（新增·可达性/覆盖+gap map） |
+| C3 | percolator | **INTRACTABLE-TIER / gap 登记**：显式记录超出求解器预算、无法端到端证明的路径，如实标 gap，不假装证明 | **适配后采纳** | `docs/KANI.md` §4 已在**文字层**声明 intractable 路径、`simplifications[]` S1–S7 已记"简化/未建模"；缺 **"想证但证不了（超预算）"的结构化 gap 机读登记**（每项：路径/原因/兜底/状态=gapped-not-proved） | 12.10（新增·扩 simplifications 分类）、20.3（补强） |
+| C4 | percolator | **`--features fuzz` 差分/属性测试** discharge 宽算术/helpers 的假设（Kani 太贵者用属性测试覆盖） | **已覆盖（零依赖属性测试）+ 拒绝（重依赖 fuzz 工具链）** | 方法论已落地：`reference_model.rs` 边界域穷举 400（T01）+ **固定种子 fuzz 30000（T02）** + 白名单 2^5 全子集（T03）+ `property_tests` 10000 例（T12）；但 `cargo-fuzz/libfuzzer/honggfuzz/proptest` 需 nightly/外部工具/额外构建面 → 破坏红线①与用户约束「不引 fuzz 若需重依赖」（X-PERC-1），故**只借"用属性/差分 discharge 假设"的方法论、不引工具** | 19.4、T01/T02/T12（回指已覆盖） |
+| C5 | percolator | **Kani function contracts**（`#[kani::proof_for_contract]` + `contract_check_*`）对 kernel 做全输入契约证明，plain proofs 调契约函数 | **适配后采纳（当前未用，纯 Kani 内置特性）** | 现 12 条 plain proof 各自独立建模、重复度高；function contracts 可**一次证契约、多处 `stub_verified` 复用**，且为 Kani 内置、零外部依赖、断网可 build；据实核查当前源码**尚无** `proof_for_contract`（真增补） | 11.5（新增） |
+| C6 | percolator | **溢出检查纪律**：deployed 关 overflow-checks 时，对每个"unchecked 算术/可能 panic"函数单列 no-panic/no-wrap 证明（PO.* pieces）；"if it returns"须与 PO pieces **合取**才成立 | **适配后采纳** | 现有"不 panic / 无整数溢出"仅散见 11.3/16.4（`checked_mul`、负金额）；缺**"可能 panic/unchecked 算术函数单列 Proof Obligation（PO）清单" + "条件性结论须与 PO 合取"的显式纪律** | 11.8（新增） |
+| C7 | percolator | **changed_fns 逐函数变更检测**：源码改版后，仅当函数及其调用/类型逐函数比对未变，旧证明才可复用；入口类型变更须"重新建立" | **适配后采纳（可选 · 效率优化）** | 现 `source_hash` 为**整份源码聚合**，变一字符即全量重录（保守正确但昂贵）；逐函数精化可在"未变函数"上复用旧证明省重证；须 **fail-closed 保守**（无法确定"未变"即按"已变"处理）。诚实：此项**非正确性必需**，仅是成本优化 | 12.5（补强·可选） |
+| C8 | percolator | **ABI fixtures**（由 TS 客户端生成 post-state/error code，refl 校验）的跨语言 ABI 一致性固件 | **已覆盖（类比）+ 适配后采纳（轻量）** | factseal 前端为 **WASM 纯壳、无独立 TS 业务客户端**（红线④/偏好：逻辑全 Rust），故"TS 生成 fixture"模式**不适用**；跨端一致性已由 20.2 三端 e2e 逐字节 + golden + `storage_parity` 覆盖；可把**"三态/错误码/封签规范字节"固化为 Rust 单一源导出的共享 fixture**供各端对账，替代 TS 生成链 | 20.2（补强·可选）、9.x |
+| C9 | percolator / svm-antt | **trusted base / not-modeled 显式**（可信基 + 单列不建模/简化项） | **已覆盖** | §4 TCB + §4.3「明确不覆盖」+ receipt 三栏 + `simplifications[]` S1–S7 + `PROOF_CHAIN.md` 的 `trusted_base[]` 已覆盖；此项与 §5.13 的 N2 / R-SVMA-2 同源，已处理 | §4、12.1、12.7（回指） |
+
+> 统计：**适配后采纳 6 项**（C1 进度路线图、C2、C3、C5、C6、C7；C8 为轻量适配）、**已覆盖 2 项**（C4 属性测试主体、C9）、**拒绝 1 子项**（C4 的重依赖 fuzz 工具链，见 X-PERC-1；另 X-PERC-2 拒绝外部云/证明工具链、X-PERC-3 拒绝 TS 生成链）。
+
+### 5.14.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**证据期/文档/门禁脚本层**产物，不进 `core`/`evidence` 运行时依赖。
+
+**R-PERC-1 证明进度路线图（按层/领域 已证 vs 总数 + 证据类型）** `[适配 · 来自 proof_ledger + ROADMAP]` → 映射 12.9（新增）、20.3（补强）
+- 系统须维护一份**证明进度路线图**：按证明层（L0–L6 / 领域 / 阶段）逐项给出「已证数 / 计划总数 / 待证数」计数，并标注每片证据的**类型**（Lean / Kani / parity / test / golden / e2e）。该视图须由 `proofs/{promises,ledger,kani_results}.tsv` **机器生成**、与台账逐项一致，**手改或过期即门禁红**。
+- 进度只反映「证据是否齐备」，不得把"待证/有界/样例"计入"已证"而虚增完成度。
+- a. 验收条件：进度表计数 == 台账实际；新增一条未证承诺 → "待证 + 总数"同步变化；手改进度表 → 门禁红。
+
+**R-PERC-2 Expected Kani Results 表 + `UNVERIFIED` 显式非通过** `[适配 · 来自 Expected Kani Results]` → 映射 11.6（新增）
+- 每条 Kani harness 须在**预期结果表**显式声明预期结论（PASS / 预期反例 / INTRACTABLE），并与实测 `kani_results.tsv` 比对。**无 verdict（未跑 / 超时 / 无结论）的 harness 一律记为 `UNVERIFIED` 且视为"非通过"**，禁止因"没报错/无结果"而默认为通过或不计入。
+- a. 验收条件：某 harness 超时或无结论 → 状态 `UNVERIFIED`、门禁红（不因"没报错"放行）；预期标 `INTRACTABLE` 的 harness 必须在 gap 登记（R-PERC-4）中出现；预期表与实际一致时通过。
+
+**R-PERC-3 Kani 可达性/覆盖报告 + gap map** `[适配 · 来自 kani_reach/kani_cov_report/kani_gap_map]` → 映射 11.7（新增）
+- 系统须产出**可达性/覆盖报告 + gap map**：列出各 `#[kani::proof]` 的代码覆盖/可达性结论，以及"已证路径 vs 未覆盖路径"的 gap 映射，作为证明完整性的证据。
+- 报告中**未上 Kani 覆盖的关键函数/路径**必须出现在 gap map 并标注兜底证据（属性测试 / 参考模型差分 / Lean 对账）；**禁止**把无覆盖路径报告为"已证明"。
+- a. 验收条件：每个 proof 有覆盖结论；关键未覆盖路径出现在 gap map 且挂兜底证据；构造一条无覆盖且无兜底的路径 → 门禁红或报告标 `GAP`。
+
+**R-PERC-4 intractable/gap 机读登记（gapped-not-proved）** `[适配 · 来自 INTRACTABLE-TIER]` → 映射 12.10（新增·扩 simplifications 分类）、20.3（补强）
+- 系统须在 proof receipt / 诚实边界文档提供**结构化 gap 登记**（作 `simplifications[]` 的 `tier: intractable` 子类，或独立 `gaps[]`）：逐项记录「想证但证不了的路径、为何超出求解器预算、用什么兜底（属性测试/差分/golden）、状态（gapped-not-proved）」。
+- 被标 gapped 的承诺其状态**不得**为 `PROVED`；gap 登记须与 §5.13 的 `simplifications[]`（"简化/未建模"）**分栏并列**、不混用（前者=想证证不了，后者=主动简化）。
+- a. 验收条件：每项含「内容/原因/兜底/状态」四要素；gapped 承诺的 `status` 不得为 PROVED；无"把 gap 冒充已证"的表述。
+
+**R-PERC-5 Kani function contracts 契约证明** `[适配 · 来自 `contract_check_*`]` → 映射 11.5（新增）
+- 对判定内核纯函数，须以 **Kani function contracts** 形式声明并证明函数契约（前置条件 / 后置条件 / 不变式）；普通 proof 经"已验证契约"（stub）调用内核，避免逐条重复建模；**契约或内核实现变更须触发相关 proof 重验**。
+- 诚实口径：契约证明仍属 `bounded_model` 量化范围，**不得**升格为"对所有输入"，不改变 L2 有界结论。
+- a. 验收条件：契约经 `#[kani::proof_for_contract]` 证成、plain proof 以已验证契约引用；篡改被契约覆盖的函数实现 → 契约证明红；`quantification.scope` 仍标 `bounded_model`。
+
+**R-PERC-6 panic / 溢出证明义务（PO）清单与合取纪律** `[适配 · 来自 overflow-checks 纪律]` → 映射 11.8（新增）
+- 系统须建立**panic/溢出证明义务（PO）清单**：对每个可能 panic、或在部署关闭 `overflow-checks` 时可能发生 unchecked 整数回绕（wrap）的函数，**单列** no-panic / no-wrap 证明义务并逐项给出证据。
+- **条件性结论**（"若函数正常返回，则性质 P 成立"）**必须与对应 PO（"函数必正常返回 / 不回绕"）合取**，才可宣称 P 成立；只证了"if it returns" 而未证 PO 的，不得对外表述为无条件成立。
+- a. 验收条件：PO 清单覆盖全部潜在 panic / unchecked 算术点；任一 PO 无证据 → 依赖它的结论降级为条件性；构造溢出/panic 输入 → 对应 PO 红或结论被标条件性。
+
+**R-PERC-7 逐函数变更检测与证明复用（可选 · 效率）** `[适配 · 来自 changed_fns]` → 映射 12.5（补强·可选）
+- 在 `source_hash` 整份校验之上，系统**可选**提供**函数级变更检测**：仅当函数签名、实现与依赖类型**逐函数比对未变**时，其旧证明可复用；**入口类型 / 契约变更**须"重新建立"该证明。**fail-closed**：无法确定"未变"即按"已变"处理（保守重录）。
+- 诚实口径：此项仅为**避免全量重跑的成本优化**，非正确性必需；`source_hash` 全量保守已保证"变了就重证、绝不误用旧证明"。
+- a. 验收条件：改动无关函数 → 其证明可复用、相关函数证明重验；改动入口类型 → 依赖证明全部标"需重建"；无法判定 → 保守重录。
+
+**R-PERC-8 跨端 ABI/错误码共享 fixture（由 Rust 单一源导出）** `[适配 · 来自 ABI fixtures]` → 映射 20.2（补强·可选）、9.x
+- 三态判定、错误码、封签规范字节的**共享 fixture 须由 Rust 判定核心单一源导出**（而非前端/外部语言生成），供 CLI/MCP/Web(WASM)/HTTP/SDK 逐字节对账，作为跨端 ABI 一致性固件。
+- 前端仍为**纯壳**，只消费/渲染 fixture 对账结果，**不得自行生成 fixture**。
+- a. 验收条件：各端对同一 fixture 的判定/错误码/封签逐字节一致；fixture 与核心不同步 → 门禁红；页内无业务算法（不生成 fixture）。
+
+### 5.14.3 拒绝项与理由（含红线依据）
+
+**X-PERC-1 拒绝：引入第三方 fuzz 工具链（`--features fuzz`：cargo-fuzz / libfuzzer / honggfuzz / proptest / arbitrary 等重依赖）**（来自 percolator `--features fuzz`）
+- 理由：①多数需 **nightly 工具链 / 外部二进制 / 额外构建面**，**破坏红线①断网可 build + 可编 WASM**；②与用户明确约束「不引 fuzz/属性测试若需重依赖，用现有 nextest/零依赖属性」冲突；③factseal 已用**零依赖手写固定种子 fuzz + 参考模型差分**（`reference_model.rs`：T01 边界域 400 组合、T02 固定种子 30000 次、T03 白名单 2^5 全子集、property_tests 10000 例）达同等"discharge 宽算术/helper 假设"的目的。**只借方法论，不引工具**。
+
+**X-PERC-2 拒绝：引入 Aristotle 云证明服务 / AnTT / Rattle 工具链**（来自 percolator/percolator-antt 工具链）
+- 理由：外部**云服务**与外部**证明检查器**（多为构建期/联网获取）破坏红线①「断网可 build」，且把"证明可信基"外扩到不可自持的第三方；factseal 已用 **Lean + Kani（本地）** 达成"无公理机器可复核"的同等目标（与 §5.12 X、§5.13 X-SVM-1 一致）。**只借其证明工程化方法论与结构，不引其工具/服务**。
+
+**X-PERC-3 拒绝（子项）：把 TS 客户端作为 ABI fixture 的权威生成源**（来自 percolator 的 TS 生成 fixtures）
+- 理由：factseal 前端为 **WASM 纯壳、无独立 TS 业务客户端**（红线④ + 用户偏好"逻辑全 Rust、前端只调用"）；ABI fixture 的权威源须为 **Rust 核心**（见 R-PERC-8），引入 TS 生成链属过度设计且引入第二实现偏差源。跨端一致性以 Rust 单源导出的 fixture + 三端 e2e 逐字节覆盖。
+
+### 5.14.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| percolator / percolator-antt 方法论 | 现有对应能力（已移植，事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| proof_ledger 逐条台账 + 证据类型 kind | `proofs/ledger.tsv`（K01–K12 Kani、L01–L11 Lean、P01 parity、T01–T17 test、G01–G08 gate），kind ∈ kani/lean/parity/test/gate | 12.x、19.4 | **已移植，勿重造**（C1 台账部分） |
+| `kani-list.json` 证明资产清单（按文件登记 harness + kani 版本） | `crates/core/kani-list.json`，`proof_check.py` 强制「源码↔清单↔台账」三方一致 | 11.x、12.x | 已移植，勿重造 |
+| 逐条隔离 runner + 结果 TSV（`isolated_runner/contracts_runner`） | `scripts/kani.sh`（隔离运行 / 单条超时预算 / 孤儿清理 / 结果落 `proofs/kani_results.tsv` / PASS 跳过） | 11.4、12.x | 已移植，勿重造 |
+| `slop_check.py` 反注水门禁 | `scripts/proof_check.py`（承诺↔证据↔源码三方 + no `sorry`/`admit` + 7 变异体 `--selftest`） | 12.2、12.4 | 已移植，勿重造 |
+| User Promises（percolator-antt） | `docs/PROMISES.md` + `proofs/promises.tsv`（四层证据 PROVED/TESTED/HEURISTIC/ASSUMED） | 12.x、5.7 | 已移植，勿重造 |
+| 无洞/无未登记公理一键门禁（svm-antt） | `scripts/proof_honesty.sh` + `proof-manifest.json`（`allowed_axioms`/`allowed_trusted_extensions`） | 12.8 | **已完成**（§5.13） |
+| 证明链分层 / 量化范围（svm-antt） | `docs/PROOF_CHAIN.md` + `ProofReceipt.proof_chain[]`（L0–L6 + `quantification`） | 12.7 | **已完成**（§5.13） |
+| 证明↔策略版本/规则组合绑定（svm-antt） | `ProofReceipt.rule_set_hash/manifest_hash/proof_tool_version` + evidence stale 6 项校验 | 12.1/12.5/5.3 | **已完成**（§5.13） |
+| 属性测试 / 差分 discharge 宽算术与 helpers | `reference_model.rs`（T01 400 组合、T02 固定种子 fuzz 30000、T03 2^5 全子集）+ `property_tests.rs`（T12） | 19.4、T01/T02/T12 | **已覆盖**（C4 主体） |
+| 跨端一致性固件（类比 ABI fixtures） | 三端 e2e 逐字节（`scripts/e2e_parity.js`）+ golden + `storage_parity.sh`（SQLite/PG） | 20.2、1A.9、23.x | **已覆盖（类比）**（C8 主体） |
+| trusted base / not-modeled 显式 | §4 TCB + §4.3 明确不覆盖 + receipt 三栏 + `simplifications[]` S1–S7 + `PROOF_CHAIN.md trusted_base[]` | §4、12.1、12.7 | **已覆盖**（C9） |
+| INTRACTABLE-TIER 概念（文字层） | `docs/KANI.md` §4 已声明 intractable 路径（canonical_op/format!/guard-* 等字符串/分配函数不进 Kani） | 12.10（结构化增补） | **部分已覆盖**（C3：缺机读登记，由 R-PERC-4 补齐） |
+
+### 5.14.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build）：R-PERC-1…8 全部落在**证据期/文档/门禁脚本**层，不进 `core`/`evidence` 运行时依赖；**拒绝**外部 fuzz 工具链（X-PERC-1）与 Aristotle/AnTT/Rattle 云服务/工具链（X-PERC-2）；R-PERC-5 的 function contracts 为 **Kani 内置特性、本地断网可 build**。→ 不破。
+- 红线②（三端同判定同封签）：本组只强化"证明工程化/诚实标注/复用"，不改 `core::decide`/`canonical_op`/`evidence` 语义；R-PERC-8 的 fixture 由 **Rust 单源导出**反而强化同源。→ 不破。
+- 红线③（封签唯一权威 / 零 panic）：R-PERC-6 的 PO 清单与合取纪律、R-PERC-5 的内核契约**强化**"零 panic / 无 wrap / 内核健壮"；脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：R-PERC-8 前端只消费/渲染、**不自生成 fixture**；**拒绝** TS 生成链（X-PERC-3）。→ 不破。
+- 红线⑤（fail-closed）：R-PERC-2 的 `UNVERIFIED` 即非通过、R-PERC-3 的 `GAP` 门禁红、R-PERC-7 的"无法判定即重录"、门禁失败即阻断，全部 fail-closed，无"默认放行/默认通过"路径。→ 不破且增强。
+- 红线⑥（诚实边界）：**本组核心即强化红线⑥**——进度路线图不虚增、`UNVERIFIED`/`INTRACTABLE`/`gapped-not-proved` 显式、PO 合取防"条件当无条件"、量化范围不夸大，使"证了什么/证不了什么/假设了什么"可机器核对。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **C5 function contracts 迁移粒度**：把现有 12 条 plain proof **全改**契约式，还是**仅对高频复用内核**（`decide_code`/`decide_with_cap_code`）先契约化、其余保留 plain？**推荐后者**（先内核两函数契约化，逐步收敛，风险最小）。
+2. **C6 overflow-checks 口径前提**：需先核对 factseal 的 release/部署 profile **是否关闭 `overflow-checks`**——若关闭，则 PO 清单为**硬需求**；若开启，则仅保留 no-panic 断言、no-wrap PO 可精简。**推荐先核对 `Cargo.toml` profile 再定强度**。
+3. **C2 可达性/覆盖报告工具形态**：自写**零依赖 python**（解析 Kani 输出 / grep harness 覆盖）产出最小 gap map，还是接入 `cargo-llvm-cov` 等覆盖工具？**推荐零依赖自写最小版**（不引重依赖，守红线①）。
+4. **C3 gap 登记归属**：并入 `simplifications[]`（加 `tier: intractable` 字段）还是**独立 `gaps[]`**？**推荐独立 gap 登记（11.7 gap map + 12.10 receipt `gaps[]`）**，与 simplifications 分栏、语义更清晰。
+5. **C7 逐函数变更检测是否现在做**：现 `source_hash` 全量保守**已保证正确性**，逐函数精化仅为**省重证成本**但增维护面。**推荐先做 R-PERC-1/2/3/4/6（诚实强化优先），C7 视重证耗时再决定**。
+6. **C8 fixture 是否需要多语言导出**：仅**内部三端对账**用 fixture，还是为将来 SDK 预生成多语言 fixture？**推荐先内部三端 fixture，不预设多语言生成链**（避免过度设计）。
+
+---
+
 # 6. 核心能力
 
 > 本章按业务功能模块组织。每模块标题后标状态：`[P0 已实现]` 为基线；`[P1]`…`[P5]` 为增量。业务规则用规范用语 + 验收条件（触发场景 → 预期行为）。
