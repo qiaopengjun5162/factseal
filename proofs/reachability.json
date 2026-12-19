@@ -1,9 +1,10 @@
 {
-  "public_fns": 27,
+  "public_fns": 28,
   "referenced": 9,
-  "unreferenced_count": 18,
+  "unreferenced_count": 19,
   "unreferenced": [
     "check_file",
+    "check_from",
     "check_with_rules",
     "decide_with_policy",
     "decision_tag",
