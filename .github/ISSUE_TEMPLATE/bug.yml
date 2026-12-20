@@ -1,0 +1,43 @@
+name: Bug 报告
+description: 报告可复现的问题（请先脱敏）
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 请勿贴真实密钥/凭据/个人隐私（PII）；必要时务必脱敏。
+        > 先看 [FAQ](../../docs/FAQ.md) 与 [TROUBLESHOOTING](../../docs/TROUBLESHOOTING.md)。
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 实际发生了什么（报错原文/截图文字）
+    validations:
+      required: true
+  - type: textarea
+    id: expect
+    attributes:
+      label: 期望
+      description: 你期望的正确行为
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 命令、输入、版本、部署方式（SQLite/PostgreSQL、是否 TLS）
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      placeholder: 版本/commit、OS、Rust/Node 版本、后端
+  - type: checkboxes
+    id: redact
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已确认内容不含密钥/凭据/PII，敏感信息已脱敏
+          required: true

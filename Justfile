@@ -36,6 +36,9 @@ proof-selftest:
 proof-status:
 	cargo run -q -p factseal-xtask -- proof-check --write-readme
 
+experience-index:
+	cargo run -q -p factseal-xtask -- experience-index --write
+
 # Lean：编译独立规格 + 生成穷举对账表
 lean-build:
 	cd lean && lake build
@@ -141,4 +144,8 @@ install-hooks:
 # 门禁自检：钩子安装状态 + gates.toml 清单同源（19.8）
 doctor:
 	@echo "core.hooksPath=$(git config --get core.hooksPath || echo '<未设置>')"
+	@command -v cargo >/dev/null && echo "cargo: $(cargo --version)" || echo "cargo: 缺失（安装 Rust 工具链）"
+	@command -v node >/dev/null && echo "node: $(node --version)" || echo "node: 缺失（安装 Node 18+；Web 测试需要）"
+	@test -f web/pkg/factseal_web_wasm_bg.wasm && echo "wasm: web/pkg 就绪" || echo "wasm: 缺失（运行 just wasm）"
+	@test -f web/integrity.json && echo "integrity: 就绪" || echo "integrity: 缺失（运行 bash scripts/gen_integrity.sh）"
 	@cargo run -q -p factseal-xtask -- gates --list

@@ -3401,6 +3401,211 @@ fn collect_lean_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+// ---------------- experience-index（经验库索引生成/校验） ----------------
+
+/// 递归收集经验条目（排除 index.md 与以 '.' 开头的模板）。
+fn collect_experience_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if p.is_dir() {
+            collect_experience_files(&p, out);
+        } else if name.ends_with(".md") && name != "index.md" && !name.starts_with('.') {
+            out.push(p);
+        }
+    }
+}
+
+fn fm_value<'a>(fm: &'a str, key: &str) -> Option<&'a str> {
+    fm.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        if k.trim() == key {
+            Some(v.trim())
+        } else {
+            None
+        }
+    })
+}
+
+fn parse_arr(v: &str) -> Vec<String> {
+    let t = v.trim().trim_start_matches('[').trim_end_matches(']');
+    t.split(',')
+        .map(|x| x.trim().trim_matches('"').trim_matches('\'').to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
+}
+
+struct ExpEntry {
+    title: String,
+    category: String,
+    keywords: Vec<String>,
+    severity: String,
+    tier: String,
+    rel: String,
+}
+
+fn render_experience_index(root: &Path, entries: &[ExpEntry]) -> String {
+    use std::collections::BTreeMap;
+    let mut by_cat: BTreeMap<String, Vec<&ExpEntry>> = BTreeMap::new();
+    for e in entries {
+        by_cat.entry(e.category.clone()).or_default().push(e);
+    }
+    let mut out = String::new();
+    out.push_str("# 工程经验索引（自动生成）\n\n");
+    out.push_str("> 由 `factseal-xtask experience-index --write` 生成，**请勿手工修改**；改条目后重跑本命令。\n");
+    out.push_str(&format!(
+        "> 条目总数：{}；分类数：{}。\n",
+        entries.len(),
+        by_cat.len()
+    ));
+    out.push_str("> 新增条目：`.codeartsdoer/experience-reuse/experiences/<category>/<date>-<slug>.md`，frontmatter 参考 `.template.md`。\n\n");
+    out.push_str("## 分类统计\n\n| 分类 | 条目数 |\n|---|---|\n");
+    for (cat, v) in &by_cat {
+        out.push_str(&format!("| {cat} | {} |\n", v.len()));
+    }
+    out.push('\n');
+    for (cat, v) in &by_cat {
+        out.push_str(&format!("## {cat}\n\n"));
+        for e in v {
+            let kw = if e.keywords.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "｜关键词：{}",
+                    e.keywords
+                        .iter()
+                        .take(4)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("、")
+                )
+            };
+            let sev = if e.severity.is_empty() {
+                String::new()
+            } else {
+                format!("｜severity：{}", e.severity)
+            };
+            let tier = if e.tier.is_empty() {
+                String::new()
+            } else {
+                format!("｜tier：{}", e.tier)
+            };
+            out.push_str(&format!(
+                "- [{}](../{}){}{}{}\n",
+                e.title, e.rel, kw, sev, tier
+            ));
+        }
+        out.push('\n');
+    }
+    out.push_str("---\n\n");
+    out.push_str("## 常见报错 → 经验（反查）\n\n");
+    out.push_str("| 报错/现象 | 经验条目 |\n|---|---|\n");
+    out.push_str("| `sqlx` 与 `libsqlite3-sys` links 冲突 | build-env/2026-12-20-sqlx-rusqlite-libsqlite3-links-conflict |\n");
+    out.push_str("| WASM i64 / BigInt 传参错误 | 检索关键词「WASM」「i64」「BigInt」 |\n");
+    out.push_str(
+        "| 门禁/验收 fail-open（红却通过） | workflow/2026-12-20-ci-gate-why-red-still-merges |\n",
+    );
+    out.push_str("| 并行会话互相覆盖 / git add -A 卷入 | agent-ops/2026-12-20-parallel-agent-sessions-repo-conflict |\n");
+    out.push_str("| 进度口径不一致（tasks 100% ≠ 可发布） | workflow/2026-12-20-progress-metric-single-source-of-truth |\n\n");
+    out.push_str("> 使用：按关键词在本文搜索，或直接 `Grep` experiences 目录；条目正文含问题/根因/方案/验证。\n\n");
+    out.push_str("## 维护\n\n");
+    out.push_str("- 新增/修改条目后运行 `just experience-index`（= `factseal-xtask experience-index --write`）重生成。\n");
+    out.push_str("- CI/本地可用 `factseal-xtask experience-index --check` 检查索引是否陈旧（不一致即失败）。\n");
+    out.push_str("- 条目正文须含四要素：问题现象 / 根因 / 解决方案 / 验证方式；可选 `related_commits`、`related_files`、`verification`。\n\n");
+    out.push_str("## 条目模板（frontmatter 摘要）\n\n");
+    out.push_str("```yaml\ntitle: 一句话标题\ncategory: <目录名>\nnature: pitfall|pattern|decision\ncreated_at: YYYY-MM-DDTHH:MM:SS\ntags: [标签1, 标签2]\nkeywords: [关键词1, 关键词2]\nseverity: low|medium|high\ntier: S|A|B\n```\n");
+    out.push_str("\n> 正文四段：`Scenario` / `Key Signals` / `Essence` / `Approach`（含验证）。\n");
+    let _ = root;
+    out
+}
+
+fn experience_index_cmd(sub: &[String]) -> ExitCode {
+    let root = root();
+    let write = sub.iter().any(|s| s == "--write");
+    let check = sub.iter().any(|s| s == "--check") || !write;
+    let base = match sub
+        .iter()
+        .position(|s| s == "--root")
+        .and_then(|i| sub.get(i + 1))
+    {
+        Some(p) => PathBuf::from(p),
+        None => root.join(".codeartsdoer/experience-reuse/experiences"),
+    };
+    let mut files = Vec::new();
+    collect_experience_files(&base, &mut files);
+    files.sort();
+    let mut entries: Vec<ExpEntry> = Vec::new();
+    for f in &files {
+        let text = fs::read_to_string(f).unwrap_or_default();
+        let fm = if let Some(rest) = text.strip_prefix("---") {
+            match rest.find("\n---") {
+                Some(end) => &rest[..end],
+                None => "",
+            }
+        } else {
+            ""
+        };
+        if fm.is_empty() {
+            continue;
+        }
+        let title = fm_value(fm, "title").unwrap_or_default().to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let dir_name = f
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("misc");
+        let category = fm_value(fm, "category").unwrap_or(dir_name).to_string();
+        let keywords = fm_value(fm, "keywords").map(parse_arr).unwrap_or_default();
+        let severity = fm_value(fm, "severity").unwrap_or_default().to_string();
+        let tier = fm_value(fm, "tier").unwrap_or_default().to_string();
+        let rel = f
+            .strip_prefix(&root)
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|_| f.to_string_lossy().to_string());
+        entries.push(ExpEntry {
+            title,
+            category,
+            keywords,
+            severity,
+            tier,
+            rel,
+        });
+    }
+    let rendered = render_experience_index(&root, &entries);
+    let out_path = root.join("docs/EXPERIENCE.md");
+    if write {
+        if let Some(parent) = out_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Err(e) = fs::write(&out_path, &rendered) {
+            eprintln!("[FAIL] 写 {} 失败: {e}", out_path.display());
+            return ExitCode::FAILURE;
+        }
+        let cats: BTreeSet<String> = entries.iter().map(|e| e.category.clone()).collect();
+        println!(
+            "[experience-index] wrote {} (entries={}, categories={})",
+            out_path.display(),
+            entries.len(),
+            cats.len()
+        );
+        return ExitCode::SUCCESS;
+    }
+    let current = fs::read_to_string(&out_path).unwrap_or_default();
+    if check && current != rendered {
+        println!(
+            "[FAIL] docs/EXPERIENCE.md 陈旧或缺失（实际条目 {}）；运行 factseal-xtask experience-index --write",
+            entries.len()
+        );
+        return ExitCode::FAILURE;
+    }
+    println!("[ok] experience-index：{} 条目与索引一致", entries.len());
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -3426,9 +3631,10 @@ fn main() -> ExitCode {
         Some("md2docx") => md2docx_cmd(&args[2..]),
         Some("kani-harnesses") => kani_harnesses_cmd(&args[2..]),
         Some("axiom-scan") => axiom_scan_cmd(&args[2..]),
+        Some("experience-index") => experience_index_cmd(&args[2..]),
         _ => {
             eprintln!(
-                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze] | proof-check [--selftest|--write-readme] | md2docx <in.md> <out.docx> | kani-harnesses [--exclude-file <suffix>] | axiom-scan"
+                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze] | proof-check [--selftest|--write-readme] | md2docx <in.md> <out.docx> | kani-harnesses [--exclude-file <suffix>] | axiom-scan | experience-index [--write|--check] [--root <p>]"
             );
             ExitCode::from(2)
         }

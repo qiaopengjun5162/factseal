@@ -1,0 +1,44 @@
+name: 功能建议
+description: 提出新功能或改进
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 请描述真实场景与期望，不要贴敏感数据。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 场景
+      description: 谁在什么情况下遇到什么问题
+    validations:
+      required: true
+  - type: textarea
+    id: expect
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 当前绕行
+      description: 现在怎么凑合解决（若有）
+  - type: dropdown
+    id: role
+    attributes:
+      label: 影响角色
+      options:
+        - A1 Rust 开发者
+        - A2 DevOps/SRE
+        - A3 AI 平台/工具链
+        - B1 合规官/风控
+        - B2 业务/演示
+  - type: checkboxes
+    id: redact
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已确认内容不含密钥/凭据/PII
+          required: true
