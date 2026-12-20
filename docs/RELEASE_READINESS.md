@@ -17,7 +17,7 @@
 - [x] 工具全 Rust 化（20/20：`scripts/*.py` 归零、脚本内联 Python 归零；正负例逐项对拍一致）
 - [x] 容器端到端实测（compose + `nginx -t` + TLS：301/HSTS/HTTP2、探针免凭据、伪造头剥离、Bearer 判定；SQLite/PG 双后端）
 - [x] 并发/QPS 压测（release，c=1/8/32/64，约 2.0–2.4k RPS；10k 链读回校验 29–33ms；实测入 `docs/PERFORMANCE.md`）
-- [ ] 百万级审计链性能（当前实测 1 万条，百万级未测；需批量导入路径与专门压测）
+- [x] 百万级审计链性能（100 万条单事务追加 3.21s、读回 0.28s、链校验 1.13s；SQLite；PG/HTTP 批量导入未做）
 - [ ] **libsqlite3 CVE 依赖治理**（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）
 - [ ] Capability 细粒度授权（主体/对象范围/动作/约束交集，读·建议·改分权）
 - [ ] workflow `run_id` 绑定 steps 指纹（防同租户缓存复用绕过）

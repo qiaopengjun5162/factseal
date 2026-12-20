@@ -45,8 +45,8 @@
   ],
   "generated_at": "2026-12-20T06:16:15Z",
   "required_all_pass": true,
-  "source_hash": "f4e07c5699bf67db67f22cab21bc465e8524fea33fdf614c6e6a4f84c296adfc",
+  "source_hash": "c09fc6fb0157c7df67e75877de700372845d18f1f1f69f7748528872bd4ce487",
   "stale": true,
-  "test_count": 214,
+  "test_count": 216,
   "test_decrease_reason": "历史多轮重构合并重复实现/删除空 service/sdk.rs 模块使测试定义从峰值240降至214；#47以来测试定义0增0删，当前194 test+20 Kani全绿，功能覆盖不降(另由golden/e2e/proof-honesty门禁覆盖)"
 }

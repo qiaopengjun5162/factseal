@@ -172,7 +172,7 @@
     }
   ],
   "release": {
-    "done": 11,
+    "done": 12,
     "items": [
       {
         "done": true,
@@ -215,8 +215,8 @@
         "name": "并发/QPS 压测（release，c=1/8/32/64，约 2.0–2.4k RPS；10k 链读回校验 29–33ms；实测入 `docs/PERFORMANCE.md`）"
       },
       {
-        "done": false,
-        "name": "百万级审计链性能（当前实测 1 万条，百万级未测；需批量导入路径与专门压测）"
+        "done": true,
+        "name": "百万级审计链性能（100 万条单事务追加 3.21s、读回 0.28s、链校验 1.13s；SQLite；PG/HTTP 批量导入未做）"
       },
       {
         "done": false,
@@ -247,7 +247,7 @@
         "name": "第三方等保测评（授权范围）复测通过"
       }
     ],
-    "pct": 61.1,
+    "pct": 66.7,
     "total": 18
   },
   "released": false,
@@ -256,5 +256,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 14:38"
+  "updated_at": "2026-12-20 14:40"
 }

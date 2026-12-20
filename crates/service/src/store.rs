@@ -92,6 +92,41 @@ impl AuditStore {
         })
     }
 
+    /// 批量追加（单事务）：按顺序接链、一次提交；语义与逐条 `append` 等价。
+    /// 用于回填/迁移/规模压测（避免逐条 fsync 把吞吐压到个位数）。
+    pub fn append_many(
+        &self,
+        actions: &[String],
+        tenant: &str,
+    ) -> Result<Vec<AuditEntry>, StoreError> {
+        let (mut seq, mut prev) = self.head_of(tenant)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let mut out = Vec::with_capacity(actions.len());
+        {
+            let mut st = tx.prepare(
+                "INSERT INTO audit(tenant,seq,prev_seal,action,seal,created_at)
+                 VALUES(?1,?2,?3,?4,?5,datetime('now'))",
+            )?;
+            for action in actions {
+                let action = redact(action);
+                seq = seq
+                    .checked_add(1)
+                    .ok_or_else(|| StoreError::Internal("audit seq 溢出".into()))?;
+                let seal = chain::entry_seal(seq, &prev, &action);
+                st.execute(params![tenant, seq as i64, &prev, &action, &seal])?;
+                out.push(AuditEntry {
+                    seq,
+                    prev_seal: prev,
+                    action: action.to_string(),
+                    seal: seal.clone(),
+                });
+                prev = seal;
+            }
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
     /// 某租户链头（seq + seal）；空链返回 (0, GENESIS)。
     pub fn head_of(&self, tenant: &str) -> Result<(u32, String), StoreError> {
         let mut st = self
@@ -376,6 +411,20 @@ mod tests {
         let (seq, seal) = s.head_of("default").unwrap();
         assert_eq!(seq, 2);
         assert_eq!(seal.len(), 64);
+    }
+
+    #[test]
+    fn append_many_matches_sequential_semantics() {
+        let s = AuditStore::open_in_memory().unwrap();
+        let actions: Vec<String> = (1..=5).map(|i| format!("op {i}")).collect();
+        let batch = s.append_many(&actions, "t").unwrap();
+        assert_eq!(batch.len(), 5);
+        assert_eq!(batch[4].seq, 5);
+        assert!(s.verify("t").is_ok());
+        let one = s.append("op 6", "t").unwrap();
+        assert_eq!(one.seq, 6);
+        assert_eq!(one.prev_seal, batch[4].seal);
+        assert_eq!(s.all_by_tenant("t").unwrap().len(), 6);
     }
 
     #[test]
