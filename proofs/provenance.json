@@ -2,8 +2,8 @@
   "artifact": "dist/factseal",
   "artifact_sha256": "0f4daa4fac850bf7f0b07615e906980e615d60f6e9a5ba281523f967f495ab15",
   "cargo_lock": "1710af6b6fc3301a23735cc24294f6f168dfd39292d768f09cad00043ae5bfaf",
-  "commit": "29b35854dfa1a4bb3ef4d0ac662cffe8da8f14a2",
-  "receipt_source_hash": "7130f8d5460a4825bdcae877546d1c710573d00a168ebdd0c7215cebeded92fe",
+  "commit": "896a24fea87cf77ae192e2ed2ffcc8fac619d052",
+  "receipt_source_hash": "5f80e7b9e17340d7467f3e395feaa45da5f6eb41dd0fb1a46b9fbc286cbe08ad",
   "registry_digest": "8e8b8d735281eaa57e8c0b39c55da178e489a083fd23ca7347213b21e3a4e86d",
   "toolchain": {
     "lean": "leanprover/lean4:v4.27.0",

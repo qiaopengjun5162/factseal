@@ -137,6 +137,11 @@
       "direction": "both",
       "id": "P27",
       "strength": "model"
+    },
+    {
+      "direction": "forward",
+      "id": "P28",
+      "strength": "tested"
     }
   ],
   "proof_chain": [
@@ -231,7 +236,7 @@
     "kani": "0.68.0",
     "lean": "leanprover/lean4:v4.27.0"
   },
-  "rule_set_hash": "c6e288f39e5b251eafa18cfa492b518965f262e3bffdca956fed4dfb1c45adb9",
+  "rule_set_hash": "7288405819a8e56b497b5ddc9e5e5e9c792aafb5d3a28145e0017a8e0af2087f",
   "simplifications": [
     "单指令事务模型（one instruction per transaction）",
     "PDA 派生(SHA-256) 未建模（PDA 以 CPI 签名列表代替）",
@@ -241,5 +246,5 @@
     "L4/L5 为 golden/样例级验证，非穷举全称",
     "SHA-256 实现与 DB 引擎语义作为 trusted base"
   ],
-  "source_hash": "7130f8d5460a4825bdcae877546d1c710573d00a168ebdd0c7215cebeded92fe"
+  "source_hash": "5f80e7b9e17340d7467f3e395feaa45da5f6eb41dd0fb1a46b9fbc286cbe08ad"
 }
