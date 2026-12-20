@@ -12,6 +12,14 @@ import sys
 MAX_KB = 30000
 # 仅这些“源码/配置”扩展检查末尾换行；生成物/数据文件（.json/.txt/.csv/.html/.css）不强制。
 EOL_EXTS = (".rs", ".toml", ".sh", ".bash", ".yml", ".yaml", ".js", ".mjs", ".ts", ".md", ".just")
+# 二进制扩名直接按二进制处理，避免对 PDF/图片/归档等做文本卫生检查（其前段可能无 \x00）。
+BIN_EXTS = (
+    ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".webp", ".svgz",
+    ".zip", ".gz", ".tgz", ".tar", ".bz2", ".xz", ".7z",
+    ".wasm", ".woff", ".woff2", ".ttf", ".otf", ".eot",
+    ".mov", ".mp4", ".webm", ".mp3", ".wav", ".ogg",
+    ".exe", ".so", ".dylib", ".dll", ".bin", ".db", ".sqlite", ".sqlite3",
+)
 
 
 def git_files(args):
@@ -27,6 +35,8 @@ def select_files():
 
 
 def is_binary(path):
+    if path.lower().endswith(BIN_EXTS):
+        return True
     try:
         with open(path, "rb") as f:
             return b"\x00" in f.read(1024)
