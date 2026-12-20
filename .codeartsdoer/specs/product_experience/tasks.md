@@ -144,7 +144,7 @@ P2
 
 ### 组 10 · 动效/无障碍/移动端/双语（纯壳）
 
-- [ ] **PE-10.1 可选动效（纯 CSS 过渡 + prefers-reduced-motion 回退）**（P2）｜需求：R-PE-P2-01｜验收：M-09（功能不依赖动效）｜文件：`web/index.html`｜依赖：PE-5.2、PE-6.1｜预估：S：复用现有 `@keyframes`；`prefers-reduced-motion` 回退无动效；关闭动效功能完整；不引框架、不拉外部视频。Done：减少动效偏好下无动画且功能可用。
+- [x] **PE-10.1 可选动效（纯 CSS 过渡 + prefers-reduced-motion 回退）**（P2）｜需求：R-PE-P2-01｜验收：M-09（功能不依赖动效）｜文件：`web/index.html`｜依赖：PE-5.2、PE-6.1｜预估：S：复用现有 `@keyframes`；`prefers-reduced-motion` 回退无动效；关闭动效功能完整；不引框架、不拉外部视频。Done：减少动效偏好下无动画且功能可用。
 - [ ] **PE-10.2 无障碍与移动端（键盘可达/aria-label/对比度/窄屏）**（P2）｜需求：R-PE-P2-05｜验收：人工键盘走查｜文件：`web/index.html`｜依赖：PE-10.1｜预估：S：关键流程可纯键盘完成；按钮有 `aria-label`；对比度达标；窄屏可用。Done：键盘可完成「选场景→过闸门→看结论」。
 - [ ] **PE-10.3 引导/FAQ 中英双语一致（英文可分批但入口/命令/结论等价）**（P2）｜需求：R-PE-P2-05(Q8)｜验收：人工等价核对｜文件：`web/index.html`、`docs/FAQ.md`、`docs/PRODUCT.md`｜依赖：PE-5.1、PE-2.1、PE-2.3｜预估：M：关键引导与入口提供中英；英文与中文在入口/命令/结论等价。Done：抽取中英对应项无信息缺失/矛盾。
 
