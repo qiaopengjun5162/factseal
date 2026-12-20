@@ -114,8 +114,8 @@ P2
 
 ### 组 5 · 引导区 + 状态板/状态机（纯壳）
 
-- [ ] **PE-5.1 `web/index.html` 首屏「引导区」（这是什么/我该点哪/会看到什么）**（P1）｜需求：R-PE-P1-01｜验收：M-05（入口可达）｜文件：`web/index.html`｜依赖：无（与 PE-3.2 同文件协同）｜预估：M：加可收起引导层（`localStorage` 记忆已读，无存储降级每次显示、不报错），指向主操作「选场景→过闸门」与「▶ 自动演示」；纯静态文案+DOM，无业务算法。Done：首屏可见引导与主操作入口；可收起；无存储时不报错。
-- [ ] **PE-5.2 状态板与三态状态机（WASM loading/ready/failed；服务 off/on/unreachable）**（P1）｜需求：R-PE-P1-01、L3｜验收：降级态「已禁止操作」人工核对｜文件：`web/index.html`｜依赖：PE-5.1｜预估：M：把 `wasmChip/evChip/srvChip` 增强为状态板；**Failed/Degraded 显示「已禁止操作(fail-closed)」且反馈入口仍可用**；服务端模式标识清楚。Done：三态状态可区分；WASM 失败绝不显示放行；降级态反馈按钮可用。
+- [x] **PE-5.1 `web/index.html` 首屏「引导区」（这是什么/我该点哪/会看到什么）**（P1）｜需求：R-PE-P1-01｜验收：M-05（入口可达）｜文件：`web/index.html`｜依赖：无（与 PE-3.2 同文件协同）｜预估：M：加可收起引导层（`localStorage` 记忆已读，无存储降级每次显示、不报错），指向主操作「选场景→过闸门」与「▶ 自动演示」；纯静态文案+DOM，无业务算法。Done：首屏可见引导与主操作入口；可收起；无存储时不报错。
+- [x] **PE-5.2 状态板与三态状态机（WASM loading/ready/failed；服务 off/on/unreachable）**（P1）｜需求：R-PE-P1-01、L3｜验收：降级态「已禁止操作」人工核对｜文件：`web/index.html`｜依赖：PE-5.1｜预估：M：把 `wasmChip/evChip/srvChip` 增强为状态板；**Failed/Degraded 显示「已禁止操作(fail-closed)」且反馈入口仍可用**；服务端模式标识清楚。Done：三态状态可区分；WASM 失败绝不显示放行；降级态反馈按钮可用。
 
 ### 组 6 · 三态可视化 + 纯壳断言（纯壳）
 

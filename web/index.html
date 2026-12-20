@@ -19,6 +19,13 @@
   .chip{font-size:12px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);color:var(--mut);background:rgba(255,255,255,.02)}
   .chip.ok{color:#c7f9d8;border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.1)}
   .chip.acc{color:#dfe0ff;border-color:rgba(99,102,241,.4);background:rgba(99,102,241,.12)}
+  .guide{margin-top:16px;padding:16px 18px;border:1px solid rgba(99,102,241,.28);border-radius:16px;background:linear-gradient(110deg,rgba(99,102,241,.13),rgba(168,85,247,.07));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
+  .guide h2{font-size:16px;margin:0 0 4px}.guide p{margin:0;color:var(--mut)}
+  .guide-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.guide-step{padding:5px 9px;border-radius:999px;background:rgba(255,255,255,.06);color:#dfe0ff;font-size:12px}
+  .guide-close{border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.04);color:var(--fg);padding:8px 11px;cursor:pointer;font:inherit}
+  .statusboard{grid-column:span 12;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+  .statusitem{padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:flex;gap:11px;align-items:flex-start}
+  .statusicon{font-size:17px;line-height:1.2;width:22px;text-align:center}.statusitem h3{font-size:12px;margin:0 0 2px}.statusitem p{font-size:12px;color:var(--mut);margin:0}.statusitem.good{border-color:rgba(34,197,94,.35)}.statusitem.bad{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.08)}.statusitem.warn{border-color:rgba(234,179,8,.4);background:rgba(234,179,8,.06)}
   .hero{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;margin-top:16px}
   .card{position:relative;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;backdrop-filter:blur(16px);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 30px 60px -30px rgba(0,0,0,.9)}
   .scroll{grid-column:span 7} .invoice{grid-column:span 5} .tabs{grid-column:span 12}
@@ -72,7 +79,7 @@
   .proofgrid .pg span{color:var(--mut);font-size:12px}
   .cmdline{margin-top:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--mut);border-top:1px dashed var(--line);padding-top:10px}
   .cmdline b{color:#c9caff}
-  @media(max-width:900px){.proofgrid{grid-template-columns:1fr 1fr}}{.scroll,.invoice{grid-column:span 12}.cols3{grid-template-columns:1fr}}
+  @media(max-width:900px){.proofgrid{grid-template-columns:1fr 1fr}.statusboard{grid-template-columns:1fr 1fr}}@media(max-width:620px){.guide{grid-template-columns:1fr}.statusboard{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -81,9 +88,18 @@
     <div class="brand"><div class="mark">鉴</div><div><h1>鉴真 · 合规闸门</h1><div class="s">AI 动手前先过闸门 · 违规当场拦 · 每次开一张能自己验的发票</div></div></div>
     <div class="chips"><a class="chip acc" style="text-decoration:none" href="./timeline.html">活动时间线</a><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip" id="srvChip" style="cursor:pointer">服务端模式: 关</span><span class="chip">CLI = MCP = Web 同源</span><button class="chip" id="diagBtn" style="cursor:pointer">复制诊断</button></div>
   </header>
+  <section class="guide" id="guide" aria-label="快速上手引导">
+    <div><h2>先看一眼：鉴真会在 AI 动手前拦住高风险操作</h2><p>选一个场景，点击「过闸门」，你会看到三态结论、命中原因和可复核发票。</p><div class="guide-steps"><span class="guide-step">1 · 选场景</span><span class="guide-step">2 · 过闸门</span><span class="guide-step">3 · 看结论与发票</span></div></div>
+    <button class="guide-close" id="guideClose" type="button">知道了，收起</button>
+  </section>
   <pre id="diagOut" class="gout" hidden style="margin:0 0 12px;white-space:pre-wrap;font-size:12px"></pre>
 
   <main class="hero">
+    <section class="statusboard" aria-label="运行状态">
+      <div class="statusitem warn" id="wasmStatus"><div class="statusicon" aria-hidden="true">◌</div><div><h3>WASM 判定内核</h3><p>正在加载，加载完成前禁止操作</p></div></div>
+      <div class="statusitem good" id="serverStatus"><div class="statusicon" aria-hidden="true">○</div><div><h3>服务端连接</h3><p id="serverStatusText">本地 WASM 模式；可按顶部按钮切换</p></div></div>
+      <div class="statusitem good" id="feedbackStatus"><div class="statusicon" aria-hidden="true">↗</div><div><h3>反馈入口</h3><p>复制诊断按钮始终可用，不上传数据</p></div></div>
+    </section>
     <section class="card scroll">
       <p class="eyebrow">① AI 想干什么？</p>
       <div class="scenarios" id="scenarios"></div>
@@ -181,13 +197,24 @@ function renderScenarios() {
   });
   $("narr").textContent = SCEN[cur].nl;
 }
+function setWasmStatus(kind, text, icon) {
+  const el = $("wasmStatus"); el.className = "statusitem " + kind;
+  el.querySelector(".statusicon").textContent = icon; el.querySelector("p").textContent = text;
+}
+function setServerStatus(on) {
+  const el = $("serverStatus"); el.className = "statusitem " + (on ? "warn" : "good");
+  el.querySelector(".statusicon").textContent = on ? "↔" : "○";
+  $("serverStatusText").textContent = on ? "服务端模式已开启；不可达时保持复核态" : "本地 WASM 模式；可按顶部按钮切换";
+}
 async function boot() {
   try {
     await init(); ready = true; audit_reset();
+    setWasmStatus("good", "已就绪，判定由 Rust/WASM 执行", "✓");
     $("wasmChip").textContent = "WASM · 就绪";
     $("run").disabled = false; $("run").textContent = "过闸门";
   } catch (e) {
     lastError = "WASM 加载失败";
+    setWasmStatus("bad", "加载失败，已禁止操作（fail-closed）", "!");
     $("wasmChip").textContent = "WASM · 加载失败（fail-closed）";
     const r = $("result"); r.className = "block"; r.textContent = "WASM 加载失败：安全闸门不可用，已禁止操作（fail-closed）";
   }
@@ -271,6 +298,7 @@ async function refreshAudit() {
 
 $("srvChip").onclick = () => {
   serverMode = !serverMode;
+  setServerStatus(serverMode);
   $("srvChip").textContent = "服务端模式: " + (serverMode ? "开" : "关");
   $("srvChip").className = "chip" + (serverMode ? " acc" : "");
   if (serverMode) refreshAudit();
@@ -353,6 +381,13 @@ $("diagBtn").onclick = async () => {
   catch { $("diagBtn").textContent = "复制失败，请手动选择"; }
 };
 
+try {
+  if (localStorage.getItem("factseal-guide-dismissed") === "1") $("guide").hidden = true;
+} catch { /* 隐私模式或存储禁用时保持引导可见 */ }
+$("guideClose").onclick = () => {
+  $("guide").hidden = true;
+  try { localStorage.setItem("factseal-guide-dismissed", "1"); } catch { /* 无存储时仅本次收起 */ }
+};
 renderScenarios(); loadEvidence(); boot();
 </script>
 </body></html>
