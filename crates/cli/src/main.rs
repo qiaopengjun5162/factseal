@@ -47,7 +47,7 @@ fn main() -> ExitCode {
         Some("guard-file") => cmd_guard_file(&args[1..]),
         Some("integrate") => cmd_integrate(&args[1..]),
         Some("demo") => cmd_demo(),
-        Some("proof") => cmd_proof(),
+        Some("proof") => cmd_proof(&args[1..]),
         Some("mcp") => {
             mcp::serve();
             ExitCode::SUCCESS
@@ -64,10 +64,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// 操作执行前的合规判定：AI 要动手前先问它，放行 / 拦截 / 待复核。
-fn cmd_decide(args: &[String]) -> ExitCode {
-    use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
-
+/// 解析 decide 参数：`<op> <金额元> [--pii] [--channel cli|mcp|web]`。
+fn parse_decide_args(args: &[String]) -> Result<(String, i64, bool, String), ExitCode> {
     let mut op_type: Option<String> = None;
     let mut amount_yuan: i64 = 0;
     let mut pii = false;
@@ -82,7 +80,7 @@ fn cmd_decide(args: &[String]) -> ExitCode {
                     channel = v.clone();
                 } else {
                     eprintln!("--channel 需要一个值：cli | mcp | web");
-                    return ExitCode::from(2);
+                    return Err(ExitCode::from(2));
                 }
             }
             other => {
@@ -97,28 +95,28 @@ fn cmd_decide(args: &[String]) -> ExitCode {
                         }
                         Err(_) => {
                             eprintln!("金额需为整数（元）：{other}");
-                            return ExitCode::from(2);
+                            return Err(ExitCode::from(2));
                         }
                     }
                 }
             }
         }
     }
-    let Some(op_type) = op_type else {
-        eprintln!("decide 需要 <op_type> <金额元> [--pii] [--channel cli|mcp|web]");
-        return ExitCode::from(2);
-    };
+    match op_type {
+        Some(o) => Ok((o, amount_yuan, pii, channel)),
+        None => {
+            eprintln!("decide 需要 <op_type> <金额元> [--pii] [--channel cli|mcp|web]");
+            Err(ExitCode::from(2))
+        }
+    }
+}
 
-    let op = OperationRequest {
-        kind: OpKind::from_str(&op_type),
-        amount_cents: amount_yuan.saturating_mul(100),
-        contains_pii: pii,
-        channel,
-    };
-    let canon = factseal_core::gate::canonical_op(&op);
-    let seal = factseal_evidence::seal(canon.as_bytes()).0;
-    let decision = decide(&op);
-
+/// 打印判定并给出退出码（ALLOW=0 / REVIEW=3 / BLOCK=1）。
+fn print_decision(
+    op: &factseal_core::gate::OperationRequest,
+    decision: &factseal_core::gate::Decision,
+    seal: &str,
+) -> ExitCode {
     println!(
         "操作 {}  金额 {} 分  PII={}  渠道 {}",
         op.kind.as_str(),
@@ -127,55 +125,80 @@ fn cmd_decide(args: &[String]) -> ExitCode {
         op.channel
     );
     println!("封签 {}:{}", factseal_evidence::SEAL_ALGO_V1, seal);
-    match &decision {
-        Decision::Allow => {
+    match decision {
+        factseal_core::gate::Decision::Allow => {
             println!("决策 ALLOW  放行");
             ExitCode::SUCCESS
         }
-        Decision::Review(m) => {
+        factseal_core::gate::Decision::Review(m) => {
             println!("决策 REVIEW  待人工复核：{m}");
             ExitCode::from(3)
         }
-        Decision::Block(m) => {
+        factseal_core::gate::Decision::Block(m) => {
             println!("决策 BLOCK  已拦截：{m}");
             ExitCode::FAILURE
         }
     }
 }
 
-fn cmd_demo() -> ExitCode {
-    use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
-    use factseal_evidence::chain;
+/// 操作执行前的合规判定：AI 要动手前先问它，放行 / 拦截 / 待复核。
+fn cmd_decide(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
+    let (op_type, amount_yuan, pii, channel) = match parse_decide_args(args) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: amount_yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel,
+    };
+    let canon = canonical_op(&op);
+    let seal = factseal_evidence::seal(canon.as_bytes()).0;
+    let decision = decide(&op);
+    print_decision(&op, &decision, &seal)
+}
 
-    let ops = [
-        (OpKind::Refund, 500_000i64, false, "客户申请退款 5000 元"),
-        (OpKind::Refund, 5_000_000i64, false, "AI 发起退款 50000 元"),
-        (OpKind::Export, 0i64, true, "导出含身份证号的数据"),
-        (OpKind::Other, 0i64, false, "执行 rm -rf / 删库脚本"),
-    ];
-    println!("=== 鉴真·合规闸门 演示：AI 每次动手前先过闸门 ===\n");
+/// demo 的判定标签（带对齐空格，保持演示输出格式）。
+fn demo_tag(d: &factseal_core::gate::Decision) -> &'static str {
+    use factseal_core::gate::Decision;
+    match d {
+        Decision::Allow => "ALLOW ",
+        Decision::Block(_) => "BLOCK ",
+        Decision::Review(_) => "REVIEW",
+    }
+}
+
+/// 逐条过闸并追加审计链，返回审计日志。
+fn run_demo_ops(
+    ops: &[(factseal_core::gate::OpKind, i64, bool, &'static str)],
+) -> Vec<factseal_evidence::chain::AuditEntry> {
+    use factseal_core::gate::{decide, OperationRequest};
+    use factseal_evidence::chain;
     let mut log: Vec<chain::AuditEntry> = Vec::new();
     for (kind, cents, pii, desc) in ops {
         let op = OperationRequest {
-            kind,
-            amount_cents: cents,
-            contains_pii: pii,
+            kind: *kind,
+            amount_cents: *cents,
+            contains_pii: *pii,
             channel: "cli".into(),
         };
         let d = decide(&op);
-        let tag = match &d {
-            Decision::Allow => "ALLOW ",
-            Decision::Block(_) => "BLOCK ",
-            Decision::Review(_) => "REVIEW",
-        };
+        let tag = demo_tag(&d);
         println!("[{}] {} → {}", tag, desc, d);
         log = chain::append(
             &log,
             &format!("{} | {} -> {}", desc, kind.as_str(), tag.trim()),
         );
     }
+    log
+}
+
+/// 打印审计链（追加式，任一环被改即断）。
+fn print_audit_chain(log: &[factseal_evidence::chain::AuditEntry]) {
     println!("\n=== 审计链（追加式，前封签相接，任一环被改即断）===");
-    for e in &log {
+    for e in log {
         let head = if e.seal.len() >= 12 {
             &e.seal[..12]
         } else {
@@ -183,6 +206,20 @@ fn cmd_demo() -> ExitCode {
         };
         println!(" #{:<2} seal={}  {}", e.seq, head, e.action);
     }
+}
+
+fn cmd_demo() -> ExitCode {
+    use factseal_core::gate::OpKind;
+    use factseal_evidence::chain;
+    let ops = [
+        (OpKind::Refund, 500_000i64, false, "客户申请退款 5000 元"),
+        (OpKind::Refund, 5_000_000i64, false, "AI 发起退款 50000 元"),
+        (OpKind::Export, 0i64, true, "导出含身份证号的数据"),
+        (OpKind::Other, 0i64, false, "执行 rm -rf / 删库脚本"),
+    ];
+    println!("=== 鉴真·合规闸门 演示：AI 每次动手前先过闸门 ===\n");
+    let log = run_demo_ops(&ops);
+    print_audit_chain(&log);
     match chain::verify(&log) {
         Ok(()) => {
             println!("\n审计链校验: OK（{} 条，首尾封签相连，可复核）", log.len());
@@ -196,7 +233,23 @@ fn cmd_demo() -> ExitCode {
 }
 
 /// 展示离线证明结论（Lean 独立规格对账 + Kani 离线存档），不实时运行 Lean/Kani。
-fn cmd_proof() -> ExitCode {
+fn cmd_proof(args: &[String]) -> ExitCode {
+    if args.iter().any(|a| a == "--json") {
+        let p = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../proofs/proof-receipt.json"
+        );
+        return match std::fs::read_to_string(p) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("缺证明收据 {p}：{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
 
     fn tag(d: &Decision) -> &'static str {
@@ -282,10 +335,8 @@ fn cmd_proof() -> ExitCode {
     }
 }
 
-/// 判定收据（借鉴 google/anneal 的 receipt：把"已证明 / 依赖假设 / 不覆盖"分栏摊开）。
-fn cmd_receipt(args: &[String]) -> ExitCode {
-    use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
-
+/// 解析 receipt 参数：`<op> <金额元> [--pii] [--channel X]`。
+fn parse_receipt_args(args: &[String]) -> Result<(String, i64, bool, String), ExitCode> {
     let mut op_type: Option<String> = None;
     let mut amount_yuan: i64 = 0;
     let mut pii = false;
@@ -305,46 +356,35 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
                     op_type = Some(other.to_string());
                     pos = 1;
                 } else if pos == 1 {
-                    if let Ok(v) = other.parse::<i64>() {
-                        amount_yuan = v;
-                        pos = 2;
+                    match other.parse::<i64>() {
+                        Ok(v) => {
+                            amount_yuan = v;
+                            pos = 2;
+                        }
+                        Err(_) => {
+                            eprintln!("金额必须为整数：{other}");
+                            return Err(ExitCode::from(2));
+                        }
                     }
                 }
             }
         }
     }
-    let Some(op_type) = op_type else {
-        eprintln!("receipt 需要 <op_type> <金额元> [--pii]");
-        return ExitCode::from(2);
-    };
-    let op = OperationRequest {
-        kind: OpKind::from_str(&op_type),
-        amount_cents: amount_yuan.saturating_mul(100),
-        contains_pii: pii,
-        channel,
-    };
-    let canon = canonical_op(&op);
-    let seal = factseal_evidence::seal(canon.as_bytes()).0;
-    let d = decide(&op);
-    if args.iter().any(|a| a == "--json") {
-        let tag = match &d {
-            factseal_core::gate::Decision::Allow => "allow",
-            factseal_core::gate::Decision::Block(_) => "block",
-            factseal_core::gate::Decision::Review(_) => "review",
-        };
-        println!(
-            "{}",
-            factseal_core::receipt::receipt_json(
-                &op,
-                factseal_evidence::SEAL_ALGO_V1,
-                &seal,
-                tag,
-                &d.to_string()
-            )
-        );
-        return ExitCode::SUCCESS;
+    match op_type {
+        Some(o) => Ok((o, amount_yuan, pii, channel)),
+        None => {
+            eprintln!("receipt 需要 <op_type> <金额元> [--pii]");
+            Err(ExitCode::from(2))
+        }
     }
+}
 
+/// 人类可读收据：已机械验证 / 依赖假设 / 不覆盖 三栏（与 --json 收据同源信息）。
+fn print_receipt_human(
+    op: &factseal_core::gate::OperationRequest,
+    d: &factseal_core::gate::Decision,
+    seal: &str,
+) {
     println!("================ 判定收据 (Receipt) ================");
     println!(
         "操作: {}  {} 分  PII={}  渠道 {}",
@@ -373,6 +413,38 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
     println!("[不覆盖 · Not covered]");
     println!("  - 规则是否符合现实业务/法律（形式化不证，归人）");
     println!("  - 工具链(rustc / lean / kani / CBMC)自身缺陷");
+}
+
+/// 判定收据（借鉴 google/anneal 的 receipt：把"已证明 / 依赖假设 / 不覆盖"分栏摊开）。
+fn cmd_receipt(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
+    let (op_type, amount_yuan, pii, channel) = match parse_receipt_args(args) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: amount_yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel,
+    };
+    let canon = canonical_op(&op);
+    let seal = factseal_evidence::seal(canon.as_bytes()).0;
+    let d = decide(&op);
+    if args.iter().any(|a| a == "--json") {
+        println!(
+            "{}",
+            factseal_core::receipt::receipt_json(
+                &op,
+                factseal_evidence::SEAL_ALGO_V1,
+                &seal,
+                factseal_core::receipt::decision_tag(&d),
+                &d.to_string()
+            )
+        );
+        return ExitCode::SUCCESS;
+    }
+    print_receipt_human(&op, &d, &seal);
     ExitCode::SUCCESS
 }
 
@@ -401,29 +473,26 @@ fn cmd_guard_cmd(args: &[String]) -> ExitCode {
     }
 }
 
-/// 按策略文件判定（声明式 policy，借鉴 avakill）。
-fn cmd_decide_policy(args: &[String]) -> ExitCode {
-    use factseal_core::gate::{decide_with_policy, OpKind, OperationRequest};
-    use factseal_core::policy::Policy;
-    let Some(path) = args.first() else {
-        eprintln!("decide-policy <policy.toml> <op> <金额元> [--pii]");
-        return ExitCode::from(2);
-    };
+/// 读取并解析策略文件（保留原错误文案/退出码）。
+fn load_policy(path: &str) -> Result<factseal_core::policy::Policy, ExitCode> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("读策略失败 {path}: {e}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
-    let policy = match Policy::parse(&text) {
-        Ok(p) => p,
+    match factseal_core::policy::Policy::parse(&text) {
+        Ok(p) => Ok(p),
         Err(e) => {
             eprintln!("策略解析失败: {e}");
-            return ExitCode::from(2);
+            Err(ExitCode::from(2))
         }
-    };
-    let rest = &args[1..];
+    }
+}
+
+/// 解析策略判定的操作参数：`<op> <金额元> [--pii]`。
+fn parse_policy_op_args(rest: &[String]) -> Result<(String, i64, bool), ExitCode> {
     let mut op_type: Option<String> = None;
     let mut yuan: i64 = 0;
     let mut pii = false;
@@ -444,21 +513,26 @@ fn cmd_decide_policy(args: &[String]) -> ExitCode {
             }
         }
     }
-    let Some(op_type) = op_type else {
-        eprintln!("缺 <op>");
-        return ExitCode::from(2);
-    };
-    let op = OperationRequest {
-        kind: OpKind::from_str(&op_type),
-        amount_cents: yuan.saturating_mul(100),
-        contains_pii: pii,
-        channel: "cli".into(),
-    };
+    match op_type {
+        Some(o) => Ok((o, yuan, pii)),
+        None => {
+            eprintln!("缺 <op>");
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
+/// 打印策略判定并给出退出码。
+fn print_policy_decision(
+    path: &str,
+    policy: &factseal_core::policy::Policy,
+    op: &factseal_core::gate::OperationRequest,
+) -> ExitCode {
     println!(
         "策略: {}（退款上限 {} 分；白名单 {:?}）",
         path, policy.refund_cap_cents, policy.allowed_ops
     );
-    match decide_with_policy(&op, &policy) {
+    match factseal_core::gate::decide_with_policy(op, policy) {
         factseal_core::gate::Decision::Allow => {
             println!("判定 ALLOW  放行");
             ExitCode::SUCCESS
@@ -472,6 +546,30 @@ fn cmd_decide_policy(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// 按策略文件判定（声明式 policy，借鉴 avakill）。
+fn cmd_decide_policy(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{OpKind, OperationRequest};
+    let Some(path) = args.first() else {
+        eprintln!("decide-policy <policy.toml> <op> <金额元> [--pii]");
+        return ExitCode::from(2);
+    };
+    let policy = match load_policy(path) {
+        Ok(p) => p,
+        Err(code) => return code,
+    };
+    let (op_type, yuan, pii) = match parse_policy_op_args(&args[1..]) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel: "cli".into(),
+    };
+    print_policy_decision(path, &policy, &op)
 }
 
 /// 跨工具数据流检测（借鉴 invariant）。

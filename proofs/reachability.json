@@ -1,0 +1,33 @@
+{
+  "public_fns": 35,
+  "referenced": 10,
+  "unreferenced_count": 25,
+  "unreferenced": [
+    "b64_output_len_checked",
+    "can_only_tighten",
+    "check_file",
+    "check_from",
+    "check_with_rules",
+    "decide_with_policy",
+    "decision_tag",
+    "default_audit_rules",
+    "default_rules",
+    "deobfuscate_bounded",
+    "embedded",
+    "has_metadata",
+    "hex_output_len_checked",
+    "is_allow",
+    "is_block",
+    "is_review",
+    "merge_code",
+    "parse",
+    "parse_rules",
+    "receipt_json",
+    "redact",
+    "redact_url",
+    "run_audit",
+    "strip_metadata",
+    "transition"
+  ],
+  "note": "启发式：源码 pub fn 名是否出现在 harness 名或 ledger 文本中；仅作可达性线索，非精确调用图"
+}

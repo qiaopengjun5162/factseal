@@ -60,6 +60,15 @@ impl AuditStore {
                 created_at TEXT NOT NULL,
                 PRIMARY KEY(tenant, workflow_run_id)
             );
+            CREATE TABLE IF NOT EXISTS config(
+                tenant TEXT NOT NULL,
+                key TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                value TEXT NOT NULL,
+                updated_by TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(tenant, key, version)
+            );
             CREATE INDEX IF NOT EXISTS idx_audit_tenant_created ON audit(tenant, created_at);",
         )?;
         Ok(())
@@ -241,6 +250,107 @@ impl AuditStore {
     }
 }
 
+impl AuditStore {
+    /// 追加一个配置版本（按租户+键独立递增），返回版本号。
+    pub fn save_config(
+        &self,
+        tenant: &str,
+        key: &str,
+        value: &str,
+        updated_by: &str,
+    ) -> Result<u32, StoreError> {
+        let next: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(version),0)+1 FROM config WHERE tenant=?1 AND key=?2",
+            params![tenant, key],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO config(tenant,key,version,value,updated_by,created_at) VALUES(?1,?2,?3,?4,?5,datetime('now'))",
+            params![tenant, key, next, value, updated_by],
+        )?;
+        Ok(next as u32)
+    }
+    /// 某租户+键当前(最新)配置：(version, value)。
+    pub fn config_current(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Option<(u32, String)>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT version,value FROM config WHERE tenant=?1 AND key=?2 ORDER BY version DESC LIMIT 1",
+        )?;
+        let mut rows = st.query(params![tenant, key])?;
+        if let Some(r) = rows.next()? {
+            Ok(Some((r.get::<_, i64>(0)? as u32, r.get(1)?)))
+        } else {
+            Ok(None)
+        }
+    }
+    /// 某租户+键全部历史：(version, value, updated_by, created_at)，倒序。
+    pub fn config_history(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Vec<(u32, String, String, String)>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT version,value,updated_by,created_at FROM config WHERE tenant=?1 AND key=?2 ORDER BY version DESC",
+        )?;
+        let it = st.query_map(params![tenant, key], |r| {
+            Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        let mut v = Vec::new();
+        for e in it {
+            v.push(e?);
+        }
+        Ok(v)
+    }
+    /// 取指定版本配置值。
+    pub fn config_version_value(
+        &self,
+        tenant: &str,
+        key: &str,
+        version: u32,
+    ) -> Result<Option<String>, StoreError> {
+        let mut st = self
+            .conn
+            .prepare("SELECT value FROM config WHERE tenant=?1 AND key=?2 AND version=?3")?;
+        let mut rows = st.query(params![tenant, key, version as i64])?;
+        if let Some(r) = rows.next()? {
+            Ok(Some(r.get(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+impl AuditStore {
+    /// 检索（4.3）：按租户、游标 `after_seq`、页大小 `limit` 顺序返回；
+    /// 调用方以最后一条 `seq` 作为下一页游标（`after_seq`）。
+    pub fn query_page(
+        &self,
+        tenant: &str,
+        after_seq: u32,
+        limit: usize,
+    ) -> Result<Vec<AuditEntry>, StoreError> {
+        let mut st = self.conn.prepare(
+            "SELECT seq,prev_seal,action,seal FROM audit WHERE tenant=?1 AND seq>?2 ORDER BY seq ASC LIMIT ?3",
+        )?;
+        let it = st.query_map(params![tenant, after_seq as i64, limit as i64], |r| {
+            Ok(AuditEntry {
+                seq: r.get::<_, i64>(0)? as u32,
+                prev_seal: r.get(1)?,
+                action: r.get(2)?,
+                seal: r.get(3)?,
+            })
+        })?;
+        let mut v = Vec::new();
+        for e in it {
+            v.push(e?);
+        }
+        Ok(v)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -293,5 +403,24 @@ mod tests {
         assert_eq!(got.overall_verdict, "block");
         assert_eq!(got.anchor_len, 2);
         assert!(s.get_workflow_run("other", "run-1").unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod query_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn cursor_pagination() {
+        let s = AuditStore::open_in_memory().unwrap();
+        for i in 0..5 {
+            s.append(&format!("op {i}"), "t").unwrap();
+        }
+        let seqs = |v: &[AuditEntry]| v.iter().map(|e| e.seq).collect::<Vec<_>>();
+        assert_eq!(seqs(&s.query_page("t", 0, 2).unwrap()), vec![1, 2]);
+        assert_eq!(seqs(&s.query_page("t", 2, 2).unwrap()), vec![3, 4]);
+        assert_eq!(seqs(&s.query_page("t", 4, 2).unwrap()), vec![5]);
+        assert!(s.query_page("t", 5, 2).unwrap().is_empty());
     }
 }

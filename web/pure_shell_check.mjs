@@ -1,13 +1,64 @@
-// 前端纯壳静态断言：index.html 不得包含业务算法（canonical 拼接 / WebCrypto / JS 审计链）。
+// 前端静态断言（16.2）：纯壳（无业务算法）+ CSP + SRI。
+// 1) web/index.html 与 www/index.html 不得含业务算法（canonical 拼接 / WebCrypto / JS 审计链）；
+// 2) 两页均须含 Content-Security-Policy；
+// 3) www 的外部资源（app.js / styles.css）须带 SRI integrity。
 import { readFileSync } from "node:fs";
-const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-const bad = [
+import { createHash } from "node:crypto";
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+let fail = 0;
+const err = (m) => {
+  console.error("[FAIL]", m);
+  fail++;
+};
+
+const BAD = [
   ["crypto.subtle", "前端自行做 SHA-256"],
   ["factseal-gate/v1|op=", "前端自行拼 canonical"],
   ["prevSeal", "前端自行维护审计链"],
 ];
-let fail = 0;
-for (const [needle, why] of bad) { if (html.includes(needle)) { console.error("[FAIL]", why, "-> 命中", needle); fail++; } }
-if (!html.includes("./pkg/factseal_web_wasm.js")) { console.error("[FAIL] 未 import WASM pkg"); fail++; }
-if (fail === 0) console.log("[ok] 前端纯壳：无业务算法，仅 import WASM pkg 调用");
+
+function checkPureShell(name, html) {
+  for (const [needle, why] of BAD) {
+    if (html.includes(needle)) err(`${name}: ${why} -> 命中 ${needle}`);
+  }
+}
+
+const web = read("./index.html");
+checkPureShell("web/index.html", web);
+if (!web.includes("Content-Security-Policy")) err("web/index.html 缺 CSP");
+if (!web.includes("./pkg/factseal_web_wasm.js")) err("web/index.html 未 import WASM pkg");
+
+// timeline.html：只读时间线可视化（P1，源自 Scope），纯渲染、无业务算法。
+const tl = read("./timeline.html");
+checkPureShell("web/timeline.html", tl);
+if (!tl.includes("Content-Security-Policy")) err("web/timeline.html 缺 CSP");
+
+const wwwPath = "../www/index.html";
+const www = read(wwwPath);
+checkPureShell("www/index.html", www);
+if (!www.includes("Content-Security-Policy")) err("www/index.html 缺 CSP");
+const sriCount = (www.match(/integrity="sha384-/g) || []).length;
+if (sriCount < 2) err(`www/index.html 外部资源 SRI 不足（需 app.js + styles.css，实际 ${sriCount}）`);
+
+// www/install.html：纯渲染安装向导，需 CSP 且无业务算法。
+const inst = read("../www/install.html");
+checkPureShell("www/install.html", inst);
+if (!inst.includes("Content-Security-Policy")) err("www/install.html 缺 CSP");
+
+if (fail === 0) {
+  console.log("[ok] 前端纯壳 + CSP + SRI：无业务算法、两页含 CSP、www 外部资源带 SRI");
+}
 process.exit(fail ? 1 : 0);
+
+// P4-完整性.1：构建/CI 层 wasm sha256 与 integrity.json fail-closed 比对
+// （运行时 crypto.subtle 会破纯壳，故锚定构建层）。
+try {
+  const integ = JSON.parse(read("./integrity.json"));
+  const root = new URL("../", import.meta.url);
+  const bytes = readFileSync(new URL(integ.path, root));
+  const h = createHash("sha256").update(bytes).digest("hex");
+  if (h !== integ.sha256) err(`integrity 不一致：wasm ${h} != integrity.json ${integ.sha256}`);
+} catch (e) {
+  err("integrity 检查失败：" + e);
+}

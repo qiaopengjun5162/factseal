@@ -20,6 +20,7 @@ namespace resource {
 
 pub struct Auth {
     service: ZanzibarService,
+    grants: Vec<String>,
 }
 
 fn parse_relationship(s: &str) -> Result<RelationTuple, String> {
@@ -42,7 +43,10 @@ impl Auth {
     pub fn new(dsl: &str) -> Result<Self, String> {
         let mut service = ZanzibarService::new();
         service.add_dsl(dsl).map_err(|e| e.to_string())?;
-        Ok(Self { service })
+        Ok(Self {
+            service,
+            grants: Vec::new(),
+        })
     }
 
     pub fn new_default() -> Result<Self, String> {
@@ -52,7 +56,14 @@ impl Auth {
     /// 授予关系，如 `resource:r1#owner@user:alice`。
     pub fn grant(&mut self, relationship: &str) -> Result<(), String> {
         let t = parse_relationship(relationship)?;
-        self.service.write_tuple(t).map_err(|e| e.to_string())
+        self.service.write_tuple(t).map_err(|e| e.to_string())?;
+        self.grants.push(relationship.to_string());
+        Ok(())
+    }
+
+    /// 已授予的授权关系（供 /v1/credentials 只读展示）。
+    pub fn grants(&self) -> &[String] {
+        &self.grants
     }
 
     /// 判定 user 对 obj 是否有 relation 权限（跨命名空间/union 由 zanzibar 解析）。

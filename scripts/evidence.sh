@@ -44,3 +44,4 @@ cat evidence.json
 echo "-----------------------"
 [ -d web ] && cp evidence.json web/evidence.json && echo "已复制 -> web/evidence.json"
 [ "$fail" -eq 0 ]
+python3 scripts/evidence_receipt.py --write || { echo "证据收据签发失败（source_hash/单调性）"; exit 1; }

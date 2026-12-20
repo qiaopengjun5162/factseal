@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::CorsLayer;
 
+use crate::alerts::{evaluate, AlertConfig, MetricsSnapshot};
 use crate::auth::Auth;
+use crate::credentials::{AuthMode, CredentialStore};
 use crate::observe::{Metrics, RateLimiter};
 use crate::resilience::{Admission, BreakerConfig, CircuitBreaker, CircuitState};
 use crate::storage::{SqliteStore, Storage, StoreError};
@@ -87,6 +89,8 @@ pub struct AppState {
     pub breaker: Arc<Mutex<CircuitBreaker>>,
     pub metrics: Arc<Metrics>,
     pub limiter: Arc<RateLimiter>,
+    pub creds: Arc<CredentialStore>,
+    pub auth_mode: AuthMode,
     /// 当前存储后端标识（`sqlite` / `postgres`），供健康/就绪端点标注。
     pub backend: String,
 }
@@ -133,6 +137,68 @@ fn record_failure(st: &AppState) {
     }
 }
 
+/// 入口治理中间件（9.2）：限流(429) + 租户/鉴权(403) 下沉到中间件链，失败一律 fail-closed。
+async fn governance_mw(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
+    // 认证先于限流（3.5）：credential 模式先校验 Authorization，身份取自凭据并覆盖写回头。
+    if st.auth_mode == AuthMode::Credential {
+        let header = req
+            .headers()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        match st.creds.authenticate(header) {
+            Ok(cred) => {
+                let t = axum::http::HeaderValue::from_str(&cred.tenant);
+                let u = axum::http::HeaderValue::from_str(&cred.id);
+                match (t, u) {
+                    (Ok(t), Ok(u)) => {
+                        req.headers_mut().remove("x-tenant");
+                        req.headers_mut().remove("x-user");
+                        req.headers_mut().insert("x-tenant", t);
+                        req.headers_mut().insert("x-user", u);
+                    }
+                    _ => {
+                        let _ = st
+                            .storage
+                            .append("__auth__", "auth_failure invalid credential")
+                            .await;
+                        return StatusCode::UNAUTHORIZED.into_response();
+                    }
+                }
+            }
+            Err(_) => {
+                let _ = st
+                    .storage
+                    .append("__auth__", "auth_failure invalid credential")
+                    .await;
+                return StatusCode::UNAUTHORIZED.into_response();
+            }
+        }
+    }
+    if !st.limiter.check() {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "error": "too_many_requests" })),
+        )
+            .into_response();
+    }
+    let path = req.uri().path().to_string();
+    if path.ends_with("/decide") || path.ends_with("/workflow/check") {
+        let (tenant, user) = tenant_user(req.headers());
+        match st.auth.can("tenant", &tenant, "member", &user) {
+            Ok(true) => {}
+            _ => {
+                let _ = st
+                    .storage
+                    .append(&tenant, &format!("auth_failure user={user}"))
+                    .await;
+                return StatusCode::FORBIDDEN.into_response();
+            }
+        }
+    }
+    next.run(req).await
+}
+
 #[derive(Debug, Deserialize)]
 pub struct DecideReq {
     pub op_type: String,
@@ -155,6 +221,18 @@ pub struct PolicyPut {
 #[derive(Debug, Deserialize)]
 pub struct RollbackReq {
     pub version: u32,
+}
+#[derive(Debug, Deserialize)]
+pub struct ConfigPut {
+    pub value: String,
+    #[serde(default)]
+    pub updated_by: String,
+}
+#[derive(Debug, Deserialize)]
+pub struct ConfigRollback {
+    pub version: u32,
+    #[serde(default)]
+    pub updated_by: String,
 }
 #[derive(Debug, Serialize)]
 pub struct PolicyView {
@@ -179,6 +257,8 @@ pub struct WorkflowStepReq {
 #[derive(Debug, Deserialize)]
 pub struct WorkflowReq {
     pub steps: Vec<WorkflowStepReq>,
+    #[serde(default)]
+    pub run_id: Option<String>,
 }
 
 pub fn tenant_user(h: &HeaderMap) -> (String, String) {
@@ -212,6 +292,25 @@ pub async fn metrics_handler(State(st): State<AppState>) -> String {
     st.metrics.to_prometheus()
 }
 
+/// 告警评估端点（6.4）：基于当前指标快照输出触发的告警。
+pub async fn alerts_handler(State(st): State<AppState>) -> Json<serde_json::Value> {
+    let m = &st.metrics;
+    let snap = MetricsSnapshot {
+        allow: m.verdict_allow.load(Ordering::Relaxed),
+        block: m.verdict_block.load(Ordering::Relaxed),
+        review: m.verdict_review.load(Ordering::Relaxed),
+        storage_failures: m.storage_failures_total.load(Ordering::Relaxed),
+        proof_failures: m.proof_failures_total.load(Ordering::Relaxed),
+        hook_alive: m.hook_alive.load(Ordering::Relaxed),
+        breaker_open: m.breaker_state.load(Ordering::Relaxed) == 1,
+    };
+    let alerts: Vec<&str> = evaluate(&snap, &AlertConfig::default())
+        .iter()
+        .map(|a| a.as_str())
+        .collect();
+    Json(serde_json::json!({ "alerts": alerts }))
+}
+
 /// 请求级超时中间件（18.2）：超时返回 504（fail-closed，绝不落到 allow）。
 async fn timeout_504(req: Request, next: Next) -> Response {
     match tokio::time::timeout(REQUEST_TIMEOUT, next.run(req)).await {
@@ -225,7 +324,7 @@ async fn timeout_504(req: Request, next: Next) -> Response {
 
 /// 结构化访问日志中间件（6.2）：trace/tenant/verdict/latency，脱敏（不记录请求体）。
 static REQ_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-async fn access_log(req: Request, next: Next) -> Response {
+async fn access_log(State(st): State<AppState>, req: Request, next: Next) -> Response {
     let start = Instant::now();
     let trace = req
         .headers()
@@ -253,10 +352,17 @@ async fn access_log(req: Request, next: Next) -> Response {
         resp.headers_mut().insert("x-request-id", hv);
     }
     let ms = start.elapsed().as_millis();
+    st.metrics.observe_latency(ms as u64);
+    st.metrics.record_status(status);
     eprintln!(
         "{{\"trace\":\"{trace}\",\"tenant\":\"{tenant}\",\"method\":\"{method}\",\"path\":\"{path}\",\"status\":{status},\"verdict\":\"{verdict}\",\"latency_ms\":{ms}}}"
     );
     resp
+}
+
+/// 凭据/授权关系（9.3：只读展示当前授权，便于运维核对）。
+pub async fn credentials_handler(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "credentials": st.auth.grants() }))
 }
 
 /// 就绪探针：store 连通性 + active 策略可加载；未就绪返回 503（fail-closed，不进入判定）。
@@ -264,6 +370,9 @@ pub async fn readyz(State(st): State<AppState>) -> (StatusCode, Json<serde_json:
     let store_ok = st.storage.head("__readiness__").await.is_ok();
     let policy_ok = st.policy.lock().is_ok();
     let ready = store_ok && policy_ok;
+    st.metrics
+        .hook_alive
+        .store(if ready { 1 } else { 0 }, Ordering::Relaxed);
     let code = if ready {
         StatusCode::OK
     } else {
@@ -308,6 +417,7 @@ pub async fn decide_handler(
     let canon = canonical_op(&op);
     let s = seal(canon.as_bytes()).0;
     let tag = decision_tag(&d);
+    st.metrics.record_verdict(tag);
     let receipt = receipt_json(&op, SEAL_ALGO_V1, &s, tag, &d.to_string());
     match st
         .storage
@@ -463,11 +573,6 @@ pub async fn workflow_check(
     }
     breaker_gate(&st)?;
     let policy = st.policy.lock().map_err(|_| ApiError::Internal)?.clone();
-    let chain_in = st
-        .storage
-        .all_by_tenant(&tenant)
-        .await
-        .map_err(ApiError::from)?;
     let wsteps: Vec<WorkflowStep> = body
         .steps
         .iter()
@@ -478,7 +583,43 @@ pub async fn workflow_check(
             contains_pii: x.contains_pii,
         })
         .collect();
+    let run_id = match body.run_id.clone() {
+        Some(id) if !id.trim().is_empty() => id,
+        _ => {
+            let joined = body
+                .steps
+                .iter()
+                .map(|x| {
+                    format!(
+                        "{}|{}|{}|{}",
+                        x.label, x.op_type, x.amount_cents, x.contains_pii
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("#");
+            let h = seal(joined.as_bytes()).0;
+            format!("wf-{}", &h[..16])
+        }
+    };
+    // 幂等（22.5）：同 (tenant, run_id) 已存结论则直接返回，不重复追加。
+    if let Some(row) = st
+        .storage
+        .get_workflow_run(&tenant, &run_id)
+        .await
+        .map_err(ApiError::from)?
+    {
+        return Ok(Json(serde_json::json!({
+            "run_id": run_id, "verdict": row.overall_verdict, "overall_seal": row.workflow_seal,
+            "receipt": row.receipt_json, "stored": true,
+        })));
+    }
+    let chain_in = st
+        .storage
+        .all_by_tenant(&tenant)
+        .await
+        .map_err(ApiError::from)?;
     let (res, _ch) = workflow::run(&tenant, &wsteps, &policy, &chain_in);
+    st.metrics.record_verdict(res.verdict.tag());
     for (so, sr) in wsteps.iter().zip(res.steps.iter()) {
         if sr.verdict != "SKIPPED" {
             match st
@@ -497,15 +638,160 @@ pub async fn workflow_check(
             }
         }
     }
+    let (anchor_len, anchor_head) = match &res.anchor {
+        Some(a) => (a.len, a.head_seal.clone()),
+        None => (0, "GENESIS".to_string()),
+    };
+    let row = crate::storage::WorkflowRunRow {
+        tenant: tenant.clone(),
+        workflow_run_id: run_id.clone(),
+        overall_verdict: res.verdict.tag().to_string(),
+        receipt_json: res.receipt.clone(),
+        workflow_seal: res.overall_seal.clone(),
+        anchor_len,
+        anchor_head,
+        created_at: String::new(),
+    };
+    st.storage
+        .put_workflow_run(&row)
+        .await
+        .map_err(ApiError::from)?;
     let steps_json: Vec<serde_json::Value> = res
         .steps
         .iter()
         .map(|x| serde_json::json!({"seq":x.seq,"label":x.label,"verdict":x.verdict,"seal":x.seal}))
         .collect();
     Ok(Json(serde_json::json!({
-        "verdict": res.verdict.tag(), "overall_seal": res.overall_seal, "receipt": res.receipt, "steps": steps_json,
+        "run_id": run_id, "verdict": res.verdict.tag(), "overall_seal": res.overall_seal, "receipt": res.receipt, "steps": steps_json,
         "anchor": res.anchor.map(|a| serde_json::json!({"len": a.len, "head_seal": a.head_seal})),
+        "stored": false,
     })))
+}
+
+/// 取已存工作流整体结论（22.6）：`GET /workflow/{run_id}`，跨租户天然 404。
+pub async fn get_workflow(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(run_id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (tenant, _) = tenant_user(&headers);
+    match st
+        .storage
+        .get_workflow_run(&tenant, &run_id)
+        .await
+        .map_err(ApiError::from)?
+    {
+        Some(row) => Ok(Json(serde_json::json!({
+            "run_id": row.workflow_run_id, "verdict": row.overall_verdict, "overall_seal": row.workflow_seal,
+            "receipt": row.receipt_json, "anchor": {"len": row.anchor_len, "head_seal": row.anchor_head},
+            "created_at": row.created_at,
+        }))),
+        None => Err(ApiError::NotFound),
+    }
+}
+
+fn actor_of(updated_by: String) -> String {
+    if updated_by.is_empty() {
+        "anonymous".to_string()
+    } else {
+        updated_by
+    }
+}
+
+/// 取某键当前配置（6.1）。
+pub async fn get_config(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (tenant, _) = tenant_user(&headers);
+    match st
+        .storage
+        .config_current(&tenant, &key)
+        .await
+        .map_err(ApiError::from)?
+    {
+        Some((version, value)) => Ok(Json(
+            serde_json::json!({"key": key, "version": version, "value": value}),
+        )),
+        None => Err(ApiError::NotFound),
+    }
+}
+
+/// 写入新配置版本（6.1：版本化 + 审计留痕）。
+pub async fn put_config(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+    Json(body): Json<ConfigPut>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (tenant, _) = tenant_user(&headers);
+    let actor = actor_of(body.updated_by);
+    let ver = st
+        .storage
+        .save_config(&tenant, &key, &body.value, &actor)
+        .await
+        .map_err(ApiError::from)?;
+    st.storage
+        .append(&tenant, &format!("config {key}=v{ver} by {actor}"))
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(
+        serde_json::json!({"key": key, "version": ver, "value": body.value}),
+    ))
+}
+
+/// 配置历史版本（6.1）。
+pub async fn config_versions(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (tenant, _) = tenant_user(&headers);
+    let h = st
+        .storage
+        .config_history(&tenant, &key)
+        .await
+        .map_err(ApiError::from)?;
+    let items: Vec<serde_json::Value> = h
+        .into_iter()
+        .map(|(version, value, updated_by, created_at)| {
+            serde_json::json!({"version": version, "value": value, "updated_by": updated_by, "created_at": created_at})
+        })
+        .collect();
+    Ok(Json(serde_json::json!({"key": key, "versions": items})))
+}
+
+/// 回滚到指定历史版本（6.1：追加新版本，审计留痕）。
+pub async fn config_rollback(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+    Json(body): Json<ConfigRollback>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (tenant, _) = tenant_user(&headers);
+    let value = st
+        .storage
+        .config_version_value(&tenant, &key, body.version)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or(ApiError::NotFound)?;
+    let actor = actor_of(body.updated_by);
+    let ver = st
+        .storage
+        .save_config(&tenant, &key, &value, &actor)
+        .await
+        .map_err(ApiError::from)?;
+    st.storage
+        .append(
+            &tenant,
+            &format!("config {key}=v{ver} rollback<-v{} by {actor}", body.version),
+        )
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(
+        serde_json::json!({"key": key, "version": ver, "value": value}),
+    ))
 }
 
 /// 以 SQLite 后端构造 Router（既有签名保留，供单测/本地二进制使用）。
@@ -518,10 +804,29 @@ pub fn build(db_path: &str) -> Result<Router, String> {
 /// 以注入的存储后端构造 Router（供 factory / 测试选择后端）。
 /// 中间件洋葱（外→内）：CORS → 请求级超时(504) → panic 兜底(500) → 业务 handler。
 pub fn build_with_storage(storage: Arc<dyn Storage>, backend: &str) -> Result<Router, String> {
+    // 默认 header 模式（本地/测试/后向兼容）；生产由 serve() 走 credential。
+    build_with_storage_auth(
+        storage,
+        backend,
+        Arc::new(CredentialStore::empty()),
+        AuthMode::Header,
+    )
+}
+
+/// 带认证模式构造 Router（credential/header）；credential 模式为凭据主体授予 member。
+pub fn build_with_storage_auth(
+    storage: Arc<dyn Storage>,
+    backend: &str,
+    creds: Arc<CredentialStore>,
+    auth_mode: AuthMode,
+) -> Result<Router, String> {
     let mut auth = Auth::new_default()?;
     auth.grant("tenant:default#member@user:alice")?;
     auth.grant("tenant:default#member@user:bob")?;
     auth.grant("tenant:other#member@user:bob")?;
+    for c in creds.all() {
+        let _ = auth.grant(&format!("tenant:{}#member@user:{}", c.tenant, c.id));
+    }
     let policy = Policy::default();
     let state = AppState {
         storage,
@@ -530,24 +835,43 @@ pub fn build_with_storage(storage: Arc<dyn Storage>, backend: &str) -> Result<Ro
         breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
         metrics: Arc::new(Metrics::new()),
         limiter: Arc::new(RateLimiter::new(1000, 1)),
+        creds,
+        auth_mode,
         backend: backend.to_string(),
     };
-    Ok(Router::new()
+    Ok(build_router(state))
+}
+
+/// 由给定 AppState 组装 Router（供测试注入自定义 state）。
+/// 中间件洋葱（外→内）：CORS → observe(access_log) → timeout(504) → rate-limit → panic 兜底 → handler。
+pub fn build_router(state: AppState) -> Router {
+    let base: Router<AppState> = Router::new()
         .route("/health", get(health))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics_handler))
+        .route("/alerts", get(alerts_handler))
+        .route("/credentials", get(credentials_handler))
         .route("/decide", post(decide_handler))
         .route("/audit", get(audit_handler))
         .route("/policy", get(get_policy).put(put_policy))
         .route("/policy/versions", get(policy_versions))
         .route("/policy/rollback", post(rollback))
         .route("/workflow/check", post(workflow_check))
+        .route("/workflow/:run_id", get(get_workflow))
+        .route("/config/:key", get(get_config).put(put_config))
+        .route("/config/:key/versions", get(config_versions))
+        .route("/config/:key/rollback", post(config_rollback));
+    let v1 = base.clone();
+    let gov = state.clone();
+    let log = state.clone();
+    base.nest("/v1", v1)
         .with_state(state)
         .layer(CorsLayer::permissive())
+        .layer(middleware::from_fn_with_state(gov, governance_mw))
         .layer(middleware::from_fn(timeout_504))
-        .layer(middleware::from_fn(access_log))
-        .layer(CatchPanicLayer::new()))
+        .layer(middleware::from_fn_with_state(log, access_log))
+        .layer(CatchPanicLayer::new())
 }
 
 pub async fn serve(addr: &str) -> std::io::Result<()> {
@@ -555,7 +879,19 @@ pub async fn serve(addr: &str) -> std::io::Result<()> {
         .await
         .map_err(std::io::Error::other)?;
     eprintln!("[factseal-server] storage backend = {backend}");
-    let app = build_with_storage(storage, &backend).map_err(std::io::Error::other)?;
+    let mode_str = std::env::var("FACTSEAL_AUTH_MODE").unwrap_or_else(|_| "credential".to_string());
+    let auth_mode = AuthMode::parse(&mode_str).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let creds = match auth_mode {
+        AuthMode::Credential => {
+            Arc::new(CredentialStore::from_env().map_err(|e| std::io::Error::other(e.to_string()))?)
+        }
+        AuthMode::Header => {
+            eprintln!("[factseal-server] WARNING auth_mode=header（仅本地/测试；生产禁用）");
+            Arc::new(CredentialStore::empty())
+        }
+    };
+    let app = build_with_storage_auth(storage, &backend, creds, auth_mode)
+        .map_err(std::io::Error::other)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -618,6 +954,8 @@ mod tests {
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
             limiter: Arc::new(RateLimiter::new(1000, 1)),
+            creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            auth_mode: crate::credentials::AuthMode::Header,
             backend: "sqlite".into(),
         }
     }
@@ -729,6 +1067,7 @@ mod tests {
         let db = temp_db();
         let st = state(&db);
         let body = WorkflowReq {
+            run_id: None,
             steps: vec![
                 WorkflowStepReq {
                     label: "审批".into(),
@@ -816,6 +1155,86 @@ mod tests {
         let _ = std::fs::remove_file(db);
     }
 
+    #[tokio::test]
+    async fn config_version_rollback_and_audit() {
+        let db = temp_db();
+        let st = state(&db);
+        let p1 = put_config(
+            State(st.clone()),
+            headers("alice"),
+            Path("rate_limit".into()),
+            Json(ConfigPut {
+                value: "100".into(),
+                updated_by: "alice".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(p1.0["version"], 1);
+        let p2 = put_config(
+            State(st.clone()),
+            headers("alice"),
+            Path("rate_limit".into()),
+            Json(ConfigPut {
+                value: "200".into(),
+                updated_by: "alice".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(p2.0["version"], 2);
+        let vs = config_versions(
+            State(st.clone()),
+            headers("alice"),
+            Path("rate_limit".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(vs.0["versions"].as_array().unwrap().len(), 2);
+        let rb = config_rollback(
+            State(st.clone()),
+            headers("alice"),
+            Path("rate_limit".into()),
+            Json(ConfigRollback {
+                version: 1,
+                updated_by: "alice".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(rb.0["version"], 3);
+        assert_eq!(rb.0["value"], "100");
+        let cur = get_config(
+            State(st.clone()),
+            headers("alice"),
+            Path("rate_limit".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(cur.0["value"], "100");
+        // 审计：两次写 + 回滚均在审计链留痕
+        let store = AuditStore::open(&db).unwrap();
+        assert!(store.all_by_tenant("default").unwrap().len() >= 3);
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[test]
+    fn openapi_spec_valid_and_covers_routes() {
+        let spec: serde_json::Value =
+            serde_json::from_str(include_str!("../openapi.json")).unwrap();
+        assert_eq!(spec["openapi"], "3.0.3");
+        let paths = spec["paths"].as_object().unwrap();
+        for p in [
+            "/v1/decide",
+            "/v1/audit",
+            "/v1/policies",
+            "/v1/credentials",
+            "/v1/config/{key}",
+        ] {
+            assert!(paths.contains_key(p), "openapi 缺路径 {p}");
+        }
+    }
+
     // 故障演练（18.4）：存储持续失败 → 熔断打开 → 后续短路 fail-closed，全程零 allow 泄漏。
     struct FailingStore;
     #[async_trait::async_trait]
@@ -860,6 +1279,37 @@ mod tests {
         ) -> Result<Option<WorkflowRunRow>, StoreError> {
             Err(StoreError::Unavailable("down".into()))
         }
+        async fn save_config(
+            &self,
+            _t: &str,
+            _k: &str,
+            _v: &str,
+            _u: &str,
+        ) -> Result<u32, StoreError> {
+            Err(StoreError::Unavailable("down".into()))
+        }
+        async fn config_current(
+            &self,
+            _t: &str,
+            _k: &str,
+        ) -> Result<Option<(u32, String)>, StoreError> {
+            Err(StoreError::Unavailable("down".into()))
+        }
+        async fn config_history(
+            &self,
+            _t: &str,
+            _k: &str,
+        ) -> Result<Vec<(u32, String, String, String)>, StoreError> {
+            Err(StoreError::Unavailable("down".into()))
+        }
+        async fn config_version_value(
+            &self,
+            _t: &str,
+            _k: &str,
+            _v: u32,
+        ) -> Result<Option<String>, StoreError> {
+            Err(StoreError::Unavailable("down".into()))
+        }
     }
 
     #[tokio::test]
@@ -873,6 +1323,8 @@ mod tests {
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
             limiter: Arc::new(RateLimiter::new(1000, 1)),
+            creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            auth_mode: crate::credentials::AuthMode::Header,
             backend: "failing".into(),
         };
         // 阈值 5：前 5 次因存储失败返回 503，第 6 次熔断短路同样 fail-closed。

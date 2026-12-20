@@ -1,0 +1,10 @@
+{
+  "commit": "1fc06413585ef698dd457fb3e76dff259b6b66d4",
+  "cargo_lock": "65198e90aba6d0cbdf3600af1fffc215e937c2d10ce37a21999762460c75cafc",
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "lean": "leanprover/lean4:v4.27.0"
+  },
+  "registry_digest": "4e8aba33ef76587faa181e4256cb1569ff59de2a2e0b6fde2a5c7e8db6ae9101",
+  "receipt_source_hash": "a0fbf3f332df9f0a007905c2c9cb081935d1c8008e88b1b4530cfc1ad753b3c1"
+}

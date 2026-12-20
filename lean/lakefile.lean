@@ -11,3 +11,7 @@ lean_lib GateSpec
 @[default_target]
 lean_exe parity where
   root := `Parity
+
+@[default_target]
+lean_exe cmdparity where
+  root := `CmdParity

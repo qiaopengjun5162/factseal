@@ -53,6 +53,26 @@ pub struct WorkflowResult {
 
 /// 执行一次工作流检查（严格按序；任一步 BLOCK -> 整条拦，后续步标 SKIPPED；REVIEW -> 整条暂停）。
 /// 返回结果与追加后的审计链（调用方负责持久化）。
+
+/// 完整 JSON 字符串转义（用于收据 steps 内不可信 label，防注入）。
+fn jesc(s: &str) -> String {
+    let mut o = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            '\u{08}' => o.push_str("\\b"),
+            '\u{0c}' => o.push_str("\\f"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
 pub fn run(
     tenant: &str,
     steps: &[WorkflowStep],
@@ -130,7 +150,7 @@ pub fn run(
 
     let receipt = format!(
         "{{\"workflow\":\"{tenant}\",\"verdict\":\"{vtag}\",\"steps\":{},\"overall_seal\":\"{overall_seal}\",\"proven\":[\"每步判定由纯函数内核给出且与 /decide 同源\",\"逐步写入审计链并给出锚点\"],\"assumed\":[\"规则由合规官/法务给出\",\"编排器按序调用且不跳过闸门\"],\"not_covered\":[\"整条工作流的原子提交\",\"规则现实正确性\"]}}",
-        results.iter().map(|r| format!("{{\"label\":\"{}\",\"verdict\":\"{}\"}}", r.label, r.verdict)).collect::<Vec<_>>().join(",")
+        results.iter().map(|r| format!("{{\"label\":\"{}\",\"verdict\":\"{}\"}}", jesc(&r.label), jesc(&r.verdict))).collect::<Vec<_>>().join(",")
     );
 
     (

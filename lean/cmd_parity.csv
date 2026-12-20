@@ -1,0 +1,17 @@
+catastrophic_rm,pipe_to_shell,secret_read,git_destructive,verdict
+false,false,false,false,allow
+false,false,false,true,block
+false,false,true,false,block
+false,false,true,true,block
+false,true,false,false,block
+false,true,false,true,block
+false,true,true,false,block
+false,true,true,true,block
+true,false,false,false,block
+true,false,false,true,block
+true,false,true,false,block
+true,false,true,true,block
+true,true,false,false,block
+true,true,false,true,block
+true,true,true,false,block
+true,true,true,true,block

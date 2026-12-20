@@ -1,0 +1,55 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "factseal compliance gate HTTP API",
+    "version": "1.0.0",
+    "description": "鉴真·合规闸门服务端。所有判定走同一 core::decide，三端（CLI/MCP/Web）同判定同封签。失败一律 fail-closed（绝不 200-allow）。"
+  },
+  "servers": [
+    { "url": "/v1" }
+  ],
+  "paths": {
+    "/v1/decide": {
+      "post": {
+        "summary": "执行前判定",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DecideReq" } } } },
+        "responses": { "200": { "description": "判定结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DecideResp" } } } }, "403": { "description": "未鉴权" }, "429": { "description": "限流" }, "503": { "description": "存储不可用/熔断（fail-closed）" }, "504": { "description": "超时（fail-closed）" } }
+      }
+    },
+    "/v1/audit": { "get": { "summary": "按租户检索审计", "responses": { "200": { "description": "审计条目 + 校验结果" } } } },
+    "/v1/policies": { "get": { "summary": "当前策略", "responses": { "200": { "description": "策略视图" } } }, "put": { "summary": "写入策略版本（需 proof_ref）", "responses": { "200": { "description": "新版本" }, "400": { "description": "缺 proof_ref/非法" } } } },
+    "/v1/policies/versions": { "get": { "summary": "策略版本列表", "responses": { "200": { "description": "版本列表" } } } },
+    "/v1/policies/rollback": { "post": { "summary": "回滚到历史版本", "responses": { "200": { "description": "回滚后新版本" }, "404": { "description": "版本不存在" } } } },
+    "/v1/credentials": { "get": { "summary": "凭据/授权关系列表", "responses": { "200": { "description": "授权关系" } } } },
+    "/v1/workflow/check": { "post": { "summary": "工作流多步判定", "responses": { "200": { "description": "整体结论 + 逐步" } } } },
+    "/v1/config/{key}": { "get": { "summary": "取配置", "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "配置" }, "404": { "description": "未设置" } } }, "put": { "summary": "写配置版本", "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "新版本" } } } },
+    "/v1/config/{key}/versions": { "get": { "summary": "配置版本历史", "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "历史" } } } },
+    "/v1/config/{key}/rollback": { "post": { "summary": "配置回滚", "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "回滚后新版本" }, "404": { "description": "版本不存在" } } } },
+    "/v1/healthz": { "get": { "summary": "存活", "responses": { "200": { "description": "ok" } } } },
+    "/v1/readyz": { "get": { "summary": "就绪", "responses": { "200": { "description": "ready" }, "503": { "description": "未就绪" } } } },
+    "/v1/metrics": { "get": { "summary": "Prometheus 指标", "responses": { "200": { "description": "metrics text" } } } },
+    "/v1/alerts": { "get": { "summary": "告警评估", "responses": { "200": { "description": "alerts" } } } }
+  },
+  "components": {
+    "schemas": {
+      "DecideReq": {
+        "type": "object",
+        "required": ["op_type", "amount_cents", "contains_pii"],
+        "properties": {
+          "op_type": { "type": "string" },
+          "amount_cents": { "type": "integer", "format": "int64" },
+          "contains_pii": { "type": "boolean" }
+        }
+      },
+      "DecideResp": {
+        "type": "object",
+        "properties": {
+          "verdict": { "type": "string" },
+          "decision": { "type": "string" },
+          "seal": { "type": "string" },
+          "receipt": { "type": "string" }
+        }
+      }
+    }
+  }
+}

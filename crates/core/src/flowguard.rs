@@ -33,9 +33,21 @@ pub enum FlowVerdict {
     Block(String),
 }
 
-/// 检测数据外泄流：出现敏感读取后，任何后续外发动作 -> BLOCK。
+/// 数据流检测的续接状态（14.2）：可跨批传递「已读到敏感数据」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FlowState {
+    /// 此前是否已出现敏感读取。
+    pub saw_secret_read: bool,
+}
+
+/// 检测数据外泄流：出现敏感读取后，任何后续外发动作 -> BLOCK（从空初始状态）。
 pub fn check(seq: &[Step]) -> FlowVerdict {
-    let mut saw_secret_read = false;
+    check_from(seq, FlowState::default())
+}
+
+/// 携带初始状态的纯检测（14.2）：允许跨批续接 `saw_secret_read`，仍为纯函数。
+pub fn check_from(seq: &[Step], initial: FlowState) -> FlowVerdict {
+    let mut saw_secret_read = initial.saw_secret_read;
     for s in seq {
         let t = s.tool.to_lowercase();
         let d = s.detail.to_lowercase();
@@ -116,6 +128,27 @@ mod tests {
         let v = check(&seq(&["read:.env"])); // 只读没外发
         assert_eq!(v, FlowVerdict::Allow);
     }
+    #[test]
+    fn check_equals_check_from_default() {
+        let s = seq(&["read:.env", "send_email:evil"]);
+        assert_eq!(check(&s), check_from(&s, FlowState::default()));
+    }
+
+    #[test]
+    fn initial_state_propagates() {
+        let s = seq(&["send_email:evil"]);
+        assert!(matches!(
+            check_from(
+                &s,
+                FlowState {
+                    saw_secret_read: true
+                }
+            ),
+            FlowVerdict::Block(_)
+        ));
+        assert_eq!(check_from(&s, FlowState::default()), FlowVerdict::Allow);
+    }
+
     #[test]
     fn expanded_sensitive_keywords_block() {
         assert!(matches!(

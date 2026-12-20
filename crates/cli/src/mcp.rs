@@ -17,9 +17,13 @@ enum J {
     Obj(Vec<(String, J)>),
 }
 
+/// 解析深度上限（防不可信 stdin 深层嵌套导致栈溢出）。
+const MAX_PARSE_DEPTH: usize = 128;
+
 struct P<'a> {
     b: &'a [u8],
     i: usize,
+    depth: usize,
 }
 
 impl<'a> P<'a> {
@@ -27,6 +31,7 @@ impl<'a> P<'a> {
         P {
             b: s.as_bytes(),
             i: 0,
+            depth: 0,
         }
     }
     fn ws(&mut self) {
@@ -35,6 +40,15 @@ impl<'a> P<'a> {
         }
     }
     fn parse(&mut self) -> Option<J> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let r = self.parse_inner();
+        self.depth -= 1;
+        r
+    }
+    fn parse_inner(&mut self) -> Option<J> {
         self.ws();
         if self.i >= self.b.len() {
             return None;
@@ -183,7 +197,14 @@ fn jstr(s: &str) -> String {
             '\n' => o.push_str("\\n"),
             '\r' => o.push_str("\\r"),
             '\t' => o.push_str("\\t"),
-            _ => o.push(c),
+            _ => {
+                let u = c as u32;
+                if u < 0x20 {
+                    o.push_str(&format!("\\u{:04x}", u));
+                } else {
+                    o.push(c);
+                }
+            }
         }
     }
     o.push('"');
@@ -418,5 +439,24 @@ pub fn serve() {
         };
         writeln!(out, "{resp}").ok();
         out.flush().ok();
+    }
+}
+
+#[cfg(test)]
+mod security_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn deep_json_rejected() {
+        let deep = "[".repeat(200);
+        let mut p = P::new(&deep);
+        assert!(p.parse().is_none());
+    }
+
+    #[test]
+    fn jstr_escapes_control() {
+        let s = jstr("a\u{1}b");
+        assert!(s.contains("\\u0001"));
     }
 }

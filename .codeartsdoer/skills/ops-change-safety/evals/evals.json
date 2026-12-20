@@ -1,0 +1,21 @@
+{
+  "skill": "ops-change-safety",
+  "version": "1.0.0",
+  "evals": [
+    {
+      "id": "e1",
+      "prompt": "给数据库迁移/升级/发布/回滚加一道硬性准入，不合格就不许动生产",
+      "expect": ["deploy manifest 单一事实源", "preflight 六闸 fail-closed", "reviewed-commit + 摘要 + 收据校验"]
+    },
+    {
+      "id": "e2",
+      "prompt": "动生产前先彩排并给出\"生产零变更\"的证据",
+      "expect": ["DRY 预演脚本", "生产零变更指纹前后一致", "彩排报告"]
+    },
+    {
+      "id": "e3",
+      "prompt": "要求产物与构建来源和证明收据三方一致才可发布",
+      "expect": ["artifact sha256", "provenance(lock/toolchain/registry)", "receipt source_hash 三方绑定，certify-strict"]
+    }
+  ]
+}

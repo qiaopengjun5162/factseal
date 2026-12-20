@@ -52,8 +52,12 @@ AI 执行敏感操作前，先过一道**用形式化证明过的合规/安全�
 | P21 | 命令/数据流/文件护栏为规则/模式匹配层，不构成形式化保证 | rule | HEURISTIC | G03, T14 |
 | P22 | 前端纯壳（业务逻辑全在 Rust/WASM）+ 核心零依赖架构边界 | system | TESTED | G04, G05, G06 |
 | P23 | SQLite/PostgreSQL 双存储后端审计链/策略语义一致 | system | TESTED | G07 |
+| P24 | 判定内核函数契约：decide_code/decide_with_cap_code 返回值恒∈{0,1,2}（Kani function contracts） | kernel | PROVED | K13, K14 |
+| P25 | 策略激活三层门禁：无 proof_ref/未绑定 receipt 不得 active（Kani 安全性质） | kernel | PROVED | K15, K16, K17 |
+| P26 | 三态合并：Block 支配、其次 Review、否则 Allow（Kani） | kernel | PROVED | K18 |
+| P27 | base64/hex 输出长度 checked 计算不溢出（Kani） | kernel | PROVED | K19, K20 |
 
-- 账本合计：承诺 23 条（PROVED 9 / TESTED 13 / HEURISTIC 1 / ASSUMED 0）；证据 49 条（Kani 12 / Lean 11 / parity 1 / test 17 / gate 8）。
+- 账本合计：承诺 27 条（PROVED 13 / TESTED 13 / HEURISTIC 1 / ASSUMED 0）；证据 57 条（Kani 20 / Lean 11 / parity 1 / test 17 / gate 8）。
 - 诚实边界：`PROVED` 只表示「规则定好后实现忠实、执行无漏、代码健壮」（Kani 有界模型检查 + Lean 独立规格 + 穷举对账），**不证规则本身合法**；`HEURISTIC` 为规则/模式匹配层，不构成形式化保证。详见 `docs/PROMISES.md`。
 <!-- proofs:end -->
 
@@ -63,6 +67,7 @@ AI 执行敏感操作前，先过一道**用形式化证明过的合规/安全�
 外部佐证（Rust 基金会圆桌：**memory safe≠secure**、**Rust 只给安全底线**、**AI 生成代码需形式化验证**）见 `docs/EXTERNAL_EVIDENCE.md`。
 
 ## 快速开始
+> 面向使用者的完整上手路径（谁→入口→命令→效果）见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
 ```bash
 cargo build --offline
 cargo nextest run --offline               # 或 just ci
@@ -78,3 +83,14 @@ cargo run -p factseal-service --bin factseal-server   # :8099
 ## 诚实边界 / 威胁模型
 见 `docs/THREAT_MODEL.md`（TCB、never fail open、四类边界决策）与 `docs/DEV_PRINCIPLES.md`（复用/移植优先、前端纯壳）。
 核心只证"规则定好后实现忠实/执行无漏/代码健壮"，**不证规则合法**；单机封签防篡改不防伪造（生产用服务层签名+外部锚定）。
+
+## 可复用 Skill（从本工程提炼）
+
+路径：`.codeartsdoer/skills/<name>/`（均经 `quick_validate` 校验）。
+
+| Skill | 用途 |
+|---|---|
+| `single-source-gate` | 门禁单一事实源（gates.toml→gates.py），三处同源、coverage 负向对账、gates.lock 指纹锁 |
+| `ops-change-safety` | 改状态运维安全链：manifest/preflight/DRY/读回/certify-strict/monitor-canary（fail-closed） |
+| `proof-honesty` | 证明工程化诚实门禁：Expected/UNVERIFIED、gaps、无 sorry/公理、`#print axioms`、收据/provenance 绑定 |
+| `pure-shell-frontend` | 前端纯壳：CSP/SRI + 无业务算法静态断言（CI 能红） |

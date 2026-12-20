@@ -21,17 +21,28 @@ const auditList = document.getElementById('auditList');
 let seq = 0;
 
 async function decide(kind, amt, pii){
-  const code = gateDecide(kind, BigInt(amt), pii?1:0);  // 0/1/2 —— Rust 内核判定（i64 传 BigInt）
+  amt = Number(amt);
+  if (!Number.isInteger(amt) || amt < 0 || amt > Number.MAX_SAFE_INTEGER) {
+    card.className = 'card block'; card.textContent = 'BLOCK';
+    detail.textContent = '金额非法（仅非负整数且 ≤2^53-1）——fail-closed';
+    return;
+  }
+  let code;
+  try { code = gateDecide(kind, BigInt(amt), pii?1:0); }
+  catch (e) {
+    card.className = 'card block'; card.textContent = 'BLOCK';
+    detail.textContent = '判定异常 fail-closed'; return;
+  }
   const tag = ['allow','block','review'][code];
   const name = ['ALLOW','BLOCK','REVIEW'][code];
   const canonical = `factseal-gate/v1|op=${OP[kind]}|amount_cents=${amt}|pii=${pii?1:0}`;
   const seal = await sha256hex(canonical);           // 浏览器当场重算封签（与 CLI 同格式）
   card.className = 'card '+tag;
   card.textContent = name;
-  detail.innerHTML = `<div><b>命中原因：</b>${reason(code,kind,amt,pii)}</div>`+
-    `<div><b>规范字节：</b><code>${canonical}</code></div>`+
-    `<div><b>SHA-256 封签：</b><code>${seal}</code></div>`+
-    `<div class="hint">判定来自 WASM 同构内核；封签可用 CLI 复核。</div>`;
+  detail.textContent = '命中原因：' + reason(code,kind,amt,pii) + '\n' +
+    '规范字节：' + canonical + '\n' +
+    'SHA-256 封签：' + seal + '\n' +
+    '（判定来自 WASM 同构内核；封签可用 CLI 复核）';
   seq += 1;
   const li = document.createElement('li');
   li.innerHTML = `<span class="tag ${tag}">${name}</span> #${seq} ${OP[kind]} ${amt}分 pii=${pii?1:0} seal=${seal.slice(0,12)}…`;

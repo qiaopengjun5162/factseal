@@ -658,6 +658,706 @@ CODEARTS --> GATE : 交付已证明策略/机器可读证明 receipt
 
 ---
 
+## 5.13 借鉴 svm-antt 的形式化验证纪律（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `aeyakovenko/svm-antt`（AnTT——Anthropic Rattle 的证明检查器——所写的 Solana sBPF v3 编译器/ISA/runtime 形式化模型与分层证明链）的候选**方法论**逐条评估后的取舍结论。与 §5.12 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（10.x/11.x/12.x/19.x/5.3 等）内"新增/补强/无需采纳"，不另起平行体系。
+> **重要边界（务必贯穿）**：svm-antt 用 **AnTT/Rattle（Haskell 证明检查器）**，factseal 用 **Lean + Kani**；**只借方法论与结构，绝不引入 AnTT/Rattle 或任何外部证明工具链**——引入外部工具链（多为构建期/联网获取）会破坏红线①「断网可 build」，直接拒绝（见 X-SVM-1）。
+> **已迁移的事实（避免重复造轮子）**：factseal 的 `lean/GateSpec.lean` **已经**借鉴 percolator-antt（与 svm-antt 同一作者 aeyakovenko）的「**用户承诺 = 全称命题 + 逐组合对账**」写法（见 `GateSpec.lean` 第 62–65 行注释；如 `refund_over_cap_blocks : ∀ amount pii, amount > cap → block` 为全称命题，而非点样例）。因此 svm-antt 的"全称定理 vs 逐样例"分类思想**已部分落地**；本节真正增补的是把该纪律**显式结构化**（量化范围分类表 / 无公理一键门禁 / 简化清单），而非重造规格或换工具链。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks）** / **拒绝（附红线依据）**——与 §5.12 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳；⑤执行前钩子强制 + fail-closed；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；外部**工具链**一律判"拒绝/已覆盖"，**方法论**层面"只借结构不搬实现"。
+
+### 5.13.1 判定总表（来源 → 方法论 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移方法论 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| N1 | svm-antt | **显式「证明链」分层定理**：model→程序→编译指令→optimizer→CPI→runtime/计量→逐程序组合，每环为「已检查定理」并标注**量化范围**（"对每个程序"还是"每程序一次"）与**无公理**状态 | **适配后采纳** | factseal 已有 Lean 独立规格 + 穷举对账 + Kani（工具齐备），且已借 percolator-antt 全称承诺；但缺把「规则语义→策略编译→判定内核→canonical 封签→三端同源→服务层」**显式分层 + 每层量化范围分类 + 无公理状态**做成结构化清单（receipt/文档）。这正是红线⑥诚实边界的强化 | 12.1/12.5（ProofReceipt 增 `proof_chain[]`+`quantification`）、5.7、20.3、§4 |
+| N2 | svm-antt | **Trusted base + 显式「未建模/简化」声明**：可信基（检查器/指令语义/序列化布局/syscall 答案）+ 单列"不建模/简化"项 | **适配后采纳（TCB/不覆盖已覆盖，简化清单为增补）** | §4 TCB + §4.3「明确不覆盖」+ receipt 三栏已覆盖"可信基/不覆盖"；缺**独立结构化 `simplifications[]`**（逐项：简化/未建模了什么、为什么、影响哪些声明）作为可机器核对的诚实边界字段 | 12.1/12.5、20.3、§8.6 |
+| N3 | svm-antt | **difftest vs 参考实现**（LiteSVM，真实主网特性）+ **ELF/编译产物逐字节比对** | **已覆盖** | Lean 规格=参考实现、Rust=被测，`rule_parity` 穷举逐行对账即 difftest；三端 e2e/golden 逐字节即产物比对；WASM 产物 sha256 由 16.2/integrity.json 覆盖 | 10.3、1A.9、20.2、16.2、附录C P4-完整性.1 |
+| N4 | svm-antt | **`antt check` 一键门禁**：exit 0 ⇔ 每条声明被接纳 + **无 hole**（无 sorry/admit）+ **无未登记 axiom**；`antt-project.json` 显式声明（含"无 axiom"） | **适配后采纳** | 现有 `just evidence`/CI proof job/`gates.toml`(19.8) 已"一键"，但**未**把"no sorry/admit + 无未登记 axiom + 每条定理被实际检查"做成**硬 exit 条件**，也无 claim/proof manifest；补齐即根治 proof 假绿 | 12.2/12.3、19.8、5.7 |
+| N5 | svm-antt | **静态预算/计量**（Meter 证明在静态 CU 预算内停机，bounded run） | **停机性已覆盖；CU/计量模型拒绝** | Kani 有界 total 证明 + P99 基准已等价"有限步/在界内/确定性返回"；CU/gas 是 sBPF runtime 特有计费语义，factseal 判定无计量概念，引入属过度设计/领域不符 | 11.x（Kani total）、18.3（P99）；计量模型见 X-SVM-2 |
+| N6 | svm-antt | **字节级细化 `runB-refines`**（字节级执行 = 模型提交事务，逐字段） | **已覆盖** | canonical 规范化字节逐字段 + 三端/双后端逐字节对账已是 factseal 强项 | 2.6、1A.2、1A.9、24.3、20.2 |
+| N7 | svm-antt | **引入 AnTT/Rattle 证明检查器工具链本身** | **拒绝** | 外部工具链（Haskell/需构建期或联网获取）破坏红线①断网可 build；factseal 已用 Lean+Kani 达同等机器可复核；只借方法论不引工具 | —（拒绝，见 X-SVM-1） |
+| N8 | svm-antt | **「逐程序组合」定理**（每个程序/每次编译的结论独立成立） | **适配后采纳（部分已覆盖）** | 5.3 `gate_active` proof_ref 三层门禁 + 12.1 receipt 已要求版本绑定；补强"**禁止跨策略版本/跨规则组合复用证明**，每版本须本版本 receipt" | 5.3、12.1、12.5 |
+| N9 | svm-antt | **CPI/跨程序调用精化**（跨组件组合正确性） | **已覆盖（类比）** | WorkflowGuard 逐步判定+整链留痕+跨步骤 `SessionFlow` 累积即 factseal 的"跨组件组合正确性"；不引入 CPI 概念 | 6.14、14.x、22.x |
+
+> 统计：**适配后采纳 4 项**（N1/N2/N4/N8）、**已覆盖 4 项**（N3/N6/N9，N5 停机性部分）、**拒绝 2 项**（N7 工具链、N5 的 CU 计量模型）。
+
+### 5.13.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。
+
+**R-SVMA-1 证明链分层与量化范围清单** `[适配 · 来自 svm-antt 证明链]` → 映射 12.1/12.5、5.7、20.3
+- 系统须维护一份**证明链结构化清单**：从「规则语义（独立 Lean 规格）→ 策略编译/规约 → 判定内核 → canonical 封签 → 三端同源 → 服务层编排/存储」逐层列出：该层由什么覆盖（Lean 定理 / 穷举对账 / Kani / golden / 单测）、**量化范围**（对所有输入 / 对穷举事实域全组合 / 有界 Kani 参数域 / 仅样例）、以及该层是否引入公理/假设。
+- 该分层须在机器可读 proof receipt 中体现（每层的覆盖结论 + 量化范围），并与 §4 TCB 对齐。
+- a. 验收条件：receipt 的每个证明链层均含「覆盖工具 + 量化范围 + 公理状态」；当某层仅"样例级/有界"时须显式标注，**禁止**把有界/穷举域结论表述为"对所有输入"。
+
+**R-SVMA-2 未建模/简化显式清单** `[适配 · 来自 svm-antt trusted base]` → 映射 12.1/12.5、20.3、§8.6
+- 系统须在 proof receipt / 诚实边界文档提供结构化 **`simplifications[]`**：逐项记录「简化/未建模了什么、为什么（技术边界）、影响哪些声明或能力、由谁承担」，与「可信基（TCB）」「明确不覆盖」**分栏并列**。
+- a. 验收条件：清单每项含"内容/理由/影响"三要素；当某项简化削弱某声明强度时，对应声明须相应降级或标注为假设；对外材料据此可回答"哪些是简化假设"。
+
+**R-SVMA-3 形式化一键门禁的「无洞/无未登记公理」硬条件 + claim manifest** `[适配 · 来自 antt check]` → 映射 12.2/12.3、19.8、5.7
+- 形式化门禁须"一键"给出**可机器判定**的 exit 结论：**exit 0 当且仅当**「每条被声明的定理/对账均被实际检查 + Lean 证明树无 `sorry`/`admit` 洞 + 无未在 manifest 登记的公理」；任一不满足即非零退出并阻断。
+- 须提供 **claim/proof manifest**（如 `proof-manifest.json`），显式登记全部被证声明、所用定理、以及允许的 TCB 公理白名单；门禁据此核对「声明集合 == 实际被检查集合」「公理集合 == 白名单」。
+- 须纳入 **19.8 单一门禁事实源**与 CI `--all-files` 强制（防本地 `--no-verify` 绕过）。
+- a. 验收条件：故意引入 `sorry` / 未登记 `axiom` / 漏跑某声明 → 门禁 exit≠0 且 CI 红；manifest 与实数一致时 exit 0；`--selftest` 能造上述偏差证明会红。
+
+**R-SVMA-4 证明与策略版本/规则组合严格绑定** `[适配 · 来自逐程序组合定理]` → 映射 5.3、12.1、12.5
+- 每条 `active` 策略版本（及其规则组合）须绑定**该版本专属**的证明 receipt；**禁止**跨策略版本或跨规则组合复用旧证明；规则组合变更即视为新的证明对象。
+- a. 验收条件：启用一个未附本版本 receipt 的策略版本 → 拒绝 active 并指出缺哪一版本证明；试图用旧版本 receipt 覆盖新版本 → 拒绝。
+
+### 5.13.3 拒绝项与理由（含红线依据）
+
+**X-SVM-1 拒绝：引入 AnTT/Rattle 证明检查器工具链**（来自 svm-antt）
+- 理由：AnTT/Rattle 为外部 Haskell 证明检查器，引入需额外工具链（多为构建期/联网获取），**破坏红线①「断网可 build」**；且 factseal 已用 **Lean + Kani** 双工具达成「无公理机器可复核」的同等目标，替换工具链无增益、只增构建面与可信基。**只借其方法论与证明链结构，不引其工具**。
+
+**X-SVM-2 拒绝：CU/gas 静态计量模型**（来自 svm-antt Meter）
+- 理由：Meter/静态 CU 预算是 Solana sBPF **运行时计费**语义，factseal 判定内核是**无状态纯函数**（有限事实域、无循环、无 gas 概念），引入计量模型属**领域不符 + 过度设计**。factseal 等价的安全属性——"判定确定性、有限步、在界内返回、不 panic"——已由 **Kani total 证明** + **P99 基准（18.3）**覆盖（N5 停机性判"已覆盖"）；**不引入** CU/计量模型本身。
+
+### 5.13.4 已覆盖 / 无需重复项（回指现有任务，不重复造轮子）
+
+| svm-antt 方法论 | 现有对应能力（factseal 已具备） | tasks 映射 | 结论 |
+|---|---|---|---|
+| 全称「用户承诺」定理（对每个输入而非点样例） | `GateSpec.lean` 已用 percolator-antt「用户承诺=全称命题」（如 `refund_over_cap_blocks : ∀ amount pii, …`），见 `GateSpec.lean:62-65` | 1.4、10.x | 已迁移，勿重造 |
+| difftest vs 参考实现 | Lean 规格=参考实现、Rust=被测；`rule_parity.rs` 穷举逐行对账 | 10.3、1.4 | 已覆盖 |
+| 产物逐字节比对 | 三端 e2e 逐字节（canonical/seal/收据）+ WASM 产物 sha256（integrity.json） | 1A.9、20.2、16.2、P4-完整性.1 | 已覆盖 |
+| 字节级细化（逐字段一致） | canonical 规范化字节逐字段 + 三端/双后端逐字节对账 | 2.6、1A.2、24.3 | 已覆盖 |
+| 停机性（在界内终止） | Kani 有界 total 证明（不 panic、确定返回）+ P99 基准 | 11.x、18.3 | 已覆盖（不引 CU 模型） |
+| 跨组件组合正确性 | WorkflowGuard 逐步判定+整链+`SessionFlow` 跨步累积 | 6.14、14.x、22.x | 已覆盖（类比 CPI） |
+| Trusted base 声明 | §4 TCB + §4.3 明确不覆盖 + receipt 三栏 | 4.x 文档、12.1 | 已覆盖（简化清单见 R-SVMA-2） |
+
+### 5.13.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build）：N1/N2/N4/N8 全部落在 **proof receipt / 门禁脚本 / 文档**层，属开发期与证据层产物，**不进 `core`/`evidence` 运行时依赖**；**拒绝**任何外部证明工具链（X-SVM-1）。→ 不破。
+- 红线②（三端同判定同封签）：本组只强化"证明链/量化范围/无公理"的**声明与核对**，不触碰判定与封签语义（仍走唯一 `canonical_op`/`evidence`）。→ 不破。
+- 红线③（封签唯一权威 / 零 panic）：R-SVMA-3 的"无 sorry/admit/未登记 axiom"硬门禁**强化**证明可信度、防假绿。→ 不破且增强。
+- 红线④（前端纯壳）：本组不涉前端。→ 不破。
+- 红线⑤（fail-closed）：门禁失败即"红/阻断"，不产生"默认放行"路径。→ 不破。
+- 红线⑥（诚实边界）：**本组核心即强化红线⑥**——证明链分层 + 量化范围 + 简化清单 + 无公理声明，使"证了什么/假设了什么/简化了什么/没证什么"可机器核对。→ 强化。
+
+**需用户拍板的取舍点**：
+1. **"无未登记公理"的口径边界**：Lean 中 `by decide`/`omega`/`simp` 依赖 Lean 内核（属 TCB 工具链，已列）；但 `native_decide`/`bv_decide` 等引入**编译器可信扩展**。是否把后者纳入"需在 manifest 登记的公理/信任外延白名单"，需拍板（影响 R-SVMA-3 的严格度）。
+2. **证明链量化范围表的落地形态**：仅文档维护，还是同时作为 `ProofReceipt` 结构化字段并进 evidence 门禁（缺字段即红）？推荐"两者都要、先文档后转硬门禁"。
+3. **simplifications 清单粒度**：全项目一份基线 + 每版本增量，还是每策略版本各一份？推荐"项目基线 + 版本增量"。
+4. **N5 取舍复核**：确认"不引入 CU/计量模型、仅以 Kani total + P99 覆盖停机性"是否满足预期（若未来出现"有状态/带预算"的判定形态，需重新评估）。
+
+---
+
+## 5.14 借鉴 percolator 的证明工程化（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `aeyakovenko/percolator`（Rust 永续合约风险引擎 + 大规模 Kani 证明工程）与 `aeyakovenko/percolator-antt`（AnTT 功能模型 + all-sequence promises 证明）的候选**方法论**逐条评估后的取舍结论。与 §5.12、§5.13 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（11.x / 12.x / 19.x / 20.x / 9.x）内"新增 / 补强 / 无需采纳"，不另起平行体系。
+> **重要边界（务必贯穿）**：percolator 用 **Aristotle 云证明服务 + AnTT/Rattle（Haskell 证明检查器）+ Rattle 工具链**，factseal 用 **Lean + Kani（本地、零外部服务）**；**只借方法论、结构与组织纪律，绝不引入 Aristotle/AnTT/Rattle 或任何外部证明工具链，也不引第三方 fuzz 框架**——引入会破坏红线①「断网可 build」，直接拒绝（见 X-PERC-1/X-PERC-2）。
+> **已迁移的事实（避免重复造轮子，务必回指）**：factseal **已经**从 percolator 移植了证明工程骨架——`crates/core/kani-list.json`（证明资产清单）、`scripts/kani.sh`（逐条隔离 runner，借鉴 `isolated_runner/contracts_runner` 组织）、`proofs/kani_results.tsv`（逐 harness 结果台账）、`proofs/{ledger,promises}.tsv`（逐条证据台账 + 用户承诺）、`scripts/proof_check.py`（借鉴 `slop_check.py` 的反注水三方门禁）、`docs/PROMISES.md`、`docs/KANI.md`；并已从 **percolator-antt / svm-antt** 移植了证明链分层、无洞·无未登记公理一键门禁、ProofReceipt 版本绑定（§5.13 的 **12.7/12.8/12.1/12.5 已完成**）。**本节只增补"尚未覆盖的证明工程化纪律"**（进度路线图、Expected Kani Results/unverified 显式、intractable gap 机读登记、Kani function contracts、溢出/panic PO 纪律、逐函数变更检测、跨端 ABI fixture），已覆盖项一律回指，不重造。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12/§5.13 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳；⑤执行前钩子强制 + fail-closed；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；外部**工具链/云服务/fuzz 框架**一律判"拒绝/已覆盖"，**方法论**层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.14.1 判定总表（来源 → 方法论 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移方法论 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| C1 | percolator | **proof_ledger 逐条台账 + ROADMAP 分阶段（phase 级「已证/总数」+ 每片证据类型 Kani/Aristotle/测试）** | **已覆盖（逐条台账）+ 适配后采纳（进度路线图）** | 逐条台账已由 `proofs/ledger.tsv`（K/L/P/T/G + kind 分类）与 `promises.tsv` 移植；缺 **"按证明层/领域 已证 vs 计划总数"的证明进度视图**（现 `docs/ROADMAP.md` 是产品里程碑完成度、非证明维度） | 12.9（新增·进度路线图）、20.3（补强） |
+| C2 | percolator | **Expected Kani Results 表 + 把「无 verdict 的 harness」显式列为 unverified-not-passing（绝不把超时/无结果当通过）；`kani_reach/kani_cov_report` 可达性/覆盖报告；`kani_gap_map`** | **适配后采纳** | 「无 PASS 记录即不通过」已由 `proof_check.py` 第 3 条（每个 `#[kani::proof]` 须在清单+台账+`kani_results.tsv` 有 PASS 记录）覆盖；缺 **逐 harness「预期结论」声明 + `UNVERIFIED/INTRACTABLE` 显式机读状态 + 可达性/覆盖/gap map 报告** | 11.6（新增·Expected 表+unverified）、11.7（新增·可达性/覆盖+gap map） |
+| C3 | percolator | **INTRACTABLE-TIER / gap 登记**：显式记录超出求解器预算、无法端到端证明的路径，如实标 gap，不假装证明 | **适配后采纳** | `docs/KANI.md` §4 已在**文字层**声明 intractable 路径、`simplifications[]` S1–S7 已记"简化/未建模"；缺 **"想证但证不了（超预算）"的结构化 gap 机读登记**（每项：路径/原因/兜底/状态=gapped-not-proved） | 12.10（新增·扩 simplifications 分类）、20.3（补强） |
+| C4 | percolator | **`--features fuzz` 差分/属性测试** discharge 宽算术/helpers 的假设（Kani 太贵者用属性测试覆盖） | **已覆盖（零依赖属性测试）+ 拒绝（重依赖 fuzz 工具链）** | 方法论已落地：`reference_model.rs` 边界域穷举 400（T01）+ **固定种子 fuzz 30000（T02）** + 白名单 2^5 全子集（T03）+ `property_tests` 10000 例（T12）；但 `cargo-fuzz/libfuzzer/honggfuzz/proptest` 需 nightly/外部工具/额外构建面 → 破坏红线①与用户约束「不引 fuzz 若需重依赖」（X-PERC-1），故**只借"用属性/差分 discharge 假设"的方法论、不引工具** | 19.4、T01/T02/T12（回指已覆盖） |
+| C5 | percolator | **Kani function contracts**（`#[kani::proof_for_contract]` + `contract_check_*`）对 kernel 做全输入契约证明，plain proofs 调契约函数 | **适配后采纳（当前未用，纯 Kani 内置特性）** | 现 12 条 plain proof 各自独立建模、重复度高；function contracts 可**一次证契约、多处 `stub_verified` 复用**，且为 Kani 内置、零外部依赖、断网可 build；据实核查当前源码**尚无** `proof_for_contract`（真增补） | 11.5（新增） |
+| C6 | percolator | **溢出检查纪律**：deployed 关 overflow-checks 时，对每个"unchecked 算术/可能 panic"函数单列 no-panic/no-wrap 证明（PO.* pieces）；"if it returns"须与 PO pieces **合取**才成立 | **适配后采纳** | 现有"不 panic / 无整数溢出"仅散见 11.3/16.4（`checked_mul`、负金额）；缺**"可能 panic/unchecked 算术函数单列 Proof Obligation（PO）清单" + "条件性结论须与 PO 合取"的显式纪律** | 11.8（新增） |
+| C7 | percolator | **changed_fns 逐函数变更检测**：源码改版后，仅当函数及其调用/类型逐函数比对未变，旧证明才可复用；入口类型变更须"重新建立" | **适配后采纳（可选 · 效率优化）** | 现 `source_hash` 为**整份源码聚合**，变一字符即全量重录（保守正确但昂贵）；逐函数精化可在"未变函数"上复用旧证明省重证；须 **fail-closed 保守**（无法确定"未变"即按"已变"处理）。诚实：此项**非正确性必需**，仅是成本优化 | 12.5（补强·可选） |
+| C8 | percolator | **ABI fixtures**（由 TS 客户端生成 post-state/error code，refl 校验）的跨语言 ABI 一致性固件 | **已覆盖（类比）+ 适配后采纳（轻量）** | factseal 前端为 **WASM 纯壳、无独立 TS 业务客户端**（红线④/偏好：逻辑全 Rust），故"TS 生成 fixture"模式**不适用**；跨端一致性已由 20.2 三端 e2e 逐字节 + golden + `storage_parity` 覆盖；可把**"三态/错误码/封签规范字节"固化为 Rust 单一源导出的共享 fixture**供各端对账，替代 TS 生成链 | 20.2（补强·可选）、9.x |
+| C9 | percolator / svm-antt | **trusted base / not-modeled 显式**（可信基 + 单列不建模/简化项） | **已覆盖** | §4 TCB + §4.3「明确不覆盖」+ receipt 三栏 + `simplifications[]` S1–S7 + `PROOF_CHAIN.md` 的 `trusted_base[]` 已覆盖；此项与 §5.13 的 N2 / R-SVMA-2 同源，已处理 | §4、12.1、12.7（回指） |
+
+> 统计：**适配后采纳 6 项**（C1 进度路线图、C2、C3、C5、C6、C7；C8 为轻量适配）、**已覆盖 2 项**（C4 属性测试主体、C9）、**拒绝 1 子项**（C4 的重依赖 fuzz 工具链，见 X-PERC-1；另 X-PERC-2 拒绝外部云/证明工具链、X-PERC-3 拒绝 TS 生成链）。
+
+### 5.14.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**证据期/文档/门禁脚本层**产物，不进 `core`/`evidence` 运行时依赖。
+
+**R-PERC-1 证明进度路线图（按层/领域 已证 vs 总数 + 证据类型）** `[适配 · 来自 proof_ledger + ROADMAP]` → 映射 12.9（新增）、20.3（补强）
+- 系统须维护一份**证明进度路线图**：按证明层（L0–L6 / 领域 / 阶段）逐项给出「已证数 / 计划总数 / 待证数」计数，并标注每片证据的**类型**（Lean / Kani / parity / test / golden / e2e）。该视图须由 `proofs/{promises,ledger,kani_results}.tsv` **机器生成**、与台账逐项一致，**手改或过期即门禁红**。
+- 进度只反映「证据是否齐备」，不得把"待证/有界/样例"计入"已证"而虚增完成度。
+- a. 验收条件：进度表计数 == 台账实际；新增一条未证承诺 → "待证 + 总数"同步变化；手改进度表 → 门禁红。
+
+**R-PERC-2 Expected Kani Results 表 + `UNVERIFIED` 显式非通过** `[适配 · 来自 Expected Kani Results]` → 映射 11.6（新增）
+- 每条 Kani harness 须在**预期结果表**显式声明预期结论（PASS / 预期反例 / INTRACTABLE），并与实测 `kani_results.tsv` 比对。**无 verdict（未跑 / 超时 / 无结论）的 harness 一律记为 `UNVERIFIED` 且视为"非通过"**，禁止因"没报错/无结果"而默认为通过或不计入。
+- a. 验收条件：某 harness 超时或无结论 → 状态 `UNVERIFIED`、门禁红（不因"没报错"放行）；预期标 `INTRACTABLE` 的 harness 必须在 gap 登记（R-PERC-4）中出现；预期表与实际一致时通过。
+
+**R-PERC-3 Kani 可达性/覆盖报告 + gap map** `[适配 · 来自 kani_reach/kani_cov_report/kani_gap_map]` → 映射 11.7（新增）
+- 系统须产出**可达性/覆盖报告 + gap map**：列出各 `#[kani::proof]` 的代码覆盖/可达性结论，以及"已证路径 vs 未覆盖路径"的 gap 映射，作为证明完整性的证据。
+- 报告中**未上 Kani 覆盖的关键函数/路径**必须出现在 gap map 并标注兜底证据（属性测试 / 参考模型差分 / Lean 对账）；**禁止**把无覆盖路径报告为"已证明"。
+- a. 验收条件：每个 proof 有覆盖结论；关键未覆盖路径出现在 gap map 且挂兜底证据；构造一条无覆盖且无兜底的路径 → 门禁红或报告标 `GAP`。
+
+**R-PERC-4 intractable/gap 机读登记（gapped-not-proved）** `[适配 · 来自 INTRACTABLE-TIER]` → 映射 12.10（新增·扩 simplifications 分类）、20.3（补强）
+- 系统须在 proof receipt / 诚实边界文档提供**结构化 gap 登记**（作 `simplifications[]` 的 `tier: intractable` 子类，或独立 `gaps[]`）：逐项记录「想证但证不了的路径、为何超出求解器预算、用什么兜底（属性测试/差分/golden）、状态（gapped-not-proved）」。
+- 被标 gapped 的承诺其状态**不得**为 `PROVED`；gap 登记须与 §5.13 的 `simplifications[]`（"简化/未建模"）**分栏并列**、不混用（前者=想证证不了，后者=主动简化）。
+- a. 验收条件：每项含「内容/原因/兜底/状态」四要素；gapped 承诺的 `status` 不得为 PROVED；无"把 gap 冒充已证"的表述。
+
+**R-PERC-5 Kani function contracts 契约证明** `[适配 · 来自 `contract_check_*`]` → 映射 11.5（新增）
+- 对判定内核纯函数，须以 **Kani function contracts** 形式声明并证明函数契约（前置条件 / 后置条件 / 不变式）；普通 proof 经"已验证契约"（stub）调用内核，避免逐条重复建模；**契约或内核实现变更须触发相关 proof 重验**。
+- 诚实口径：契约证明仍属 `bounded_model` 量化范围，**不得**升格为"对所有输入"，不改变 L2 有界结论。
+- a. 验收条件：契约经 `#[kani::proof_for_contract]` 证成、plain proof 以已验证契约引用；篡改被契约覆盖的函数实现 → 契约证明红；`quantification.scope` 仍标 `bounded_model`。
+
+**R-PERC-6 panic / 溢出证明义务（PO）清单与合取纪律** `[适配 · 来自 overflow-checks 纪律]` → 映射 11.8（新增）
+- 系统须建立**panic/溢出证明义务（PO）清单**：对每个可能 panic、或在部署关闭 `overflow-checks` 时可能发生 unchecked 整数回绕（wrap）的函数，**单列** no-panic / no-wrap 证明义务并逐项给出证据。
+- **条件性结论**（"若函数正常返回，则性质 P 成立"）**必须与对应 PO（"函数必正常返回 / 不回绕"）合取**，才可宣称 P 成立；只证了"if it returns" 而未证 PO 的，不得对外表述为无条件成立。
+- a. 验收条件：PO 清单覆盖全部潜在 panic / unchecked 算术点；任一 PO 无证据 → 依赖它的结论降级为条件性；构造溢出/panic 输入 → 对应 PO 红或结论被标条件性。
+
+**R-PERC-7 逐函数变更检测与证明复用（可选 · 效率）** `[适配 · 来自 changed_fns]` → 映射 12.5（补强·可选）
+- 在 `source_hash` 整份校验之上，系统**可选**提供**函数级变更检测**：仅当函数签名、实现与依赖类型**逐函数比对未变**时，其旧证明可复用；**入口类型 / 契约变更**须"重新建立"该证明。**fail-closed**：无法确定"未变"即按"已变"处理（保守重录）。
+- 诚实口径：此项仅为**避免全量重跑的成本优化**，非正确性必需；`source_hash` 全量保守已保证"变了就重证、绝不误用旧证明"。
+- a. 验收条件：改动无关函数 → 其证明可复用、相关函数证明重验；改动入口类型 → 依赖证明全部标"需重建"；无法判定 → 保守重录。
+
+**R-PERC-8 跨端 ABI/错误码共享 fixture（由 Rust 单一源导出）** `[适配 · 来自 ABI fixtures]` → 映射 20.2（补强·可选）、9.x
+- 三态判定、错误码、封签规范字节的**共享 fixture 须由 Rust 判定核心单一源导出**（而非前端/外部语言生成），供 CLI/MCP/Web(WASM)/HTTP/SDK 逐字节对账，作为跨端 ABI 一致性固件。
+- 前端仍为**纯壳**，只消费/渲染 fixture 对账结果，**不得自行生成 fixture**。
+- a. 验收条件：各端对同一 fixture 的判定/错误码/封签逐字节一致；fixture 与核心不同步 → 门禁红；页内无业务算法（不生成 fixture）。
+
+### 5.14.3 拒绝项与理由（含红线依据）
+
+**X-PERC-1 拒绝：引入第三方 fuzz 工具链（`--features fuzz`：cargo-fuzz / libfuzzer / honggfuzz / proptest / arbitrary 等重依赖）**（来自 percolator `--features fuzz`）
+- 理由：①多数需 **nightly 工具链 / 外部二进制 / 额外构建面**，**破坏红线①断网可 build + 可编 WASM**；②与用户明确约束「不引 fuzz/属性测试若需重依赖，用现有 nextest/零依赖属性」冲突；③factseal 已用**零依赖手写固定种子 fuzz + 参考模型差分**（`reference_model.rs`：T01 边界域 400 组合、T02 固定种子 30000 次、T03 白名单 2^5 全子集、property_tests 10000 例）达同等"discharge 宽算术/helper 假设"的目的。**只借方法论，不引工具**。
+
+**X-PERC-2 拒绝：引入 Aristotle 云证明服务 / AnTT / Rattle 工具链**（来自 percolator/percolator-antt 工具链）
+- 理由：外部**云服务**与外部**证明检查器**（多为构建期/联网获取）破坏红线①「断网可 build」，且把"证明可信基"外扩到不可自持的第三方；factseal 已用 **Lean + Kani（本地）** 达成"无公理机器可复核"的同等目标（与 §5.12 X、§5.13 X-SVM-1 一致）。**只借其证明工程化方法论与结构，不引其工具/服务**。
+
+**X-PERC-3 拒绝（子项）：把 TS 客户端作为 ABI fixture 的权威生成源**（来自 percolator 的 TS 生成 fixtures）
+- 理由：factseal 前端为 **WASM 纯壳、无独立 TS 业务客户端**（红线④ + 用户偏好"逻辑全 Rust、前端只调用"）；ABI fixture 的权威源须为 **Rust 核心**（见 R-PERC-8），引入 TS 生成链属过度设计且引入第二实现偏差源。跨端一致性以 Rust 单源导出的 fixture + 三端 e2e 逐字节覆盖。
+
+### 5.14.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| percolator / percolator-antt 方法论 | 现有对应能力（已移植，事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| proof_ledger 逐条台账 + 证据类型 kind | `proofs/ledger.tsv`（K01–K12 Kani、L01–L11 Lean、P01 parity、T01–T17 test、G01–G08 gate），kind ∈ kani/lean/parity/test/gate | 12.x、19.4 | **已移植，勿重造**（C1 台账部分） |
+| `kani-list.json` 证明资产清单（按文件登记 harness + kani 版本） | `crates/core/kani-list.json`，`proof_check.py` 强制「源码↔清单↔台账」三方一致 | 11.x、12.x | 已移植，勿重造 |
+| 逐条隔离 runner + 结果 TSV（`isolated_runner/contracts_runner`） | `scripts/kani.sh`（隔离运行 / 单条超时预算 / 孤儿清理 / 结果落 `proofs/kani_results.tsv` / PASS 跳过） | 11.4、12.x | 已移植，勿重造 |
+| `slop_check.py` 反注水门禁 | `scripts/proof_check.py`（承诺↔证据↔源码三方 + no `sorry`/`admit` + 7 变异体 `--selftest`） | 12.2、12.4 | 已移植，勿重造 |
+| User Promises（percolator-antt） | `docs/PROMISES.md` + `proofs/promises.tsv`（四层证据 PROVED/TESTED/HEURISTIC/ASSUMED） | 12.x、5.7 | 已移植，勿重造 |
+| 无洞/无未登记公理一键门禁（svm-antt） | `scripts/proof_honesty.sh` + `proof-manifest.json`（`allowed_axioms`/`allowed_trusted_extensions`） | 12.8 | **已完成**（§5.13） |
+| 证明链分层 / 量化范围（svm-antt） | `docs/PROOF_CHAIN.md` + `ProofReceipt.proof_chain[]`（L0–L6 + `quantification`） | 12.7 | **已完成**（§5.13） |
+| 证明↔策略版本/规则组合绑定（svm-antt） | `ProofReceipt.rule_set_hash/manifest_hash/proof_tool_version` + evidence stale 6 项校验 | 12.1/12.5/5.3 | **已完成**（§5.13） |
+| 属性测试 / 差分 discharge 宽算术与 helpers | `reference_model.rs`（T01 400 组合、T02 固定种子 fuzz 30000、T03 2^5 全子集）+ `property_tests.rs`（T12） | 19.4、T01/T02/T12 | **已覆盖**（C4 主体） |
+| 跨端一致性固件（类比 ABI fixtures） | 三端 e2e 逐字节（`scripts/e2e_parity.js`）+ golden + `storage_parity.sh`（SQLite/PG） | 20.2、1A.9、23.x | **已覆盖（类比）**（C8 主体） |
+| trusted base / not-modeled 显式 | §4 TCB + §4.3 明确不覆盖 + receipt 三栏 + `simplifications[]` S1–S7 + `PROOF_CHAIN.md trusted_base[]` | §4、12.1、12.7 | **已覆盖**（C9） |
+| INTRACTABLE-TIER 概念（文字层） | `docs/KANI.md` §4 已声明 intractable 路径（canonical_op/format!/guard-* 等字符串/分配函数不进 Kani） | 12.10（结构化增补） | **部分已覆盖**（C3：缺机读登记，由 R-PERC-4 补齐） |
+
+### 5.14.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build）：R-PERC-1…8 全部落在**证据期/文档/门禁脚本**层，不进 `core`/`evidence` 运行时依赖；**拒绝**外部 fuzz 工具链（X-PERC-1）与 Aristotle/AnTT/Rattle 云服务/工具链（X-PERC-2）；R-PERC-5 的 function contracts 为 **Kani 内置特性、本地断网可 build**。→ 不破。
+- 红线②（三端同判定同封签）：本组只强化"证明工程化/诚实标注/复用"，不改 `core::decide`/`canonical_op`/`evidence` 语义；R-PERC-8 的 fixture 由 **Rust 单源导出**反而强化同源。→ 不破。
+- 红线③（封签唯一权威 / 零 panic）：R-PERC-6 的 PO 清单与合取纪律、R-PERC-5 的内核契约**强化**"零 panic / 无 wrap / 内核健壮"；脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：R-PERC-8 前端只消费/渲染、**不自生成 fixture**；**拒绝** TS 生成链（X-PERC-3）。→ 不破。
+- 红线⑤（fail-closed）：R-PERC-2 的 `UNVERIFIED` 即非通过、R-PERC-3 的 `GAP` 门禁红、R-PERC-7 的"无法判定即重录"、门禁失败即阻断，全部 fail-closed，无"默认放行/默认通过"路径。→ 不破且增强。
+- 红线⑥（诚实边界）：**本组核心即强化红线⑥**——进度路线图不虚增、`UNVERIFIED`/`INTRACTABLE`/`gapped-not-proved` 显式、PO 合取防"条件当无条件"、量化范围不夸大，使"证了什么/证不了什么/假设了什么"可机器核对。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **C5 function contracts 迁移粒度**：把现有 12 条 plain proof **全改**契约式，还是**仅对高频复用内核**（`decide_code`/`decide_with_cap_code`）先契约化、其余保留 plain？**推荐后者**（先内核两函数契约化，逐步收敛，风险最小）。
+2. **C6 overflow-checks 口径前提**：需先核对 factseal 的 release/部署 profile **是否关闭 `overflow-checks`**——若关闭，则 PO 清单为**硬需求**；若开启，则仅保留 no-panic 断言、no-wrap PO 可精简。**推荐先核对 `Cargo.toml` profile 再定强度**。
+3. **C2 可达性/覆盖报告工具形态**：自写**零依赖 python**（解析 Kani 输出 / grep harness 覆盖）产出最小 gap map，还是接入 `cargo-llvm-cov` 等覆盖工具？**推荐零依赖自写最小版**（不引重依赖，守红线①）。
+4. **C3 gap 登记归属**：并入 `simplifications[]`（加 `tier: intractable` 字段）还是**独立 `gaps[]`**？**推荐独立 gap 登记（11.7 gap map + 12.10 receipt `gaps[]`）**，与 simplifications 分栏、语义更清晰。
+5. **C7 逐函数变更检测是否现在做**：现 `source_hash` 全量保守**已保证正确性**，逐函数精化仅为**省重证成本**但增维护面。**推荐先做 R-PERC-1/2/3/4/6（诚实强化优先），C7 视重证耗时再决定**。
+6. **C8 fixture 是否需要多语言导出**：仅**内部三端对账**用 fixture，还是为将来 SDK 预生成多语言 fixture？**推荐先内部三端 fixture，不预设多语言生成链**（避免过度设计）。
+
+---
+
+## 5.15 借鉴 percolator-cli 的部署与运维纪律（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `aeyakovenko/percolator-cli`（percolator-lean 的 TypeScript 客户端 + **运维/部署工具**仓库）的候选**运维方法论**逐条评估后的取舍结论。与 §5.12/§5.13/§5.14 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（17.x / 18.x / 19.x / 24.x / 20.3）内"新增 / 补强 / 无需采纳"，不另起平行体系。
+> **重要边界（务必贯穿）**：percolator-cli 面向 **Solana / sBPF / 链上永续 DEX**，含 TS 客户端、链上资金账户、keeper 交易与 burn 语义；factseal **无链、无托管资金账户、前端为 WASM 纯壳、运维对象是自持的服务端进程 + 存储 + 静态 Web**。故**只借其"运维纪律与脚本人机工程"，不搬 TS 客户端、不引 Solana/链上工具、不做任何链上交易执行**；凡涉及"第三方资金 / 链上账户 / TS 生成链"的部分一律**拒绝或降级**（见 §5.15.3）。
+> **已迁移的事实（避免重复造轮子，务必回指）**：percolator-cli 的 **proof-ledger / user-story theorem ledger（M7）** 与 **ABI 单一来源 + fixtures（M8）** 与 §5.14 已处理的 percolator `proof_ledger`、**R-PERC-8 跨端 Rust 单源 fixture** 同源，**已迁移并落地**（`proofs/{ledger,promises,kani_results}.tsv` + `scripts/proof_check.py` + 20.2 三端逐字节）；**制品 sha256（M5 基础）** 已由 `scripts/release.sh`（19.6）与 `web/integrity.json`（P4-完整性.1）覆盖；**迁移后读回（M4 基础）** 已由 `storage/legacy.rs::import_legacy` 导入后 `verify` 全链复校（24.2）覆盖。**本节只增补"尚未覆盖的运维纪律"**（deploy 单一 manifest、改状态前 preflight、DRY 彩排报告、通用读回校验、certify 严格模式、permissionless 只读 monitor/canary），已覆盖项一律回指，不重造。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12–§5.14 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；**运维脚本属部署/开发期工具层，绝不进入 `core`/`evidence` 运行时依赖**；链上/第三方资金/TS 生成链一律"拒绝/回指"；已有同类能力者判「已覆盖」并回指现有任务与产物。
+
+### 5.15.1 判定总表（来源 → 方法论 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移方法论 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| P1 | percolator-cli | **live manifest 驱动**：单一清单（`lean-mainnet-vN.json`）集中环境参数，脚本/keeper/monitor 全读它，改环境只改一处 | **适配后采纳** | factseal 现有 `deploy/docker-compose.yml` + env + config-center(§2.4.4) **无统一「部署期运维清单」**；端点/后端/端口/镜像 digest/proof 产物 sha256/策略版本散落多处，易漂移。移植为 **deploy manifest 单一事实源**（与运行时 config-center 分层），fail-closed | 17.x（建议新增 **17.4** deploy manifest） |
+| P2 | percolator-cli | **改状态操作前 preflight 安全闸**：检测到第三方资金/第三方 receipt 立即停止脚本、不发送任何交易 | **适配后采纳** | factseal 有**业务操作**执行前钩子（红线⑤），但缺**运维改状态操作（迁移/升级/发布/回滚）前**的前置安全闸。适配为运维 preflight：校验环境标识/回滚点/证明产物/策略版本绑定，任一不符即中止（fail-closed） | 17.x（建议新增 **17.5** 运维 preflight）、24.2 补强 |
+| P3 | percolator-cli | **DRY 预演 + 彩排报告产物**：干跑变更流程并产出逐步骤 `REPORT.txt`/`mainnet-burn.txt`（命令/预期/实际/结论可复核） | **适配后采纳** | factseal 有 18.4 **故障注入演练**（模拟下游故障），但缺**变更前干跑彩排 + 可复核报告产物**。二者性质不同（演练=故障注入，彩排=变更前预演），互补不重复 | 17.x（建议新增 **17.6** deploy DRY 彩排）、24.2 补强 |
+| P4 | percolator-cli | **事后读回校验**：smoke 后、burn 前读取实际状态回验，不符即中止 | **已覆盖（导入后 verify）+ 适配后采纳（通用读回纪律）** | `storage/legacy.rs::import_legacy` 导入后 `verify` 全链复校即"写后读回"（24.2 已覆盖）；缺**通用化纪律**：迁移/升级/发布/回滚后与不可逆操作前均须读回实际状态回验 | 24.2（回指）、17.6 / 19.6 补强 |
+| P5 | percolator-cli | **pin 制品 sha256 + certify（`--certify-strict`）**：每个 ELF 的 sha256 与定理一致，严格模式任一不符即拒绝 | **适配后采纳** | `scripts/release.sh`（19.6）已有产物 sha256、`web/integrity.json`（P4-完整性.1）有 wasm sha256；缺**"全部发布产物 sha256 ↔ proof receipt 产物指纹"绑定 + 严格模式拒绝发布**。在 19.6 上加固，不重造 release.sh | 19.6 补强 |
+| P6 | percolator-cli | **permissionless keeper/monitor/canary 脚本**：无特权键、任何人可跑、只读探活/冒烟 | **适配后采纳（仅只读方法论；链上 keeper 交易执行拒绝）** | factseal 有 6.3 指标 / 18.1 探针 / 18.4 演练，但缺**部署侧 permissionless 只读 monitor/canary**（运维期持续外部探活 + canary 判定一致性冒烟，无需写权限）。只取"只读探活/冒烟"方法论，**拒绝链上 keeper 改状态交易** | 18.x（建议新增 **18.6** deploy monitor/canary 只读脚本） |
+| P7 | percolator-cli | **proof-ledger / user-story theorem ledger（0 weaker 回归账本）**：用户故事↔定理映射、单调不减弱 | **已覆盖** | `proofs/{ledger,promises,kani_results}.tsv` + `scripts/proof_check.py` 三方对账 + `promises.tsv` 四层证据 + evidence 单调性（peak_tests）已覆盖；与 §5.14 C1 同源，已处理 | 12.x / §5.14（回指，勿重造） |
+| P8 | percolator-cli | **ABI 单一来源 + fixtures**（TS 客户端 `src/lean/abi.ts` 生成固件） | **已覆盖（Rust 单源 fixture）+ 拒绝（TS 生成链）** | factseal 前端 WASM 纯壳、无独立 TS 业务客户端；跨端固件已由 §5.14 **R-PERC-8**（Rust 单源导出 fixture）+ 20.2 三端逐字节覆盖。TS 生成链破坏红线④且引第二实现偏差源 | 20.2 / §5.14 R-PERC-8（回指） |
+
+> 统计：**适配后采纳 6 项**（P1/P2/P3/P4 通用纪律/P5/P6）、**已覆盖 2 项**（P7/P8，另 P4 的"导入后读回"部分已覆盖）、**拒绝 2 子项**（P6 的链上 keeper 改状态交易、P8 的 TS 生成链；见 X-PCLI-1/X-PCLI-2）。
+
+### 5.15.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**部署/运维脚本与文档层**产物，采用 shell / 标准库实现（零外部依赖、断网可用），**不进 `core`/`evidence` 运行时依赖**。
+
+**R-PCLI-1 部署期运维 manifest 单一事实源（fail-closed）** `[适配 · 来自 live manifest]` → 映射 17.x（建议新增 17.4）
+- 系统**必须**提供一份**部署期运维清单**（单一文件，版本化入仓），集中声明该环境部署/运维所需的非敏感参数：服务端点与端口、存储后端类型（postgres|sqlite）、镜像 digest、active 策略版本、proof 产物指纹（sha256）、数据目录/备份位置等；`deploy/*` 启停/迁移/发布/监控脚本**必须全部从该清单读取**，**禁止**在各脚本内散落硬编码环境参数（消除"多处漂移、改一处漏一处"）。
+- 该清单是**部署期运维配置**，与**运行时业务配置**（config-center §2.4.4/6.6）**分层分离**：前者决定"如何部署/运维"，后者决定"如何判定"；**禁止**用部署 manifest 承载或覆盖判定规则/策略语义。
+- **fail-closed**：清单缺失、解析失败、必填项缺失、或与实际环境标识不符时，依赖它的脚本**必须拒绝执行并给出明确错误**，**绝不**用默认值"猜一个"继续。
+- a. 验收条件：当清单缺失/字段缺失/格式损坏 → 启停/迁移/发布脚本拒绝执行（非零退出）、无任何默认放行；修改清单一处端点 → 所有脚本行为同步变化、无残留硬编码；manifest 不进入 `core`/`evidence` 依赖图。
+
+**R-PCLI-2 改状态运维操作前 preflight 安全闸（fail-closed）** `[适配 · 来自 preflight]` → 映射 17.x（建议新增 17.5）、24.2 补强
+- 在执行**会改变状态的运维操作**（数据库迁移 / 服务升级 / 发布 / 回滚 / 存量导入）**之前**，**必须**运行 **preflight 安全闸**；preflight 通过才允许执行，任一检查项不通过**必须中止**（fail-closed，绝不以"先做了再说"继续）。
+- preflight **必须**至少校验：①目标环境标识与 manifest 一致（防误连生产/误用错误环境）；②回滚点/备份已就绪（升级/迁移前存在可用备份与回滚路径）；③proof 产物齐备且**未 stale**（receipt 与源码/策略/工具一致）；④active 策略版本与 proof receipt 绑定一致（无"未附本版本 receipt 就 active"）；⑤目标存储中**无与本次变更冲突的未预期数据/租户**（类比 percolator-cli"检测到第三方状态即停"）。
+- preflight 的结论**必须**落为可复核产物（通过/失败、逐项检查结果），并入彩排报告（R-PCLI-3）。
+- a. 验收条件：当目标环境错误 / 无备份 / proof stale / 策略版本不匹配 / 存在冲突数据 之一命中 → preflight 失败、变更未执行、给出具体失败项；全部通过 → 允许执行且留 preflight 记录；preflight 任一项"无法判定"时按**失败**处理（不得默认通过）。
+
+**R-PCLI-3 DRY 预演 + 彩排报告产物（可复核）** `[适配 · 来自 DRY 预演/彩排报告]` → 映射 17.x（建议新增 17.6）、24.2 补强
+- 迁移/升级/发布等改状态操作**必须**支持 **DRY 预演模式**：在**不改变生产状态**的前提下完整走一遍操作流程（或对影子库/只读快照执行），逐步骤记录「命令 / 预期 / 实际 / 耗时 / 结论」并产出**彩排报告产物**（机器可读 + 人可读），供复核。
+- 彩排报告**必须**与 18.4 **故障注入演练**区分：彩排=变更前的流程预演与结果留痕；演练=模拟下游故障下的 fail-closed 验证。二者产物**分栏存放、不混用**。
+- 彩排**不得**声称"预演通过 = 生产变更必然成功"（诚实边界：仅证明流程可走通、参数就绪，不证明生产数据/并发下的所有情形）。
+- a. 验收条件：DRY 模式下生产状态零变更（前后状态指纹一致）；彩排报告逐步含"命令/预期/实际/结论"且可复核；预演失败时报告标红并阻断后续真跑；报告不含"预演通过即生产无误"表述。
+
+**R-PCLI-4 变更后/不可逆操作前读回校验（write-then-read-back）** `[适配 · 来自事后读回校验]` → 映射 24.2（回指）、17.6 / 19.6 补强
+- 在**改变状态的运维操作完成之后**（迁移完成、升级重启、发布部署、存量导入后），以及**任何不可逆操作（删除/清空/覆盖类）之前**，**必须**读取实际系统状态**回验**：迁移/导入后 `verify` 审计链、确认 active 策略已加载、`/readyz` 就绪；发布后读回全部产物 sha256 与清单一致；不一致**必须**中止并触发回滚，禁止"假定成功"。
+- 读回校验**必须**复用既有可信能力（`evidence::chain::verify`、`/readyz`、`scripts/release.sh` 的 sha256、`import_legacy` 的导入后 `verify`），**不新造第二套校验口径**；24.2 的"导入后 verify 全链复校"为该纪律的既有实例，本节将其**通用化**到全部改状态运维操作。
+- a. 验收条件：迁移/导入后若链校验失败或 readyz 不就绪 → 操作判失败并回滚；发布后产物 sha256 与清单不符 → 判失败；不可逆操作前读回状态与预期不符 → 中止不执行；回验全部复用现有 verify/readyz/sha256 能力、无重复实现。
+
+**R-PCLI-5 发布产物 certify 严格模式（sha256 ↔ proof receipt 绑定，拒绝发布即 fail-closed）** `[适配 · 来自 pin sha256 + certify]` → 映射 19.6 补强
+- 发布流程**必须**产出**发布产物清单**：逐项登记全部发布产物（native 二进制 / WASM / Web 静态资源 / 关键证明产物）的 `name + sha256`，并与 `proofs/proof-receipt.json` 的产物指纹/`manifest_hash` **绑定**；`scripts/release.sh`（19.6）的既有 sha256 与 `web/integrity.json`（P4-完整性.1）的 wasm sha256 为该清单的既有组成，**不重复建发布脚本**。
+- **certify 严格模式**（等价 `--certify-strict`）：任一产物缺失、sha256 与清单不符、或 proof receipt 已 stale，**必须拒绝发布并以非零状态退出**（fail-closed），**绝不**"带病发布"或仅告警放行。
+- 诚实边界：certify 只保证"发布产物与所登记指纹/证明收据**一致且未被篡改**"，**不保证**"产物语义/业务规则合法"（后者仍受红线⑥约束）。
+- a. 验收条件：篡改任一发布产物 → certify 严格模式判失败、拒绝发布、非零退出；proof receipt stale → 拒绝发布；清单与产物完全一致 → 通过；对外材料无"产物 sha 一致 = 业务合规"表述。
+
+**R-PCLI-6 部署侧 permissionless 只读 monitor / canary 脚本** `[适配 · 来自 keeper/monitor/canary（仅只读）]` → 映射 18.x（建议新增 18.6）
+- 系统**必须**提供**部署侧只读**的 monitor / canary 脚本：周期性地 ①探活 `/healthz`、`/readyz`；②发送一条 **canary 判定请求**（固定 golden 样例），将其**判定结论与封签**和 golden 基准**逐字节比对**，验证"线上服务与 golden 判定一致"；③探测失败或 canary 不一致即**非零退出并告警**（不吞错）。
+- 该脚本**必须**是 **permissionless（无特权/写权限）**：只读探活与只读判定，**禁止**执行任何改状态操作、**禁止**持有或使用链上/特权密钥；任何人可安全运行。
+- 与既有能力关系：与 6.3 服务内部指标、18.1 服务探针、18.4 故障演练**互补**——6.3/18.1 是服务内建可观测与就绪判据，18.4 是测试期故障注入，本项是**运维期外部只读持续冒烟**；**不替代** Prometheus 告警（可复用 6.3 指标与 alerts）。
+- 诚实边界：canary 只证明"服务可用 + 当前判定与 golden 一致"的**工程冒烟**，**不证明**"业务规则合法"（红线⑥）。
+- a. 验收条件：readyz 不就绪或 canary 封签与 golden 不符 → 脚本非零退出并告警；脚本全程只读、无写操作、无特权键；正常运行不改变任何审计/策略状态；不引入 core/evidence 依赖。
+
+### 5.15.3 拒绝项与理由（含红线依据）
+
+**X-PCLI-1 拒绝：链上 keeper / canary 的"改状态交易执行"部分**（来自 percolator-cli keeper/burn）
+- 理由：percolator-cli 的 keeper/canary 面向 **Solana 链上永续 DEX**，其核心是"用无特权键发送链上交易改变账户/资金状态"。factseal **无链、无托管资金账户、无链上交易语义**，照搬会引入 Solana/sBPF 外部工具链与资金托管面，**破坏红线①（断网可 build / 零依赖）**，并与"闸门只做判定、不做资金/交易执行"的定位冲突、扩大越权面。**只采纳其"permissionless 只读探活/冒烟"方法论（R-PCLI-6），拒绝任何链上改状态交易执行**。
+
+**X-PCLI-2 拒绝：把 TS 客户端作为 ABI fixture 权威生成源**（来自 percolator-cli `src/lean/abi.ts`）
+- 理由：与 §5.14 **X-PERC-3** 同源——factseal 前端为 **WASM 纯壳、无独立 TS 业务客户端**（红线④ + 偏好"逻辑全 Rust"）；ABI/错误码/封签规范字节的权威源**必须**为 Rust 核心（R-PERC-8 单源导出），引入 TS 生成链属过度设计且引入**第二实现偏差源**。**跨端一致性以 Rust 单源 fixture + 20.2 三端逐字节覆盖，拒绝 TS 生成链**。
+
+### 5.15.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| percolator-cli 方法论 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| proof-ledger / user-story theorem ledger（M7） | `proofs/{ledger,promises,kani_results}.tsv` + `scripts/proof_check.py` 三方对账 + 四层证据 + evidence 单调性（peak_tests） | 12.x、§5.14 C1/C9 | **已覆盖，勿重造** |
+| ABI 单一来源 + fixtures（M8） | Rust 单源导出跨端 fixture + 三端 e2e 逐字节（`scripts/e2e_parity.js`）+ golden | 20.2、§5.14 R-PERC-8 | **已覆盖（Rust 单源），拒绝 TS 生成链** |
+| 迁移后读回校验（M4 基础） | `storage/legacy.rs::import_legacy` 导入后 `verify` 全链复校 | 24.2 | **已覆盖**（通用化见 R-PCLI-4） |
+| 制品 sha256 / smoke（M5 基础） | `scripts/release.sh`（产物 sha256 + release-smoke）、`web/integrity.json`（wasm sha256） | 19.6、P4-完整性.1 | **已覆盖基础**（certify 严格模式见 R-PCLI-5） |
+| 健康/就绪探活 | `/healthz`（liveness）、`/readyz`（readiness + fail-closed） | 18.1、23.5 | **已覆盖**（外部只读 monitor 见 R-PCLI-6） |
+| 故障注入演练与报告 | `scripts/fault_drill.sh` + 逐场景「零放行泄漏」报告 | 18.4 | **已覆盖**（彩排预演与之区分，见 R-PCLI-3） |
+| 指标 / alerts / 可观测 | `observe` 结构化指标（判定量/拦截率/延迟/错误/钩子存活）+ alerts | 6.3、6.x | **已覆盖**（monitor 脚本复用其告警，不重造） |
+| 启停 PID + 端口兜底 | `scripts/{start,stop,upgrade,rollback}.sh` PID 文件 + 端口兜底强杀 | 17.3、§2.15.4 | **已覆盖**（deploy manifest 驱动见 R-PCLI-1） |
+
+### 5.15.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build）：R-PCLI-1…6 全部落在**部署/运维脚本与文档**层，shell / 标准库实现、零外部依赖、断网可用，**不进 `core`/`evidence` 依赖图**；**拒绝**链上 keeper 交易执行（X-PCLI-1）与 TS 生成链（X-PCLI-2）。→ 不破。
+- 红线②（三端同判定同封签）：本组只做部署/运维，不改 `core::decide`/`canonical_op`/`evidence` 语义；R-PCLI-6 的 canary **只读比对**判定与 golden 一致，反而**强化**同源监测。→ 不破且增强。
+- 红线③（封签唯一权威 / 零 panic）：R-PCLI-4 读回校验复用 `evidence::chain::verify`、R-PCLI-5 certify 绑定产物 sha256，**强化**完整性与防篡改；运维脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：本组不涉前端业务逻辑；**拒绝** TS 生成链（X-PCLI-2）。→ 不破。
+- 红线⑤（执行前钩子强制 + fail-closed）：**本组核心即把 fail-closed 纪律延伸到运维层**——manifest 缺失/不符、preflight 不通过、彩排失败、读回不符、certify 不匹配、canary 探测失败，全部**中止/拒绝/告警**，无任何"默认继续/默认放行"路径。→ 强化。
+- 红线⑥（诚实边界）：R-PCLI-3/4/5/6 均显式声明"预演通过≠生产必然成功""certify≠业务合规""canary≠规则合法"，运维工程保证与业务合法性分栏，防夸大。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **deploy manifest 承载格式与边界**：用 TOML 还是 JSON？且是否与运行时 config-center 合并？**推荐 JSON、独立于 config-center**（部署期运维清单 vs 运行时业务配置分层，避免职责蔓延；与 `gates.toml` 门禁事实源也是不同维度）。
+2. **preflight 覆盖范围**：仅覆盖"迁移/升级/发布/回滚"，还是"全部改状态运维操作（含存量导入/清理）"？**推荐先覆盖迁移/升级/发布/回滚四类**，其余按需扩展。
+3. **DRY 彩排的执行环境形态**：本地 compose 影子库、还是生产只读快照/影子实例？**推荐本地影子库 + 只读快照二选一**（成本与真实性权衡），彩排不触生产。
+4. **新增编号确认**：是否新增 **17.4（manifest）/17.5（preflight）/17.6（DRY 彩排）/18.6（monitor-canary）** 四个任务编号？**推荐新增且不改既有 17.1–17.3/18.1–18.5 语义**（与 §5.12 E1→18.5 的增补惯例一致）。
+5. **certify 严格度是否默认开启**：release 流程是否**默认**以 certify-strict 运行（任一不符即拒绝发布），还是提供开关？**推荐发布默认严格、调试可降级但显式告警**。
+6. **monitor/canary 部署形态**：作为独立只读脚本（cron/外部探针调用）即可，还是要纳入常驻守护进程？**推荐独立只读脚本**（不引守护进程、复用现有 alerts，守零依赖）。
+
+---
+
+## 5.16 借鉴 percolator-lean 的证明纪律增补（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `aeyakovenko/percolator-lean`（Lean4 → sBPF 永续 DEX 形式化源仓库）的候选**形式化纪律**逐条评估后的取舍结论。与 §5.12–§5.15 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（12.x / 20.3 / 16.x）内「新增 / 补强 / 无需采纳」，不另起平行体系。
+> **重要边界（务必贯穿）**：percolator-lean 的核心产物是「Lean 模型 → 经 ELF bridge 桥接到 sBPF 字节码」的全栈形式化 + 大规模证明栈重构；factseal 的证明形态是 **Lean 独立规格（只写 Bool 语义、不引 Rust）+ Kani 有界模型检查 + 穷举对账 + 三端逐字节 golden**，**不做 Lean→code 编译、无 ELF bridge、无链上/经济假设**。故**只借其"证明纪律与诚实标注结构"，不搬其工具链、不做 Lean→sBPF 桥接、不引链上经济语义**；凡属 percolator-lean 专属编译桥接或历史证明栈瘦身收益者，一律**拒绝或判 moot**（见 §5.16.3）。
+> **已覆盖的事实（避免重复造轮子，务必回指）**：factseal **已经**从 svm-antt / percolator-antt 移植了证明链分层与量化范围（`docs/PROOF_CHAIN.md` + `ProofReceipt.proof_chain[]`，12.7）、无洞·无未登记公理一键门禁（`scripts/proof_honesty.sh` + `proof-manifest.json`，12.8）、intractable gap 机读登记（`proofs/gaps.json`，12.10）、`simplifications[]` 简化清单（12.1/5.7）、四层证据台账（`proofs/{promises,ledger,kani_results}.tsv`，12.x）、证明进度路线图（12.9）。**percolator-lean 的多条纪律（L3 gap 列表、L5 证明栈分层、L6 假设与证明分离、L7 forward 方向）已被上述产物覆盖**，本节只增补"尚未覆盖的诚实标注维度与组件边界"，已覆盖项一律回指，不重造。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝**——与 §5.12–§5.15 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳（业务逻辑全在 Rust/WASM）；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；percolator-lean **专属编译桥接/历史瘦身**判"拒绝/moot"，**诚实标注与组件边界方法论**层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.16.1 判定总表（来源 → 纪律 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移纪律 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| L1 | percolator-lean | **每条承诺显式强度标签**：Model（对模型）/ Compiled（对编译码）/ Conditional（条件成立）/ Arithmetic（算术事实），在承诺处即标强度 | **适配后采纳（轻量·增补列）** | 现有 `promises.tsv` 已有 `level`(kernel/spec/system/rule)+`status`(PROVED/TESTED/HEURISTIC/ASSUMED)、`PROOF_CHAIN` 已有 `quantification.scope`(forall_inputs/exhaustive_domain/bounded_model/sampled)（回指）；但**缺"对模型 vs 对编译码 vs 条件 vs 算术"这一正交强度维度**，致"model 层 PROVED"易被误读为"编译产物层也已证"。增补 `strength` 列，与 level/status/quantification 并列不替代 | 12.11（新增·承诺元数据列）、12.1/12.7/20.3（补强） |
+| L2 | percolator-lean | **逐程序 blast radius**：每个程序"能破坏什么 / 不能破坏什么"，并链接 proof boundary（权威边界） | **适配后采纳（真增补）** | `HONESTY_MATRIX.md`（20.3）按**能力**列"诚实边界（不保证什么）"，**缺按"组件/程序"的权威边界**：core/evidence/service/web/mcp/cli/storage 各自被攻破/出错时"最坏能破坏什么、因隔离而不能破坏什么"未成表。补一份组件级 blast radius（链接 PROOF_CHAIN 层 / gaps id / PO id），是红线②⑥的结构化增强 | 20.3（补强·增"组件 blast radius"）、16.x（各组件边界证据）、12.12（可选·机读 `blast_radius.json`） |
+| L3 | percolator-lean | **Known proof gaps 显式列表**：哪些未证、为何、影响 | **已覆盖（回指）** | `proofs/gaps.json`（`id/area/reason/impact/owner/fallback`，`status=gapped-not-proved`）+ `scripts/gaps_check.py` + 12.10 已实现；`docs/KANI.md` §4 文字层另声明 intractable 路径。语义与 L3 等价 | 12.10、20.3（回指，勿重造） |
+| L4 | percolator-lean | **typed hygiene**：定理只依赖核心公理白名单 `[propext, Classical.choice, Quot.sound]`，构建期审计 | **适配后采纳（12.8 增补）** | 现有 `proof_honesty.sh` 只做"`lean/` 源码无 `axiom` 声明 ⊆ `allowed_axioms`"的**语法层**检查；**缺"每条定理的传递公理依赖集 ⊆ 内核白名单"的语义层审计**（Lean `#print axioms`）。增补 `allowed_kernel_axioms` 白名单 + 一步 axiom-audit（Lean CLI 自带、零外部依赖、断网可用），把"无 axiom 声明"升级为"定理确实不依赖白名单外公理" | 12.8（增补·`allowed_kernel_axioms` + `--axioms-deep` 步）、20.3 |
+| L5 | percolator-lean | **proof stack 分层 + 自上而下审计入口（PromiseMasterIndex）+ 证明栈瘦身（9.8x）** | **分层/审计入口已覆盖（回指）；瘦身拒绝（moot）** | 分层已由 `PROOF_CHAIN`（12.7，L0–L5 每层工具/量化/per）覆盖；"自上而下从承诺下钻到证据"已由 `proofs/{promises,ledger}` 三方追溯（`proof_check.py`）+ `ROADMAP`（12.9）提供，等价 PromiseMasterIndex。**9.8x 瘦身**是 percolator-lean 历史大规模冗余证明栈的重构收益，factseal 证明栈规模小、无对应冗余，"瘦身"无对象 → moot | 12.7 / 12.9（回指）；瘦身见 X-LEAN-2 |
+| L6 | percolator-lean | **共享假设/部署校验与证明分离**：经济假设、诚实 keeper、诚实 oracle、对手方；deployment verification 是另一件事 | **已覆盖（回指）+ 领域特定假设 moot** | `§4 TCB` + `§4.3 明确不覆盖` + receipt `proven/assumed/not_covered` 三栏 + `HONESTY_MATRIX` + `simplifications[]` S1–S7 已把"假设 / 证明 / 不覆盖"分栏；deployment verification 与证明分层已由 §5.15 `R-PCLI-2`（preflight 校验 proof 未 stale 但独立于证明层）覆盖。**经济假设/诚实 keeper/oracle/对手方**属链上永续 DEX 专属、factseal 无链无托管，**moot** | §4、12.1、20.3、§5.15（回指）；L6 专属假设 moot |
+| L7 | percolator-lean | **forward existence 定理**：关键交易"能成功"的构造性存在（区别 backward"成功则检查了"） | **已覆盖（部分·回指）+ 轻量方向标签（并入 L1）** | factseal 判定内核的 **allow 承诺**（P2「退款不超上限必放行」、P4「导出不含 PII 必放行」、P7「白名单操作判定放行」）即 forward existence 的**判定形态**（合规输入必得 allow 结论），已由 Lean 全称 + Kani + 对账覆盖；补一个 `direction: forward\|backward` 标签使方向显式（与 L1 `strength` 同处增补） | 12.11（并入 L1 增补列）、12.1/12.7/20.3 |
+| L8 | percolator-lean | **ELF bridges conditional on compiler artifacts**：Lean 模型经 ELF bridge 桥接到编译字节码、且不在 Lean 内实例化 | **拒绝（moot·领域不符）** | factseal **不做 Lean→code 编译、无 Lean→sBPF ELF bridge**；其"编译产物一致性"由 WASM 产物 `sha256`（16.2 integrity.json）+ 三端逐字节 golden（20.2）覆盖，属**产物比对**而非"Lean ELF bridge 形式化"。引入 ELF bridge 需外部编译链、破坏红线①，且与 factseal 证明形态（Lean 独立规格 + Kani 有界）领域不符 → 拒绝 | —（拒绝，见 X-LEAN-1） |
+
+> 统计：**适配后采纳 3 项**（L1 强度标签、L2 组件 blast radius、L4 定理级公理审计）、**已覆盖 4 项**（L3 gaps、L5 分层/审计入口、L6 假设-证明分离、L7 forward 方向）、**拒绝/moot 2 项**（L5 瘦身 9.8x、L8 ELF bridge）。
+
+### 5.16.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**证据期台账/文档/门禁脚本层**产物，不进 `core`/`evidence` 运行时依赖。
+
+**R-LEAN-1 承诺强度标签 + 方向标签（与 level/status/quantification 正交并列）** `[适配 · 来自 L1 强度标签 + L7 方向]` → 映射 12.11（新增）、12.1/12.7/20.3（补强）
+- 每条用户承诺（`proofs/promises.tsv` 一行）**必须**显式标注两枚元数据，且与既有 `level`/`status`/`quantification.scope` **正交并列、不互相替代**：
+  - **`strength`（强度，四选一）**：`model`（承诺针对 Lean 独立模型语义成立）/ `compiled`（承诺针对**编译产物**——native 二进制或 WASM——成立，当前仅 golden/逐字节 **sampled** 级，不得标 `PROVED` 冒充编译码层已证）/ `conditional`（承诺仅在显式前置假设或证明义务 PO 成立时才成立，**必须**引用有效 `PO id` 或 `gaps id`）/ `arithmetic`（纯算术/无溢出/无 panic 事实）。
+  - **`direction`（方向，二选一）**：`forward`（存在性/可放行——"合规输入必被放行"）/ `backward`（安全性——"非法输入必被拦/成功则检查过"）。
+- **强制诚实**：当某承诺由 `model` 层证成、但 `compiled` 层仅 `sampled` 时，**必须同时呈现两强度**（如 `model=PROVED / compiled=sampled`），**禁止**把"model 层 PROVED"对外表述为"编译产物层也已证明"。
+- a. 验收条件：每条承诺 `strength` 与 `direction` 均非空且取值合法；`strength=conditional` 的承诺必引用存在的 `PO id`/`gaps id`（引用不存在 → 门禁红）；把 `compiled=sampled` 的承诺对外表述为"编译码层已证" → 文档诚实性判违规；`direction` 与承诺语义矛盾（如把"必被拦"标 forward）→ 审阅判违规。
+
+**R-LEAN-2 逐组件 blast radius 权威边界表（能/不能破坏什么 + proof boundary 链接）** `[适配 · 来自 L2 blast radius]` → 映射 20.3（补强）、16.x（各组件边界证据）、12.12（可选·机读）
+- 系统**必须**维护一份**逐组件 blast radius 权威边界表**，对每个部署组件——`core` / `evidence` / `service` / `web(WASM)` / `mcp` / `cli` / `storage`——显式给出三栏：
+  1. **能破坏什么**（若该组件被攻破/实现出错/配置错误，**最坏**可影响哪些判定、封签、留痕、数据一致性）；
+  2. **不能破坏什么**（因架构隔离而**不可逾越**的边界，例如：`web`/`mcp`/`cli` 均不能自行决定判定或封签、必须同源于 `core`；`service` 不能篡改 `core` 判定语义或 `evidence` 封签算法；`storage` 不能改变 `evidence::chain::verify` 的链校验结论）；
+  3. **proof boundary 链接**（指向 `PROOF_CHAIN` 层号（L0–L5）/ `gaps.json` id / `po.json` id / `HONESTY_MATRIX` 行），使"该组件的保证/假设/不覆盖"可一键下钻到证据。
+- 该表与 `HONESTY_MATRIX`（按"能力"列边界）**互补**：前者按**组件**、后者按**能力**，二者交叉覆盖；且**必须**与红线②一致——声明"任一前端/工具端都不能各自决定判定，判定唯一权威在 `core`"。
+- a. 验收条件：7 个组件三栏齐备；每条 proof boundary 链接可达（引用的层号/gap id/PO id 实际存在，悬空 → 文档门禁红）；缺任一组件 → 文档门禁红；构造"web 端 JS 自行判定绕过 WASM/core"或"service 改写封签算法"的描述 → 判违规（与 blast radius 声明的"不能破坏"矛盾 → 说明声明未被遵守）。
+
+**R-LEAN-3 定理级公理依赖白名单审计（12.8 增补）** `[适配 · 来自 L4 typed hygiene]` → 映射 12.8（增补）、20.3
+- 形式化一键门禁（`scripts/proof_honesty.sh`）须在既有"`lean/` 源码无 `axiom` 声明 ⊆ `allowed_axioms`"之上，**增补定理级**公理依赖审计：对 `lean/` 中每条被 `ledger` 引用/被声明的定理，取其**传递公理依赖集**（Lean `#print axioms <theorem>`），断言该集合 ⊆ `proof-manifest.json` 声明的**内核公理白名单 `allowed_kernel_axioms`**（默认 `["propext", "Classical.choice", "Quot.sound"]`）。
+- 任一不在白名单的公理出现即**非零退出、CI 红**，尤其：`sorryAx`（假证明残留）、`Lean.ofReduceBool`（`native_decide` 引入）、以及任何自定义 `axiom`。`native_decide`/`bv_decide` 若被使用，其引入公理（如 `Lean.ofReduceBool`）**必须**在 `allowed_trusted_extensions` 中**显式登记**、否则 fail-closed；默认尽量不用。
+- 审计须用 **Lean 自身 CLI**（`lake env lean` 跑 `#print axioms` 脚本）完成，**零外部工具、断网可 build**（`lean-toolchain` 已锁、属既有 TCB）；作为 `proof_honesty.sh` 聚合的一步，失败即门禁红，并配 `--selftest` 变异体。
+- 诚实口径：白名单公理（propext/Classical.choice/Quot.sound）为 **Lean 内核标准公理**，属 TCB 工具链；本审计只保证"定理不依赖**额外**公理或 `sorryAx`"，**不**证公理本身真伪（后者在 TCB）。
+- a. 验收条件：注入一条依赖非白名单公理的定理 → `proof_honesty.sh` exit≠0 且 CI 红；某定理依赖集 ⊆ {propext, Classical.choice, Quot.sound} → 通过；用 `native_decide` 而未登记 `Lean.ofReduceBool` → 红；`--selftest` 造"定理额外依赖某 axiom"变异体 → 门禁必红。
+
+### 5.16.3 拒绝项与理由（含红线依据）
+
+**X-LEAN-1 拒绝：Lean→sBPF ELF bridge / 在 Lean 内实例化编译产物**（来自 percolator-lean L8）
+- 理由：①factseal 的证明形态是 **Lean 独立规格 + Kani 有界 + 穷举对账 + 三端逐字节 golden**，**不做 Lean→code 编译**，不存在"模型经 ELF bridge 落到字节码"的链路；②引入 ELF bridge 需外部编译/桥接工具链，**破坏红线①「断网可 build / 零依赖」**，且把 TCB 外扩到不可自持的桥接器；③factseal 的"编译产物一致性"已由 **WASM 产物 sha256（16.2 `web/integrity.json`）+ 三端逐字节（20.2）** 以**产物比对**方式覆盖，与"Lean ELF bridge 形式化"目标不同、无需照搬。**只借其"编译码强度须显式标注"的诚实纪律（L1 的 `compiled` 标签），不引 ELF bridge 机制**。
+
+**X-LEAN-2 拒绝 / 不适用：证明栈"瘦身 9.8x"**（来自 percolator-lean L5）
+- 理由：percolator-lean 的"证明栈大幅瘦身（9.8x）"是其**历史上积累的大量冗余/重复证明**经 master index 重构后的收益量化；factseal 证明栈规模本就**精简可控**（12 条 Kani harness + 有限 Lean 定理 + 一张对账表，见 `proofs/ledger.tsv`），**不存在可压缩 9.8x 的冗余**，"瘦身"无对象（**moot**）。本项不单列任务；L5 真正可借的"分层 + 自上而下审计入口"已由 `PROOF_CHAIN`（12.7）+ `proof_check.py` 三方追溯 + `ROADMAP`（12.9）覆盖（回指）。
+
+### 5.16.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| percolator-lean 纪律 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| Known proof gaps 显式列表（L3） | `proofs/gaps.json`（`id/area/reason/impact/owner/fallback` + `status=gapped-not-proved`）+ `gaps_check.py`；`docs/KANI.md` §4 文字层 intractable | 12.10、20.3 | **已覆盖，勿重造** |
+| proof stack 分层 + 自上而下审计入口（L5 主体） | `docs/PROOF_CHAIN.md`（L0–L5 每层工具/量化范围/per）+ `ProofReceipt.proof_chain[]`；`proof_check.py` 承诺→ledger→源码三方追溯（等价 master index）；`ROADMAP.md`（12.9） | 12.7、12.9、12.2 | **已覆盖**（瘦身见 X-LEAN-2 moot） |
+| 共享假设/部署校验与证明分离（L6） | `§4 TCB` + `§4.3 明确不覆盖` + receipt `proven/assumed/not_covered` 三栏 + `HONESTY_MATRIX` + `simplifications[]` S1–S7；deployment 层分离见 §5.15 `R-PCLI-2` | §4、12.1、20.3、§5.15 | **已覆盖**（经济/keeper/oracle/对手方假设链专属 → moot） |
+| forward existence 定理（L7） | 判定内核 allow 承诺：P2「退款不超上限必放行」、P4「不含 PII 必放行」、P7「白名单操作放行」——即"合规输入必得 allow"的判定形态，Lean 全称 + Kani + 对账覆盖 | 12.x（P2/P4/P7）、10.x | **已覆盖（部分）**（方向标签并入 R-LEAN-1） |
+| 承诺强度标签 Model/Compiled/Conditional/Arithmetic（L1） | `promises.tsv` `level`+`status`、`PROOF_CHAIN` `quantification.scope` 已承载"分层/状态/量化"三轴 | 12.7、5.7、20.3 | **部分已覆盖**（缺正交强度维度 → R-LEAN-1 增补 `strength` 列） |
+
+### 5.16.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build / 可编 WASM）：R-LEAN-1/2 为台账与文档字段（证据期产物），R-LEAN-3 的 axiom-audit 用 **Lean 自身 CLI（`lean-toolchain` 已锁、属既有 TCB）、零外部工具、断网可用**，全部**不进 `core`/`evidence` 运行时依赖**；**拒绝** ELF bridge（X-LEAN-1，外部编译链）。→ 不破。
+- 红线②（三端同判定同封签）：本组只强化"承诺强度/组件边界/公理审计"的**声明与核对**，不改 `core::decide`/`canonical_op`/`evidence` 语义；R-LEAN-2 的 blast radius **显式声明**"web/mcp/cli 不得各自决定判定、唯一权威在 core"，**强化**同源。→ 不破且增强。
+- 红线③（封签唯一权威 / 零 panic）：R-LEAN-3 的定理级公理审计**强化**证明可信度、防 `sorryAx`/额外公理假绿；脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：R-LEAN-2 明确 web 为纯壳、不能破坏判定权威；本组不涉前端业务逻辑。→ 不破。
+- 红线⑤（fail-closed）：`strength=conditional` 引用悬空 PO/gap → 红；axiom-audit 失败 → 门禁红；blast radius 缺组件/悬空链接 → 文档门禁红；无"默认通过"路径。→ 增强。
+- 红线⑥（诚实边界）：**本组核心即强化红线⑥**——强度标签杜绝"模型层=编译码层"夸大、组件 blast radius 摊开"能/不能破坏"、定理级公理审计杜绝"用了额外公理却称无公理"。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **L1 强度标签落地形态**：仅作 `ProofReceipt` 证据期字段，还是同时作为 `promises.tsv` **新增列并由门禁强制每行非空**？**推荐"两者都要"**（`promises.tsv` 新增 `strength`/`direction` 列 + receipt 同步），由 `proof_check.py` 强制非空与取值合法，先文档后转硬门禁。
+2. **L2 blast radius 的载体**：独立 `docs/BLAST_RADIUS.md` + 机读 `proofs/blast_radius.json`，还是**并入 `HONESTY_MATRIX.md` 增"组件 blast radius"分节**？**推荐独立成文 + 20.3 引用**（按组件维度展开更清晰，且不挤压按能力的现有矩阵），机读清单可选（12.12）。
+3. **L4 axiom-audit 的严格度与时机**：是否**现在就做**定理级 `#print axioms` 审计（需 Lean 装、每条定理跑一次，CI 略慢但断网可用），以及 `native_decide`/`bv_decide` 引入的 `Lean.ofReduceBool` 是**纳入白名单显式登记**还是**禁止使用**？**推荐"纯内核公理白名单（propext/Classical.choice/Quot.sound）+ 若用 trusted extension 则显式登记其公理、默认不用"**；审计先作为 `proof_honesty.sh` 的 warn→再转硬门禁。
+
+---
+
+## 5.17 借鉴 rattle 的构建信任与诚实边界增补（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `anthropics/rattle`（Anthropic 研究预览：Rust 式依赖类型语言 + AnTT 证明助手（立方类型论）+ x86/Linux 形式模型；函数带 `requires/ensures` 契约、MIR 形式语义、Bazel monorepo，**官方明示"不可用于生产/未审计、有已知 hole"**）的候选**诚实/工程纪律**逐条评估后的取舍结论。与 §5.12–§5.16 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（19.x / 20.3 / 12.10 / §4）内「新增 / 补强 / 无需采纳」，不另起平行体系。
+> **重要边界（务必贯穿）**：rattle 用 **AnTT/Rattle（Haskell 证明检查器 + 立方类型论）+ x86/Linux 形式模型 + Bazel**；factseal 用 **Lean + Kani（本地、零外部服务）+ cargo/Justfile**。**只借其"构建来源可信性、产物↔证明绑定、诚实边界声明"的方法论，绝不引入 AnTT/Rattle 语言与证明助手、x86 模型、Bazel monorepo、"Lean→MIR→x86"编译验证链**——引入外部工具链（多为构建期/联网获取）会破坏红线①「断网可 build / 零依赖」，一律**拒绝**（见 §5.17.3）。
+> **已迁移 / 已覆盖的事实（避免重复造轮子，务必回指）**：factseal 的证明链/量化范围/简化清单/无洞无公理门禁/ProofReceipt 版本绑定已从 svm-antt（§5.13）、percolator（§5.14）、percolator-lean（§5.16）移植落地（`docs/PROOF_CHAIN.md`+`proof_chain[]` 12.7、`proof_honesty.sh`+`proof-manifest.json` 12.8、`gaps.json` 12.10、`promises/ledger/kani_results.tsv` 12.x）；产物 sha256 与 certify 严格模式已由 §5.15 **R-PCLI-5**（映射 19.6 补强）要求。**rattle 的威胁模型/已知 hole/环境假设（R3）、model↔real 只测不证（R4）、每函数契约+total（R6）、effects 分类（R7）已被现有产物覆盖或部分覆盖**（见 §5.17.4，一律回指）。本节只增补"构建输入 provenance 与受保证产物绑定、脚本-产品输入信任非对称、constant-time/liveness 未证 gap"三项**真增补**的诚实/工程边界。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12–§5.16 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳（业务逻辑全在 Rust/WASM）；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；AnTT/Rattle **语言与证明助手、x86 模型、Bazel、Lean→MIR→x86 链路**一律判"拒绝"；**构建来源可信性 / 产物绑定 / 输入信任边界**方法论层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.17.1 判定总表（来源 → 纪律 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移纪律 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| R1 | rattle | **"check 不防御恶意 build 文件或伪造缓存"**（构建输入/缓存信任边界）→ 产物来源可信性 | **适配后采纳（真增补，与 R2 合并为 R-RATTLE-1）** | `release.sh`（19.6）仅算产物 sha256 + demo 冒烟，**不记录构建输入 provenance、不声明缓存/build 文件信任边界**；R-PCLI-5 已要求"产物 sha256↔proof receipt 绑定 + certify 严格"，但缺**"构建输入（源码 tree/lock/工具链/依赖）provenance + 缓存/build 文件视为可信"的显式诚实边界**。补 provenance 与信任边界声明是真增补 | 19.6（补强）、建议新增 **19.9**（构建输入 provenance）、§5.15 R-PCLI-5（衔接） |
+| R2 | rattle | **"未带证明构建的程序不提供保证"**（build-with-proofs 才是受保证产物）→ 构建来源 ↔ 证明绑定 | **适配后采纳（真增补，与 R1 合并为 R-RATTLE-1）** | 现无"受保证产物 = 带与 provenance+proof receipt 绑定一致的构建产物"的**定义与门禁**；无 receipt/来源不明的产物未被显式标"不提供保证"并被拒绝作为受保证产物发布。与 R-PCLI-5 的"绑定+严格拒绝"互补：R-PCLI-5 管产物↔证明，本项管**构建输入↔产物↔证明三方 + 受保证产物定义** | 19.6（补强）、新增 **19.9**、§5.15 R-PCLI-5（衔接） |
+| R3 | rattle | **threat model 枚举可信基 + 已知 hole + 环境假设（运行时无检查）** | **已覆盖（回指）** | `docs/THREAT_MODEL.md`（条件式承诺/TCB/假设/覆盖与不覆盖/四类边界处置）+ §4 TCB + §4.3 明确不覆盖 + `gaps.json` 已把"可信基/已知 hole/环境假设（AI 是否真遵守钩子）"摊开；与 rattle threat model 语义等价 | §4、docs/THREAT_MODEL.md、12.10（回指，勿重造） |
+| R4 | rattle | **"与真实模型的一致性是被测试而非被证明"**（model↔real 只测不证） | **已覆盖（回指）** | `HONESTY_MATRIX.md` 已标 L4 三端一致=样例(sampled)、L5 双后端=样例(sampled)；`PROOF_CHAIN.md` `quantification.scope=sampled`；`gaps.json` G-L4-SAMPLED/G-L5-PG/G-KANI-BOUNDED 显式登记"样例/有界非全称"。model↔real 只测不证已被如实分栏 | §4.3、20.3、12.7、12.10、docs/PROOF_CHAIN.md（回指，勿重造） |
+| R5 | rattle | **"tools/tests 脚本仅服务可信输入；产品面向不可信输入"**（脚本-产品非对称） | **适配后采纳（真增补 → R-RATTLE-2）** | `THREAT_MODEL.md` 有"环境假设/不覆盖"，但**未显式声明"开发/CI 脚本面向可信仓库输入、不防御恶意 build 文件/伪造缓存/投毒 CI；产品运行时面向不可信外部输入须防御性判定"这一非对称**；照搬易被误用为"CI 绿=产品防恶意输入"。补一条信任边界声明是真增补 | 20.3（补强·信任边界分节）、§4.2/§4.3（补强） |
+| R6 | rattle | **每函数 requires/ensures + total（panic/终止）契约** | **部分已覆盖（回指）+ 语言级强制拒绝** | 11.5 Kani function contracts（R-PERC-5）已对内核纯函数做前置/后置契约证明、11.8 PO 覆盖 panic/溢出、11.x Kani total 覆盖"不 panic/确定返回"；**rattle 的"语言级每函数强制契约"是 AnTT 语言特性**，引入即破红线①（X-RATTLE-1）；factseal 在 Lean/Kani 内以 11.5/11.8 达成等价保证，不引语言 | 11.5、11.8、11.x（回指，勿重造） |
+| R7 | rattle | **effects：syscalls / panic / termination 分类** | **部分已覆盖（回指）+ syscall 不适用** | panic/溢出由 11.8 PO 覆盖、termination 由 `gaps.json` G-TERMINATION（Kani total + P99 兜底）如实登记；**syscall effects 对 factseal 纯判定函数不适用**（无系统调用/无 IO），无需专门分类 | 11.8、12.10 G-TERMINATION（回指）+ syscall 不适用声明 |
+| R8 | rattle | **constant-time / liveness 未证（诚实 gap）** | **适配后采纳（真增补 → R-RATTLE-3）** | `gaps.json` 现仅有 G-L4/G-L5/G-KANI/G-TERMINATION，**无 constant-time 与 liveness 项**；涉及 PII 比较/Ed25519 签名的时序侧信道、服务端活性/终止上界确未形式化证明，须如实登记两条 gap（与 `simplifications[]` 分栏） | 12.10（补强·gaps.json 增两条）、20.3 |
+| R9 | rattle | **引入 AnTT/Rattle 语言与证明助手、x86/Linux 形式模型、Bazel monorepo、"Lean→MIR→x86"编译验证链** | **拒绝（一律）** | 均需外部工具链（多为构建期/联网获取），**破坏红线①「断网可 build / 零依赖」**；且 factseal 判定为目标无关纯函数、不做 Lean→code 编译，x86 模型/Bazel/编译验证链**领域不符 + 过度设计**；factseal 已用 Lean+Kani 达同等"无公理机器可复核"。只借方法论不引工具 | —（拒绝，见 X-RATTLE-1/2/3/4） |
+
+> 统计：**适配后采纳 4 项**（R1、R2→合并 R-RATTLE-1；R5→R-RATTLE-2；R8→R-RATTLE-3）、**已覆盖 2 项**（R3、R4）、**部分已覆盖 2 项**（R6、R7）、**拒绝 1 组**（R9，拆 X-RATTLE-1/2/3/4）。
+
+### 5.17.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**证据期清单 / 文档 / 门禁脚本层**产物，不进 `core`/`evidence` 运行时依赖。
+
+**R-RATTLE-1 构建输入 provenance 与「受保证产物=带证明构建」绑定（R1+R2 · 真增补）** `[适配 · 来自 R1 构建输入/缓存信任边界 + R2 build-with-proofs]` → 映射 19.6（补强）、建议新增 19.9、与 §5.15 R-PCLI-5 衔接
+- **构建输入 provenance（R1）**：发布/构建流程**必须**产出**构建输入清单**，至少覆盖四元组：①源码指纹（git commit + 关键 crate 源码树摘要）、②锁文件指纹（`Cargo.lock`、`lean-toolchain`）、③构建工具链版本（rustc/cargo/lean/kani/cbmc）、④依赖来源指纹（registry/镜像摘要）。该清单须与发布产物 `sha256` 及 `ProofReceipt`（`source_hash`/`manifest_hash`/`proof_tool_version`）**三方绑定**，任一不一致即判「来源不明产物」。
+- **受保证产物定义（R2）**：只有**附带与本产物 provenance + proof receipt 绑定一致**的构建产物，**才可**被对外宣称"受证明保证"；**无 proof receipt / receipt 已 stale / 来源不明**的产物，系统**必须**显式标注「不提供保证」并**拒绝**将其作为受保证产物发布（fail-closed）。
+- **诚实边界（R1 缓存/build 信任）**：构建与缓存输入**视为可信**——校验与闸门**不防御恶意构建脚本（`build.rs`/构建配置）、也不防御被伪造的编译缓存/被投毒的 CI 环境**；该信任边界须在文档中与 R-RATTLE-2 一并显式声明，**禁止**把"能构建出受保证产物"表述为"构建链路本身已受防篡改保护"。
+- a. 验收条件：篡改任一发布产物 / `Cargo.lock` / toolchain / proof receipt → provenance 三方绑定不一致、拒绝发布（非零退出）；无 proof receipt 的产物被标「不提供保证」且不可作为受保证产物发布；provenance 清单可由第三方按 `sha256` 独立重算；对外材料无「产物 sha256 一致 = 业务合规」表述。
+
+**R-RATTLE-2 开发期脚本与产品运行时的输入信任边界声明（R5 · 真增补）** `[适配 · 来自 R5 tools/tests 仅服务可信输入]` → 映射 20.3（补强·信任边界分节）、§4.2/§4.3（补强）
+- 系统**必须**在诚实边界文档（`HONESTY_MATRIX.md` 增"输入信任边界"分节，并与 §4 TCB / `THREAT_MODEL.md` 交叉引用）显式声明**两类信任边界的非对称**：
+  1. **开发 / CI 脚本**（`release.sh`、`proof_check.py`、`kani.sh`、`proof_honesty.sh`、`gaps_check.py`、`proof_roadmap.py` 等）**面向可信仓库输入**：假设源码、构建文件、缓存、台账均为可信/已审；**不防御**恶意 `build.rs`/恶意构建缓存/被投毒的 CI 环境，也**不**对不可信外部输入做安全判定——其"通过/绿"仅在上述可信前提下有意义。
+  2. **产品运行时**（`core::decide`/`evidence`/服务端闸门）**面向不可信外部输入**：须对来自 AI 工具/Agent/客户端的任意输入做**确定性、fail-closed 的防御性判定**（未知/异常/越权一律 `block`/`review`，绝不默认放行）。
+- 该声明须与 `THREAT_MODEL.md`（"被证 / 被假设 / 不覆盖"）**分栏并列、不混用**：前者=「脚本 vs 产品的输入信任假设」，后者=「证明覆盖与假设」，二者共同构成完整可信边界。
+- a. 验收条件：文档含该非对称声明的两栏；当以"CI 脚本绿了"推断"产品能防恶意输入"时，文档明确其为**误用**（两者信任前提不同）；声明不把脚本产出夸大为"对不可信输入的保证"；`core`/`evidence` 依赖不因本文档变更而新增。
+
+**R-RATTLE-3 constant-time / liveness 未证 gap 机读登记（R8 · 真增补）** `[适配 · 来自 R8 constant-time/liveness unproven]` → 映射 12.10（补强·`gaps.json` 增两条）、20.3
+- 系统**必须**在 `proofs/gaps.json`（gapped-not-proved）**增补**至少两条如实 gap，遵循既有 schema（`id/area/reason/impact/owner/fallback` + `status=gapped-not-proved`）：
+  1. **G-CONSTANT-TIME**：判定/脱敏/签名相关操作**未做恒定时间（constant-time）证明**；涉及密钥/口令/敏感比较的**时序侧信道**，当前仅依赖所用库（如 Ed25519 实现）的既有努力与假设，**未形式化保证无时序泄漏**；影响=侧信道无证明；兜底=库级假设 + 敏感数据本地处理/不外发。
+  2. **G-LIVENESS**：服务端**活性 / 终止上界**（任意请求在有限时间内必响应）**无形式化证明**；`core::decide` 的 total（不 panic/确定返回）由 Kani 有界覆盖、服务端可用性由就绪探针 + P99 基准覆盖，但**"活性"本身属 gapped-not-proved**。
+- 两条 gap 须与 `simplifications[]`（主动简化）**分栏并列、不混用**；受其影响的承诺（如签名/加密相关）`status` **不得**为 `PROVED` 冒充，须相应降级或标注假设。
+- a. 验收条件：`gaps.json` 含上述两条且四要素齐、`fallback` 指向真实库假设/证据；`gaps_check.py` 通过；对外无"恒定时间已证""活性已证"表述；受影响承诺状态已相应降级/标注。
+
+### 5.17.3 拒绝项与理由（含红线依据）
+
+**X-RATTLE-1 拒绝：引入 AnTT/Rattle 语言与证明助手（立方类型论 + 语言级 `requires/ensures` 契约强制）**（来自 rattle / AnTT）
+- 理由：①AnTT/Rattle 为**外部 Haskell 证明检查器 + 专用依赖类型语言**，引入需额外工具链（多为构建期/联网获取），**破坏红线①「断网可 build / 零依赖 / 可编 WASM」**；②factseal 已用 **Lean + Kani（本地）** 达成"无公理机器可复核"，rattle 的"每函数契约"由 **11.5 Kani function contracts + 11.8 PO** 在既有工具内等价覆盖（R6 部分已覆盖）。**只借"构建来源/诚实边界"方法论，不引其语言与证明助手**。
+
+**X-RATTLE-2 拒绝：x86 / Linux 形式模型**（来自 rattle ISA/runtime 模型）
+- 理由：factseal 判定内核是**目标无关的纯函数**（有限事实域、无指令语义、无系统调用），不涉及 x86/Linux 执行模型；引入硬件/OS 形式模型需外部工具、**领域不符 + 破坏红线①**。其关心的"执行正确性"由 Rust 类型系统 + Kani 有界 + 三端逐字节 golden 以**工程手段**覆盖，无需 ISA 形式模型。
+
+**X-RATTLE-3 拒绝：Bazel monorepo**（来自 rattle monorepo 工程）
+- 理由：Bazel 引入**构建期外部工具链（Bazel/JDK/Starlark 生态）与联网拉取**，**破坏红线①断网可 build**；factseal 以 **cargo workspace + Justfile + `gates.toml` 单一门禁事实源**已满足可复现构建与门禁统一（19.8），迁移 Bazel 只增构建面与可信基、无对应收益。
+
+**X-RATTLE-4 拒绝：Lean→MIR→x86 编译验证链**（来自 rattle 编译验证）
+- 理由：与 §5.16 **X-LEAN-1** 同源——factseal **不做 Lean→code 编译**，无 MIR/x86 后端；"编译产物一致性"由 **WASM 产物 `sha256`（16.2 `integrity.json`）+ 三端逐字节 golden（20.2）** 的**产物比对**覆盖。引入 Lean→MIR→x86 编译验证链需外部编译/桥接工具链、**破坏红线①**，且与 factseal 证明形态（Lean 独立规格 + Kani 有界）领域不符。**只借"编译码强度须显式标注"的诚实纪律（§5.16 R-LEAN-1 的 `compiled` 标签），不引编译验证链**。
+
+### 5.17.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| rattle 纪律 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| 产物 sha256 + smoke（R1/R2 基础） | `scripts/release.sh`（产物 sha256 + release-smoke demo）、`web/integrity.json`（wasm sha256） | 19.6、P4-完整性.1 | **基础已覆盖**（provenance + 受保证绑定由 R-RATTLE-1 补齐，勿把基础当完整） |
+| threat model 枚举 TCB + 已知 hole + 环境假设（R3） | `docs/THREAT_MODEL.md`（TCB/假设/覆盖与不覆盖/四类边界处置）+ §4 TCB + §4.3 明确不覆盖 + `gaps.json` | §4、docs/THREAT_MODEL.md、12.10 | **已覆盖，勿重造** |
+| model↔real 一致性只测不证（R4） | `HONESTY_MATRIX.md`（L4/L5=sampled）+ `PROOF_CHAIN.md` `quantification.scope=sampled` + `gaps.json` G-L4/G-L5/G-KANI | §4.3、20.3、12.7、12.10 | **已覆盖，勿重造** |
+| 每函数 requires/ensures + total（R6） | 11.5 Kani function contracts（R-PERC-5）+ 11.8 PO + 11.x Kani total（语言级强制 → X-RATTLE-1 拒绝） | 11.5、11.8、11.x | **部分已覆盖**（回指现有工具内达成） |
+| effects：panic/termination（R7） | 11.8 PO（panic/overflow）+ `gaps.json` G-TERMINATION（Kani total + P99 兜底） | 11.8、12.10 | **部分已覆盖**（syscall 不适用，纯函数无 IO） |
+| 构建输入 / 缓存信任边界（R1 声明部分） | `THREAT_MODEL.md` 有环境假设，但缺"脚本可信输入 vs 产品不可信输入"非对称明示 | §4、20.3 | **部分已覆盖**（由 R-RATTLE-2 补齐声明） |
+
+### 5.17.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build / 可编 WASM）：R-RATTLE-1/2/3 全部落在**证据期清单 / 文档 / 门禁脚本层**，不进 `core`/`evidence` 运行时依赖；**拒绝** AnTT/Rattle 语言与证明助手、x86 模型、Bazel、Lean→MIR→x86 链（X-RATTLE-1/2/3/4，外部工具链）。→ 不破。
+- 红线②（三端同判定同封签）：本组只强化"构建来源/受保证产物/输入信任边界/未证 gap"的**声明与核对**，不改 `core::decide`/`canonical_op`/`evidence` 语义。→ 不破且增强（受保证产物须绑同一 proof receipt）。
+- 红线③（封签唯一权威 / 零 panic）：R-RATTLE-1 的产物↔provenance↔proof receipt 三方绑定**强化**完整性与防篡改；脚本非生产代码。→ 不破且增强。
+- 红线④（前端纯壳）：本组不涉前端业务逻辑；产物来源声明涵盖 WASM 但不改其纯壳。→ 不破。
+- 红线⑤（fail-closed）：来源不明/无 receipt/stale 产物 → **拒绝发布**（非零退出）；无"默认放行/默认受保证"路径；R-RATTLE-3 的 gap 均如实标 gapped，不冒充通过。→ 增强。
+- 红线⑥（诚实边界）：**本组核心即强化红线⑥**——受保证产物定义杜绝"未带证明构建=受保证"夸大、脚本-产品信任非对称杜绝"CI 绿=防恶意输入"误用、constant-time/liveness gap 如实登记。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **provenance 载体**：并入 `ProofReceipt`/`proof-receipt.json` 增字段，还是**独立 `provenance.json` + 引用 receipt**？**推荐独立 provenance 清单并引用 receipt**（避免污染 receipt 的绑定哈希，语义清晰）。
+2. **构建输入采集粒度**：git commit 级 / crate 源码树摘要级 / 依赖 lock 摘要级，取哪几元组？**推荐"commit + `Cargo.lock` + toolchain + registry 摘要"四元组，先粗后细**。
+3. **无 proof receipt 产物的处理口径**：硬拒绝（发布默认严格）还是标"不提供保证"仍可发（debug 放宽）？**推荐发布默认硬拒绝、debug 显式标注"不提供保证"**（与 §5.15 拍板点⑤一致）。
+4. **R5 信任边界声明载体**：并入 `HONESTY_MATRIX.md` 分节，还是独立 `docs/TRUST_BOUNDARY.md`？**推荐并入 `HONESTY_MATRIX.md` + 与 `THREAT_MODEL.md` 交叉引用**（不新增文档碎片）。
+5. **G-CONSTANT-TIME 是否需实测**：仅登记 gap，还是引入恒时实测（如 dudect 类，需额外工具）？**推荐先仅登记 gap（不引重依赖工具、守红线①），后续按需实测**。
+6. **R6/R7 复核**：确认"不引 AnTT 语言级每函数契约、以 11.5/11.8 在 Lean/Kani 内达成；syscall effects 不适用"满足预期（若未来判定内核引入 IO/syscall 形态，需重新评估）。
+
+---
+
+## 5.18 借鉴 qintopia-agent-os 的包契约与工程纪律增补（复用优先 · EARS）`[横切增补]`
+
+> **定位**：本节记录对参考仓库 `qintopia-agent-studio/qintopia-agent-os`（能力/插件式 monorepo，按 Agent OS 域而非语言组织的能力操作系统）的候选**包契约与工程纪律**逐条评估后的取舍结论。与 §5.12–§5.17 同性质：**横切增补**，不改动既有 P0–P5 编号语义，只在既有 tasks 分组（17.x / 19.x / 20.x / 12.x）内「新增 / 补强 / 无需采纳」，不另起平行体系。
+> **重要边界（务必贯穿）**：qintopia-agent-os 是 **Agent OS 运行时**（托管 agent 的 profile / memory / skills、registry 机读索引、按 reviewed commit 发布、Node 工具链 + release-please 协作流）；factseal 是**操作闸门**（执行前拦截判定，不托管、不运行 agent，前端为 WASM 纯壳）。故**只借其「组件/包契约的结构化与机读化、发布-部署的来源可信绑定、变更路由与运维边界等工程纪律」，不搬其 agent profile/memory/personality、不引 Node/npm 工具链、不做 Agent OS 域组织**；凡属 Agent 运行时或破坏零依赖/离线偏好的部分**拒绝或判 moot**（见 §5.18.3）。
+> **已覆盖的事实（避免重复造轮子，务必回指）**：qintopia 的 **deploy manifests / smoke checks / rollback notes**（Q3）与 §5.15 已采纳的**部署期 manifest 单一事实源（R-PCLI-1 / 17.4）／preflight（R-PCLI-2 / 17.5）／DRY 彩排（R-PCLI-3 / 17.6）／release-smoke（19.6）／只读 monitor-canary（R-PCLI-6 / 18.6）**高度重叠，**主体一律回指、不重造**；Q3 唯一**增量**是「按 reviewed commit SHA 发布/部署准入」落到 deploy manifest + preflight + 既有 provenance（§5.17 R-RATTLE-1 / 19.9）。Q6 的「无密钥/无 live 状态入 git」已由 `gitleaks`（19.5）+ `.gitignore` 覆盖（增量仅为「live 状态/服务器非编辑区」的显式声明）。Q8 的「CI 权威不可绕过」已由 19.8 单一门禁事实源 + `ci.yml --all-files` 覆盖。Q2 的「allowed/forbidden」精神已由 guard-cmd/flow/file 规则库数据化（13.x）覆盖。Q5 的 document-first 已由 spec/design/tasks 三件套 + `DEV_PRINCIPLES.md`（§7.4 六红线）覆盖。**本节只增补「组件 registry 与包契约模板、reviewed-commit 部署准入、变更路由索引、运维边界声明」四项尚未覆盖的轻量增量**。
+> **判定口径（四类）**：**采纳** / **适配后采纳** / **已覆盖（回指现有 tasks/产物）** / **拒绝（附红线依据）**——与 §5.12–§5.17 一致。
+> **六条红线（拒绝/取舍的硬依据）**：①核心 `core`/`evidence` 零依赖、断网可 build、可编 WASM；②CLI/MCP/Web(/HTTP) 三端同判定同封签；③canonical 封签唯一权威且版本化、生产代码零 panic/unwrap；④前端纯壳（业务逻辑全在 Rust/WASM）；⑤执行前钩子强制 + fail-closed（未知/失败绝不默认放行）；⑥诚实边界（只证实现忠实/执行无漏/代码健壮，不证规则合法）。
+> **总则（不照单全收）**：只采纳「真正有增益 + 与现有规划不冲突 + 不破红线」者；**Agent 运行时/profile/Node 工具链**一律判"拒绝/moot"；**组件契约与工程纪律**层面"只借结构不搬实现"；已有同类能力者一律判「已覆盖」并回指。
+
+### 5.18.1 判定总表（来源 → 可迁移实践 → 判定 → 理由 → 映射 tasks）
+
+| # | 来源 | 可迁移实践 | 判定 | 理由（简） | 映射 tasks |
+|---|---|---|---|---|---|
+| Q1 | qintopia · `registry/` | **能力/组件机读索引**（agent/skill/workflow/deploy 的可检索清单，单一事实源） | **适配后采纳（与 Q4 合并为 R-QOS-1 · 真增补）** | factseal 无统一「组件 registry」；现有 `gates.toml`/`kani-list.json`/`proof-manifest.json`/`coverage.toml` 是零散的事实源，缺「有哪些组件 + 入口/依赖方向/契约/证据/生产边界/退役」的集中机读清单。重映射为「组件(crate)→契约→门禁→部署产物」索引，衔接 §5.16 blast radius（12.12）与 §5.15 deploy manifest（17.4） | 建议新增 **25.1**（组件 registry）、衔接 20.3 / 12.12 / 17.4 |
+| Q2 | qintopia · `agents/` | **每 agent profile**（personality/prompt/memory policy/allowed skills/**forbidden actions**/profile 级测试） | **拒绝（agent 运行时·领域不符）+ 已覆盖（allowed/forbidden 精神→13.x）** | factseal 是**操作闸门**非 agent 运行时，无 agent/memory/personality/profile 概念；其"allowed/forbidden actions"已由 `guard-cmd/flow/file` 规则库数据化（`allowed_ops` 白名单 + 危险动作拦截，13.x）覆盖。引入 agent profile 属过度设计 | —（拒绝，见 X-QOS-2；精神回指 13.x） |
+| Q3 | qintopia · `deploy/` | **按 reviewed commit SHA 发布 + smoke checks + rollback notes + deployment manifests** | **已覆盖（主体，回指 §5.15）+ 适配后采纳·增量（reviewed SHA 部署准入 → R-QOS-2）** | manifests→17.4、smoke→19.6/18.6、rollback notes→17.3/`DEPLOY.md` 均已覆盖；**唯一增量**=「部署/发布绑定到 reviewed commit SHA」并作 preflight 准入项（provenance 采集已由 §5.17 R-RATTLE-1/19.9 覆盖，本节只做部署侧准入绑定） | 17.4 / 17.5 / 19.9 |
+| Q4 | qintopia · 包契约 | **每包 README + manifest.yaml（机读元数据）+ tests/fixtures + production boundary notes + rollback/decommission notes** | **适配后采纳（与 Q1 合并为 R-QOS-1 · 真增补）** | factseal 各 crate 无统一「包契约模板」与门禁；建立组件契约模板（README+机读 manifest+tests 指针+生产边界+退役说明），与 Q1 registry 同载体、与 R-LEAN-2 blast radius 分工互补 | 建议新增 **25.2**（包契约模板+门禁）、衔接 12.12 / 20.3 |
+| Q5 | qintopia · 协作纪律 | **document-first + change-routing-index + programming-agent guardrails** | **document-first 已覆盖 + change-routing 适配后采纳·轻量（R-QOS-3）+ guardrails 部分已覆盖（§5.17 R-RATTLE-2）** | spec/design/tasks 三件套 + `DEV_PRINCIPLES`（六红线）已 document-first；缺「改 X → 同步哪些文档/门禁/证据重录」的**变更路由索引**（可机械发现"改了忘了同步"）；agent 护栏由 §5.17 R-RATTLE-2（脚本-产品输入信任边界）+ `commit-msg` 覆盖 | 建议新增 **25.3**（变更路由）、衔接 19.x / 12.x / 20.3 / 20.4 |
+| Q6 | qintopia · 运维边界 | **无密钥/无 live 状态入 git；服务器是部署目标不是编辑工作区** | **已覆盖（密钥，gitleaks+gitignore）+ 适配后采纳·轻量（live 状态/服务器非编辑区声明 → R-QOS-4）** | 密钥不入库已由 19.5 `gitleaks` + `.gitignore`（`.env`/`*.key`/`*.pem`）覆盖；缺**显式声明**「live 运行态(PID/live DB/.backups/out/dist)不入库 + 服务器为部署目标非编辑工作区、禁手改绕过版本与证明」 | 17.x（`DEPLOY.md` 补强）、19.5 回指；`.gitignore` 补 `*.pid`/live DB |
+| Q7 | qintopia · Node 工具链 | **Release Please + Conventional Commits + commitlint/husky/prettier** | **拒绝（工具链）+ 可选（Conventional Commits 文案约定，自写零依赖 commit-msg）** | 引入 npm/Node 依赖链与联网安装，破「零依赖、断网可 build」偏好；husky/commitlint 为既有 `.githooks`（`core.hooksPath=.githooks`）**平行第二套钩子路径**，会重现 19.8 要根治的"安装漂移/静默失效"；release-please 需联网/action 生态。**只可选采纳提交信息文案约定**（可由现有零依赖 `commit-msg` 轻量校验） | —（拒绝工具链，见 X-QOS-1；文案约定可选，覆盖 tasks 附录 D release-please 工具侧） |
+| Q8 | qintopia · 协作流 | **不从 master 直接改 / PR doctor/create / PR-Agent 仅建议 / CI·CODEOWNERS 权威** | **已覆盖（CI 权威=19.8）+ moot（CODEOWNERS/PR-Agent/PR doctor 单仓个人无对象）** | factseal 已以 `gates.toml` 单一事实源 + `ci.yml` `--all-files` 使 CI 成为**唯一不可绕过防线**（19.8）；个人/单仓无多人 review、无外部 PR-Agent/CODEOWNERS 适用对象 → moot | 19.8（回指）；其余 moot |
+
+> 统计：**适配后采纳 4 组**（Q1+Q4→R-QOS-1、Q3 增量→R-QOS-2、Q5→R-QOS-3、Q6→R-QOS-4）、**已覆盖/回指 3 项**（Q3 主体、Q6 密钥部分、Q8 CI 权威）、**拒绝 2 项**（Q2 agent 运行时、Q7 Node 工具链；Q8 除 CI 外 moot）。
+
+### 5.18.2 采纳 / 适配后采纳项的 EARS 需求
+
+> 以下均为「要做什么 + 做到什么算完成」的**需求**（What），不规定库选型与实现细节（How 归 `design.md`，落地归对应 tasks）。全部为**组件清单/文档/门禁脚本/部署清单层**产物，采用 shell / 标准库 / 现有零依赖工具实现，**不进 `core`/`evidence` 运行时依赖**。
+
+**R-QOS-1 组件 registry 机读清单 + 每组件包契约模板（Q1+Q4 · 真增补）** `[适配 · 来自 registry/ + 包契约]` → 映射 建议新增 25.1（registry）/25.2（契约模板+门禁），衔接 20.3 / 12.12 / §5.15 17.4
+- 系统**必须**提供一份**组件机读清单**（单一事实源、版本化入仓），逐项登记每个部署/构建组件（至少 `core` / `evidence` / `service` / `web-wasm` / `mcp` / `cli` / `storage`）的：组件名、类型（纯函数内核 / 证据层 / 服务 / 前端纯壳 / 传输端 / 存储）、源码入口（crate 路径）、依赖方向（谁可依赖谁；核心不得反向依赖服务层）、对外契约（CLI 命令 / MCP 工具 / HTTP 端点 / WASM 导出 ABI）、证据入口（对应 `PROOF_CHAIN` 层号 / `ledger` id / `gates.toml` 门禁名）、**production boundary（生产边界 / 明确不承诺什么）**、**退役/decommission 说明**。该清单须与 §5.16 blast radius（12.12 可选 `blast_radius.json`）、§5.15 deploy manifest（17.4）、`gates.toml` **互相链接、不重复维护**。
+- 每个组件**必须**遵循统一**包契约模板**：README（职责/边界）+ 机读 manifest（上述元数据）+ `tests`/`fixtures` 指针 + production boundary notes + rollback/decommission notes；**缺失字段即文档门禁红**。
+- **诚实/分工（防夸大）**：registry 管「组件是什么、契约、入口、退役」，blast radius（R-LEAN-2）管「组件被攻破能/不能破坏什么」，二者互补、交叉链接；**禁止**把"有 registry 条目/契约齐备"表述为"该组件已被证明安全"（红线⑥）。
+- **fail-closed**：清单缺失 / 解析失败 / 必填字段缺 → 引用它的文档门禁**红**，不得静默跳过。
+- a. 验收条件：每个组件在 registry 有条目且七类元数据齐；门禁校验每条**证据入口可达**（引用的层号 / ledger id / gate 名实际存在，悬空即红）；缺组件或缺字段 → 文档门禁红；registry 不引入 `core`/`evidence` 运行时依赖。
+
+**R-QOS-2 按 reviewed commit SHA 发布/部署绑定（Q3 增量 · 真增补）** `[适配 · 来自 deployed-by-reviewed-commit]` → 映射 17.4（deploy manifest `reviewed_commit_sha`）、17.5（preflight 校验）、19.9（provenance 回指）
+- 部署期运维清单（§5.15 R-PCLI-1 / 17.4）**必须**登记本环境**应部署产物的 source commit（reviewed SHA）**；发布/部署流程**必须**记录发布产物的**构建来源 commit**（来源 provenance 已由 §5.17 R-RATTLE-1 / 19.9 采集 `git commit + 源码树摘要 + lock + toolchain`，**本节只做"部署准入绑定"，不重造 provenance**）。
+- 改状态运维操作的 **preflight 安全闸（§5.15 R-PCLI-2 / 17.5）必须增一项校验**：待部署产物的 `provenance.commit` **必须等于** deploy manifest 声明的 `reviewed_commit_sha`，且该产物的 proof receipt 未 stale；任一不符即**中止**（fail-closed），不得"先部署再查"。
+- **诚实边界**：本项只保证「部署的产物来自被指定的 reviewed commit 且与证明收据一致」，**不保证**该 commit 的代码/规则业务合法（红线⑥）。
+- a. 验收条件：部署产物 `provenance.commit` ≠ manifest `reviewed_commit_sha` → preflight 失败、部署未执行、指出不符 commit；一致 → 允许并留读回记录；对外材料无「reviewed commit 一致 = 业务合规」表述。
+
+**R-QOS-3 变更路由索引（change-routing · 轻量增补）** `[适配 · 来自 change-routing-index]` → 映射 建议新增 25.3（变更路由文档）；衔接 `gates.toml` `scope`/`stage`、12.x stale、§5.16/§5.17 诚实边界更新、20.3/20.4
+- 系统**必须**提供一份**变更路由索引**：按变更类型（改判定内核 / 改规则数据 / 改证据·封签 / 改服务·存储 / 改前端 / 改证明 harness / 改策略语义 / 改部署脚本）给出「须同步更新哪些文档（spec/design/tasks/HONESTY_MATRIX/PROOF_CHAIN/gaps/promises）/ 须重跑哪些门禁与证明（对应 `gates.toml` 项）/ 须重录哪些证据（proof receipt / stale 校验）」的映射，使"改了 X 忘了同步 Y"可被机械发现。
+- 该索引**必须**与 `gates.toml`（单一门禁事实源）、12.x 的证据 stale、12.9 进度路线图**互相引用、不各自维护第二套清单**；document-first 纪律（spec/design/tasks 三件套，已具备）为其前提，本项只补"变更→同步项"的路由。
+- a. 验收条件：文档含"变更类型 → 文档/门禁/证据"映射表；任一「改了内核/规则却未按路由重跑对应 proof/parity gate 或未更新对应诚实边界文档」可被路由表指认（列该情形）；路由表引用的 gate 名/文档路径均真实存在（悬空即红）；不新增运行时依赖。
+
+**R-QOS-4 运维边界声明：无 live 状态/密钥入 git、服务器为部署目标非编辑工作区（Q6 轻量增补）** `[适配 · 来自 no-secrets/no-live-state-in-git]` → 映射 17.x（`DEPLOY.md` 补强）、19.5（`gitleaks` 回指）、`.gitignore` 补 `*.pid`/live DB
+- 部署/运维文档**必须**显式声明**运维边界纪律**：①**密钥/凭据/私钥绝不入库**（已由 19.5 `gitleaks` + `.gitignore` 覆盖，回指）；②**live 运行态不入库**——PID 文件、运行期 DB/审计库、`.backups/`、`out/`、`dist/`、构建缓存等运行/发布产物一律不入 git（`.gitignore` 须覆盖 `*.pid` / live DB / 备份，构造 `git status` 不含这些 live 产物）；③**服务器/生产环境是部署目标，不是编辑工作区**——变更须经版本化产物 + R-QOS-2 reviewed-commit 部署准入 + preflight 落地，**禁止**直接在服务器手改文件/手改策略绕过版本与证明。
+- 该声明与 §5.17 R-RATTLE-2（脚本-产品输入信任边界）**分栏并列、不混用**：前者=「什么不入库 / 服务器非编辑区」，后者=「脚本 vs 产品的输入信任假设」，二者共同构成完整边界。
+- a. 验收条件：文档含上述三条声明；`.gitignore` 覆盖 `*.pid` / live DB / `.backups/` / `out/` / `dist/`（`git status` 不含这些 live 产物）；文档明确"服务器手改绕过版本化/证明"为违规；无密钥入库（`gitleaks` 门禁回指）。
+
+### 5.18.3 拒绝项与理由（含红线依据）
+
+**X-QOS-1 拒绝：引入 Node/npm 工具链（commitlint / husky / prettier / release-please）**（来自 qintopia Q7）
+- 理由：①这些工具需 **npm/Node 依赖链与联网安装**，与「核心零依赖、断网可 build」偏好及「已用零依赖 `.githooks` + `gates.toml` 单一门禁事实源 + `rustfmt` + 自写 `commit-msg`」的既有治理**重复且冲突**；②husky/commitlint 属对既有 `.githooks`（`core.hooksPath=.githooks`）的**平行第二套钩子安装路径**，会重现 19.8 要根治的"钩子安装漂移/静默失效"；③release-please 需联网 / action 生态，非断网可复现偏好内。**只可选采纳「Conventional Commits 文案约定」，并由现有零依赖 `commit-msg` 钩子做轻量校验，不引上述 npm 工具链**（据此收敛 tasks 附录 D 中"可选接 release-please"的工具侧，保留文案约定）。
+
+**X-QOS-2 拒绝：agent 运行时 / 每 agent profile（personality / prompt / memory policy / allowed skills）**（来自 qintopia Q2）
+- 理由：qintopia `agents/` 面向「Agent OS 运行时」托管 agent 的个性/记忆/技能；factseal 定位是**操作闸门**（执行前拦截判定），**不托管、不运行 agent**，无 agent profile / memory / personality 概念，照搬属**领域不符 + 过度设计**。其可迁移的"allowed/forbidden actions"精神**已由** `guard-cmd` / `guard-flow` / `guard-file` 规则库数据化（13.x：`allowed_ops` 白名单 + 危险动作拦截）覆盖，**无需引入 agent profile**。若未来 factseal 增加"agent 编排"形态再重估。
+
+### 5.18.4 已覆盖 / 无需重复项（回指现有产物与任务，不重复造轮子）
+
+| qintopia 实践 | 现有对应能力（事实核对） | tasks / 产物 | 结论 |
+|---|---|---|---|
+| deploy manifest 单一清单（Q3） | §5.15 R-PCLI-1 部署期 manifest 单一事实源 | 17.4（建议）、`deploy/` | **已规划，勿重造**（Q3 增量仅 reviewed-commit 准入，见 R-QOS-2） |
+| deploy smoke checks（Q3） | `scripts/release.sh` release-smoke + §5.15 R-PCLI-6 只读 monitor-canary | 19.6、18.6、`fault_drill.sh` | **已覆盖** |
+| rollback notes（Q3） | `scripts/{upgrade,rollback}.sh` + `docs/DEPLOY.md` / `deploy/README.md` | 17.3 | **已覆盖** |
+| 无密钥入 git（Q6） | `gitleaks` 门禁 + `.gitignore`（`.env`/`*.key`/`*.pem`/`id_rsa`）+ `.gitleaks.toml` | 19.5、`.gitignore` | **已覆盖**（live 状态/服务器非编辑区声明见 R-QOS-4） |
+| CI 权威不可绕过（Q8） | `gates.toml` 单一事实源 + `ci.yml` `--all-files` + `scripts/gates.py ci` | 19.8、`.github/workflows/ci.yml` | **已覆盖**（CODEOWNERS/PR-Agent/PR doctor moot） |
+| allowed / forbidden actions（Q2 精神） | `guard-cmd/flow/file` 规则库数据化 + `allowed_ops` 白名单 | 13.x | **已覆盖**（agent profile 拒绝，X-QOS-2） |
+| document-first（Q5） | `spec.md`/`design.md`/`tasks.md` 三件套 + `DEV_PRINCIPLES.md` 六红线 | §7.4、`docs/DEV_PRINCIPLES.md` | **已覆盖**（change-routing 见 R-QOS-3） |
+| programming-agent guardrails（Q5 部分） | §5.17 R-RATTLE-2 脚本-产品输入信任边界 + `.githooks/commit-msg` 拒 AI 署名 | 20.3、`.githooks/commit-msg` | **已覆盖/部分**（回指，勿重造） |
+
+### 5.18.5 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（采纳/适配项均不破红线）：
+- 红线①（核心零依赖 / 断网可 build / 可编 WASM）：R-QOS-1/2/3/4 全部落在**组件清单 / 文档 / 门禁脚本 / 部署清单**层，shell / 标准库 / 现有零依赖工具实现，**不进 `core`/`evidence` 运行时依赖**；**拒绝** Node/npm 工具链（X-QOS-1）与 agent 运行时（X-QOS-2）。→ 不破。
+- 红线②（三端同判定同封签）：R-QOS-1 的组件 registry **显式声明**"判定唯一权威在 `core`、任一前端/工具端不得各自决定判定"，R-QOS-2 部署绑定只涉产物来源、不改判定语义。→ 不破且增强。
+- 红线③（封签唯一权威 / 零 panic）：本组为清单/文档/部署纪律，不改 `canonical_op`/`seal` 算法；运维脚本非生产代码。→ 不破。
+- 红线④（前端纯壳）：R-QOS-1 明确 `web-wasm` 为纯壳组件、其 ABI 由 Rust 单源导出；不涉前端业务逻辑。→ 不破。
+- 红线⑤（fail-closed）：registry/契约缺失、证据入口悬空、reviewed commit 不符、preflight 不通过 → **红 / 中止**，无"默认通过/默认放行"路径。→ 增强。
+- 红线⑥（诚实边界）：**本组强化红线⑥**——registry production boundary + blast radius 分工杜绝"有契约=已证安全"夸大、reviewed-commit 准入不冒充业务合规、运维边界声明杜绝"服务器手改/CI 绿=防恶意输入"误用。→ 强化。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **registry 载体与粒度**：独立 `registry/components.{toml,json}`（单处维护组件元数据）还是并入现有 `gates.toml`/`proof-manifest.json`？**推荐独立 registry 文件 + 引用现有事实源**（与 `gates.toml` 门禁事实源、`proof-manifest` 证明事实源分层，避免职责蔓延）。
+2. **包契约模板适用范围**：全部 crate 还是仅"部署/发布涉及的组件"？**推荐先覆盖部署/发布涉及的 7 组件（core/evidence/service/web-wasm/mcp/cli/storage），其余按需扩展**。
+3. **reviewed-commit 部署准入强度**：preflight 硬拒绝 vs 仅告警？**推荐发布默认硬拒绝、调试显式标注降级**（与 §5.15 拍板点⑤、§5.17 拍板点③一致）。
+4. **change-routing 形态**：独立 `docs/CHANGE_ROUTING.md`（人读）+ 最小机读映射，还是并入 `REQUIREMENTS_COVERAGE.md`/`DEV_PRINCIPLES.md`？**推荐独立轻量文档 + 最小机读映射，先文档后转硬门禁**。
+5. **`.gitignore` 补全**：是否补 `*.pid` / live DB 路径到 `.gitignore`（当前已忽略 `.backups/`、`out/`、`dist/`，未显式列 PID/live DB）？**推荐补（低成本、直接满足 R-QOS-4 ②）**。
+6. **Q7 边界复核**：确认"不引 npm 工具链、仅保留 Conventional Commits 文案约定 + 自写零依赖 `commit-msg`"满足预期（据此将 tasks 附录 D 的"可选 release-please"收敛为"可选文案约定、不引工具"）。
+
+---
+
+## 5.19 认证与凭据接入（HTTP 鉴别）—— 消除 `x-tenant/x-user` 头伪造冒充（安全审计 High 整改 · EARS）`[横切增补]`
+
+> **定位与背景（问题陈述）**：安全审计判 **High**——`crates/service/src/server.rs` 的 `tenant_user()` 直接从请求头 `x-tenant`/`x-user` 取身份（缺省 `default`/`anonymous`），`governance_mw` 与各 handler 均据此做租户隔离与 `Auth::can` 判定。任何能直连服务端的调用方可任意伪造这两个头冒充他人/跨租户（如把 `x-user` 改成 `alice`、`x-tenant` 改成他人租户），而服务端**从不校验任何凭据**。`crates/service/src/credentials.rs`（任务 3.1/3.3）已实现 `Credential{ id, tenant, secret_digest, created_at, revoked }` 与 `issue/revoke/rotate/verify/digest_secret/auth_failure_action`（**只存 sha256 摘要、绝不含明文**），但**尚未接入 HTTP 鉴别链路**——`server.rs` 未调用 `verify`，`AppState` 无凭据来源。`docs/GOVERNANCE.md` 已声明「生产必须由可信网关鉴权后注入身份（或接入 `Authorization`+`credentials::verify`），禁止直连伪造头」。本节把「credentials 接入 HTTP 鉴别」定为**正式特性**并给出需求，兑现该承诺、关闭该 High 缺口。
+> **诚实边界（务必贯穿，红线⑥）**：本特性只保证「服务端按凭据校验身份、验证通过后租户/用户**取自凭据**、失败一律 fail-closed、`Auth::can` 关系判定不变」；**不证明**网关/传输层安全——**不证** TLS 加密、**不证**不可信网络中的防抓包/防重放、**不证**上游可信网关是否已部署（这些属部署假设，见 §4.3「明确不覆盖」）。凭据明文仅经授权头一次性传输、服务端只落摘要；不证「secret 在客户端/链路侧不泄露」的端到端链路。**本节交付 ≠ 生产可直连公网**。
+> **六条红线（硬依据，沿用 §5.18 同款）**：①`core`/`evidence` 零依赖、断网可 build、可编 WASM——**凭据逻辑只落在 `service` 层**（`credentials.rs` + `server` 中间件），不进 `core`/`evidence`；②CLI/MCP/Web(/HTTP) 三端同判定同封签——HTTP 仅是通道，判定/封签不变；③生产代码零 `panic`/`unwrap` 于不可信输入路径；④前端纯壳；⑤fail-closed——缺失/坏数据/无效凭据**绝不默认放行**；⑥诚实边界（上条）。
+> **不引新依赖**：secret 摘要**复用** `credentials::digest_secret`（内部即 `evidence::seal`，sha256 hex）；`Authorization` 头解析、凭据清单 JSON 解析分别复用 `axum`/`std` 与 service 既有 `serde_json`；**不新增 crate、不新增哈希算法、不改 `evidence::seal`**。
+
+### 5.19.1 范围与取舍（默认假设 · 待用户拍板）
+
+> 判定口径四类（同 §5.18）：**采纳** / **适配后采纳** / **已覆盖（回指）** / **拒绝（附红线）**。下表逐维给出可选方案、**本次默认**与取舍理由；用户可改。
+
+| # | 维度 | 可选方案 | 本次默认 | 取舍/理由 |
+|---|---|---|---|---|
+| C1 | 凭据来源格式 | `Authorization: Bearer <id>.<secret>` / `<id>:<secret>`（冒号）/ 其它自定义头 | **同时支持 Bearer 点分与 `id:secret`，Bearer 优先** | 覆盖常见两种客户端习惯；二者均从**唯一** `Authorization` 头解析，**不**从 `x-*` 头取凭据 |
+| C2 | 存储载体 | 启动加载 `deploy/credentials.json` / DB `credentials` 表 | **默认：文件加载**（路径由 `FACTSEAL_CREDENTIALS` 指定，每项**仅** `id/tenant/secret_digest/revoked`）；**备选：DB 表**（后续） | 文件最简、离线可用、零 schema 变更、贴合当前"仅四字段 + 只存摘要"约束；DB 复用 `Storage`（A1）作生产规模化备选，切换不改鉴别语义 |
+| C3 | 鉴权模式 | 仅凭据（强制）/ 仅头（旧）/ 可切换 | **`FACTSEAL_AUTH_MODE=credential`（默认，fail-closed）**；`header` 仅显式设置用于本地/测试 | `credential` 关闭伪造面；`header` 保留以兼容现有 4 端点测试与本地演示，**文档强警示生产禁用**；非法值 = 启动失败 |
+| C4 | 失败状态码 | 一律 403 / 401+403 区分 / 一律 500 | **401（未认证/凭据无效）** 与 **403（已认证但无权限）** 区分 | 语义清晰、符合 HTTP 规范，便于客户端区分"补凭据"与"申请权限" |
+| C5 | 摘要算法 | 新增 HMAC/argon2 等 / 复用 sha256 | **复用 `credentials::digest_secret`（sha256 hex）** | 守"不引新依赖"与"不改 evidence::seal"红线；HMAC/慢哈希列为将来加固（见拍板点⑥） |
+| C6 | 用户身份来源 | 凭据新增 `user` 字段 / 以 `credential.id` 作主体 | **默认 `user = credential.id`**（严格守"credentials.json 仅四字段"） | 最小改动、无字段扩展；凭据 id 即主体标识。若需"凭据↔用户解耦/一用户多凭据"，扩展 `user` 字段（拍板点④） |
+
+### 5.19.2 核心能力需求（EARS · R-CRED-1~7）
+
+> 以下为「要做什么 + 做到什么算完成」的**需求（What）**，不规定实现细节（How 归 `design.md`、落地归 tasks）。每条用规范用语 + 验收条件（触发场景 → 预期行为）。
+
+**R-CRED-1 凭据来源与解析（仅 `Authorization` 头）** `[采纳 · 关闭伪造面]` → 映射 3.5、9.2
+- 系统**必须**在 `FACTSEAL_AUTH_MODE=credential` 下**仅**从请求 `Authorization` 头解析凭据，接受 `Bearer <id>.<secret>` 与 `<id>:<secret>` 两种形态（Bearer 优先）；**禁止**回退到 `x-tenant`/`x-user` 声明身份。
+- **fail-closed**：头缺失、为空、分隔符缺失/多段、`id` 或 `secret` 为空 → 视为**未认证**（401），绝不降级为匿名/头身份。
+- a. 验收条件：带 `Authorization: Bearer c1.s3cret` → 解析出 id=c1、secret=s3cret；缺头/空/坏格式 → 401；即便同时伪造 `x-tenant=other`，也不会被采纳为身份。
+
+**R-CRED-2 存储载体：默认文件加载 / 备选 DB（只存摘要、fail-closed）** `[适配 · 默认 C2]` → 映射 3.5、17.x、`docs/DEPLOY.md`
+- **默认**：服务启动时从 `FACTSEAL_CREDENTIALS` 指定路径加载凭据清单（JSON，每项**仅** `id/tenant/secret_digest/revoked`），构建只读 `id→凭据` 内存映射（不引入写路径、不做在线变更）。
+- 清单**只含摘要、绝不含明文 secret**；`secret_digest` 必须为 sha256 hex（64 位）。**fail-closed**：文件缺失 / JSON 解析失败 / 缺必填字段 / 摘要格式非法 / `id` 重复 → **启动失败或全端点一律 401**（按 fail-closed 处理，绝不用空/默认凭据集放行）。
+- **备选（后续）**：由 DB `credentials` 表（id/tenant/secret_digest/revoked）承载，经 `Storage` 读取；切换仅换来源、**鉴别语义与身份推导完全一致**。
+- a. 验收条件：清单缺 `tenant` 或 `secret_digest`、JSON 坏、`FACTSEAL_CREDENTIALS` 指向不存在 → 启动失败（非零退出）或请求全 401；正常清单 → 按 id 可查得对应摘要、明文永不加载；`FACTSEAL_CREDENTIALS` 缺省时**不得**静默放行（缺失即 fail-closed）。
+
+**R-CRED-3 凭据校验（摘要比对、撤销即拒、零新依赖）** `[采纳 · 复用 digest_secret]` → 映射 3.1、3.5
+- 系统**必须**以解析出的 `id` 查凭据，对提交 `secret` 求 `digest_secret(secret)`，与存储的 `secret_digest` **比对**；`id` 不存在 / 摘要不符 / `revoked=true` → **校验失败**（401）。
+- 摘要计算**必须复用** `credentials::digest_secret`（= `evidence::seal` 的 sha256 hex），**禁止**新增哈希算法或第三方依赖；`revoke`/`rotate` 语义沿用 3.3（撤销后 `verify` 恒 false）。
+- a. 验收条件：正确 secret 且未撤销 → 校验通过；错误 secret / 已撤销 / 未知 id → 失败；`secret_digest` 恒为 64 hex；`cargo tree` 无新增依赖、`evidence::seal` 未改。
+
+**R-CRED-4 身份推导：验证后取自凭据、忽略可伪造头（防冒充）** `[采纳 · 本特性核心]` → 映射 3.2、3.5、9.2
+- 凭据验证通过后，请求的**租户与用户必须取自凭据记录**（`tenant` 来自凭据；`user = credential.id`，默认 C6），并**忽略** `x-tenant`/`x-user` 头；**未通过验证的请求不得以任何头声明身份**。该身份用于后续 `Auth::can(tenant, member, user)` 与全部持久化读写（`WHERE tenant`）。
+- **全端点一致**：`/decide`、`/audit`、`/policy`、`/policy/versions`、`/policy/rollback`、`/workflow/check`、`/config/*`、`/credentials` **必须**采用同一身份来源；**禁止**某些端点用头、某些用凭据的混用。
+- a. 验收条件：伪造 `x-tenant=other`、`x-user=alice` 但无有效凭据 → 401（头不被采纳）；有效凭据 tenant=default → 判定写入 default 租户、审计可按 default 检索；头与凭据 tenant 冲突时**以凭据为准**；遍历全部端点，身份来源一致（无端点在 credential 模式读头）。
+
+**R-CRED-5 鉴权模式切换（默认 credential · header 仅测试/本地 · 关系判定不变）** `[采纳 · 默认 C3]` → 映射 3.5、9.2、17.x
+- 系统**必须**支持 `FACTSEAL_AUTH_MODE=credential|header`，**默认 `credential`**（未设置即 credential，fail-closed）。`header` 模式**仅允许显式设置**、用于本地/测试，并在启动日志与部署文档**强警示**「生产禁用」。
+- `credential` 模式**禁止**任何头声明身份；`header` 模式保留读 `x-tenant`/`x-user`（供现有 alice/bob 测试）。**非法模式值**（非上述二者）→ **启动失败**（fail-closed，绝不落入默认放行）。
+- 两种模式下 `Auth::can` 的 zanzibar 关系判定（`DEFAULT_SCHEMA` 三元组语义）**完全不变**，仅"身份来源"不同。
+- a. 验收条件：未设置 → credential；显式 `header` → 读头（测试通过）；非法值（如 `foo`）→ 启动失败；同一用户同一关系在两模式下 `can` 结果一致。
+
+**R-CRED-6 失败语义与审计（401≠403 · 留痕不含 secret · fail-closed）** `[采纳 · 默认 C4]` → 映射 3.3、9.2、19.7
+- **未认证**（凭据缺失/格式坏/id 不存在/摘要不符/已撤销）→ **401 Unauthorized**；**已认证但无权限**（通过凭据但不满足 `Auth::can(tenant,member,user)` 或跨租户）→ **403 Forbidden**。二者**不得混淆**。
+- 每次鉴权失败**必须**写审计留痕，复用 `credentials::auth_failure_action`（串含 `auth_failure tenant=… user=…`，**绝不含 secret**）；审计写入失败按 fail-closed（该请求拒绝，绝不因存不了留痕就放行）。
+- 401/403 响应体**不含** `verdict` 字段、**不含** secret/摘要；与 `ApiError`（9.2）统一映射一致。
+- a. 验收条件：无效凭据 → 401 且审计出现 `auth_failure`（无 secret 子串）；有效凭据但非 member → 403；审计可检索且脱敏；响应体无 verdict、无明文。
+
+**R-CRED-7 兼容与零退步（4 端点测试 · 全端点一致 · 三端不变）** `[采纳 · 零退步]` → 映射 3.4、3.5、20.2
+- 现有 **4 个端点回归测试**（`auth_member_allowed_nonmember_403`、`policy_versions_rollback_persist`、`audit_filters_by_tenant`、`policy_requires_proof_ref`，均用 alice/bob 头）**必须**在 `header` 模式或测试态继续通过，断言不变。
+- `decide/audit/policy/workflow/config` 全端点身份来源在 credential 模式下统一自凭据；不破坏 CLI/MCP/Web/HTTP「同输入同策略版本同结论同封签」（HTTP 只是通道）。
+- a. 验收条件：header 测试态 4 端点全绿；credential 模式端到端（带有效凭据）判定与 CLI 同结论同封签；`just check-arch` 绿（core/evidence 依赖为空）。
+
+### 5.19.3 异常与 fail-closed 语义（逐场景）
+
+| # | 触发条件 | 系统行为 | 用户感知 |
+|---|---|---|---|
+| E1 | credential 模式缺 `Authorization` 头 | 视为未认证；写 `auth_failure`（无 secret） | **401** |
+| E2 | 授权头格式坏（无 `/` `.`/`:` 分隔、多段、空 id/secret） | 拒绝解析；写 `auth_failure` | **401** |
+| E3 | `id` 在凭据集不存在 | 校验失败；写 `auth_failure` | **401** |
+| E4 | `secret` 摘要与 `secret_digest` 不符 | 校验失败；写 `auth_failure`（不记明文） | **401** |
+| E5 | 凭据 `revoked=true` | 校验失败；写 `auth_failure` | **401** |
+| E6 | `FACTSEAL_CREDENTIALS` 文件缺失/坏 JSON/缺必填字段/摘要非 64 hex/id 重复 | **启动 fail-closed**（非零退出）或全端点一律 401，绝不空集放行 | 服务不可用/全 401 |
+| E7 | `FACTSEAL_AUTH_MODE` 为非法值 | **启动失败**（绝不默认 credential 或 header 混合） | 启动报错 |
+| E8 | `header` 模式被用于生产 | 启动日志强警示 + 部署文档强警示；不阻断但**显式标注不满足生产安全边界** | 告警/文档警示 |
+| E9 | 凭据有效但用户非 tenant member（或跨租户） | 已认证但无权限；写越权 `auth_failure` | **403**（非 401） |
+| E10 | 凭据加载/校验过程内部异常（含审计写入失败） | fail-closed，拒绝该请求 | 401/503，绝不放行 |
+
+### 5.19.4 验收标准（EARS Done · 建议新增 tasks 3.5 完成判据）
+
+- The system shall：带**有效凭据**的请求，身份取自凭据（tenant/user），判定/审计按该身份落库；伪造 `x-tenant/x-user` 而无有效凭据 → **401**（头不被采纳）。
+- The system shall：**已撤销 / 摘要不符 / 未知 id / 坏格式**凭据一律 **401** 且写 `auth_failure`（不含 secret），**绝不**返回 allow。
+- The system shall：**已认证但无权限**返回 **403**，与 401 明确区分。
+- The system shall：`FACTSEAL_AUTH_MODE` 缺省为 `credential`（fail-closed），非法值启动失败；`header` 模式仅显式启用且文档强警示。
+- The system shall：`FACTSEAL_CREDENTIALS` 缺失/坏数据 → 启动 fail-closed，绝不以空/默认凭据集放行。
+- The system shall：现有 **4 个端点测试**在 `header`/测试态全绿；credential 模式端到端判定与 CLI 同结论同封签；`decide/audit/policy/workflow/config` 身份来源一致。
+- The system shall：`core`/`evidence` 依赖仍为**空**（`just check-arch` 绿）；凭据解析/校验对不可信输入**零 panic**；`Cargo.toml` 无新增依赖；`evidence::seal` 未改。
+- The system shall：HONESTY_MATRIX 增「认证与凭据接入」行，如实标 `TESTED`，诚实边界含「不证网关/TLS/防重放」。
+
+### 5.19.5 与 tasks 的映射（建议新增 3.5 · 补 9.x/17.x/20.3）
+
+| 需求 | 建议 tasks | 与既有任务关系 |
+|---|---|---|
+| R-CRED-1/3/4/5 | **新增 3.5「凭据接入 HTTP 鉴别」**（`credential` 模式默认、`Authorization` 解析、`credentials::verify` 校验、身份取自凭据、`FACTSEAL_AUTH_MODE` 开关） | 依赖 **3.1**（`Credential` 模型 + `digest_secret` 只存摘要）、**3.3**（`issue/revoke/rotate` 生命周期 + `auth_failure` 留痕）、**9.2**（治理中间件）。**3.1=模型/摘要，3.3=生命周期/留痕，3.5=把 `verify` 接入 HTTP 鉴别链路 + 身份推导 + 模式开关**；三者叠加共同关闭 High |
+| R-CRED-6 | 3.5 + 补 **9.2**（`governance_mw`：credential 模式下从凭据推导身份、未认证 401 / 无权限 403、失败留痕） | 9.2 现仅"auth→tenant→rate-limit"，需补 401/403 语义与凭据来源 |
+| R-CRED-2/5 | 补 **17.x** + `docs/DEPLOY.md`：新增 `FACTSEAL_AUTH_MODE`（默认 credential）、`FACTSEAL_CREDENTIALS`（凭据文件路径）环境变量说明；提供 `deploy/credentials.json` **样例（仅 `id/tenant/secret_digest/revoked`）**；生产禁用 `header` 强警示 | 与 17.4 deploy manifest、R-QOS-4 运维边界并列 |
+| R-CRED-2 备选 | 补 **23.x（A1 DB 后端）/ 4.1（CredentialStore）**：DB `credentials` 表作备选来源（切换不改语义） | 与 4.1 `CredentialStore`、23.x PgStore 衔接 |
+| R-CRED-6 审计脱敏 | 补 **19.7**（凭据/URL 去敏）：确保 `auth_failure` 与日志不含 secret | 回指 19.7 |
+| R-CRED-7/红线 | 补 **3.4**（鉴权单测）：增"伪造头→401 / 撤销→401 / 有效但越权→403"用例；补 **20.2**（三端+HTTP 一致）/ **20.3**（诚实边界） | 3.4 现覆盖无凭据/过期/跨租户/越权四类，扩展"凭据接入"用例 |
+| 数据约束澄清 | 补 **§8.8**（见本节末「数据约束附注」，即 §8.8 新增第 6 条）：`credential` 承载 `user` 语义（默认 `user=id`）或扩展 `user` 字段（拍板点④） | §8.8 目标态含 `role/status/expires_at`，现实现为其子集（`id/tenant/secret_digest/created_at/revoked`），本特性不等待完整 RBAC |
+
+> **编号冲突提示（务必核对）**：`tasks.md` 现有 **3.4 已被「鉴权与租户隔离单测」占用**，故本特性建议新增 **3.5**（而非占用 3.4）。若你希望直接叫 3.4，则须把现 3.4 重编号并声明，二者不可同号。
+
+### 5.19.6 与六条红线的一致性核对 + 需用户拍板的取舍点
+
+**一致性核对**（本特性均不破红线）：
+- 红线①（core/evidence 零依赖、断网 build、可编 WASM）：凭据逻辑**只在 `service` 层**（`credentials.rs` + `server` 中间件），`core`/`evidence` 依赖仍为空、不新增任何 crate、不改 `evidence::seal`。→ **不破**。
+- 红线②（三端同判定同封签）：HTTP 仅是传输通道，鉴权只决定"谁在调"，不改变 `canonical_op`/`decide`/`seal`；同一操作带有效凭据经 HTTP 与 CLI 同结论同封签。→ **不破**。
+- 红线③（封签唯一权威、零 panic）：凭据解析/校验对不可信输入一律 `Result`→401，不用 `unwrap`/`panic`；不触碰封签算法。→ **不破且增强输入健壮性**。
+- 红线④（前端纯壳）：本特性在服务端，前端不涉。→ **不破**。
+- 红线⑤（fail-closed）：缺失/坏数据/无效凭据/非法模式/凭据集加载失败 → 401 或启动失败，**绝不默认放行、绝不回退到头身份**。→ **强化**。
+- 红线⑥（诚实边界）：明确「不证网关/TLS/防重放、交付≠生产可直连公网」；不把"接入凭据"表述为"传输已安全"。→ **强化**。
+
+**需用户拍板的取舍点（推荐默认 · 待确认）**：
+1. **凭据格式分隔符**：默认**同时支持** `Bearer id.secret`（点）与 `id:secret`（冒号）、Bearer 优先；是否只保留一种？**推荐两种都收**（兼容常见客户端），拒绝其它自定义头。
+2. **存储默认载体**：默认**文件**（`FACTSEAL_CREDENTIALS`）+ DB 作 A1 后续备选；是否本次就要 DB 表？**推荐先文件**（最简、离线、零 schema 变更），DB 待规模化再上。
+3. **`header` 模式的防护强度**：默认「仅显式设置 + 启动/文档强警示、不硬阻断」；是否额外要求 `FACTSEAL_ENV != prod` 才允许 `header`（越靠生产越硬）？**推荐先"显式+警示"**（避免与现有测试/演示冲突），生产靠文档与前置换网关。
+4. **用户身份来源（关键）**：默认 **`user = credential.id`**（严格守"credentials.json 仅四字段"）；备选**扩展凭据集增 `user` 字段**（支持"凭据↔用户解耦、一用户多凭据"）。**推荐默认 `user=id`**；若未来要做细粒度 RBAC/审计责任人，再扩字段。
+5. **是否本次引入 RBAC role**：默认**否**——本特性只打通"认证 + `member` 鉴权 + 防冒充"；`role(agent/policy_admin/auditor/super_admin)` 属 §8.8 目标态，**后续任务**再做。**推荐先认证后 RBAC**，避免一次引入过多面。
+6. **摘要加固**：默认复用 sha256（`digest_secret`）；是否改用 HMAC/加盐慢哈希（argon2）？**推荐暂维持 sha256**（守"不引新依赖、不改 evidence::seal"），列为将来加固项（会引依赖，需另开红线评估）。
+
+---
+
 # 6. 核心能力
 
 > 本章按业务功能模块组织。每模块标题后标状态：`[P0 已实现]` 为基线；`[P1]`…`[P5]` 为增量。业务规则用规范用语 + 验收条件（触发场景 → 预期行为）。
@@ -1284,6 +1984,7 @@ P0（基线）
 3. **role**：必填，`agent / policy_admin / auditor / super_admin` 之一。
 4. **status**：必填，active/revoked/expired；revoked/expired 请求一律拒绝。
 5. **rotated_at / expires_at**：轮换与到期时间，过期自动失效。
+6. **认证接入（§5.19）**：凭据用于 HTTP 鉴别时，`tenant` 取自凭据记录、`user` **默认取 `credential.id`**（或扩展 `user` 字段，见 §5.19 拍板点④）；`secret_digest` 为 sha256 hex（64 位）、`revoked=true` 者一律拒绝；凭据来源默认 `FACTSEAL_CREDENTIALS` 文件（每项仅 `id/tenant/secret_digest/revoked`，**不含明文**）。认证语义（401 区分 403、fail-closed、忽略可伪造的 `x-tenant/x-user`）详见 §5.19。**注**：现实现 `credentials.rs` 的 `Credential` 为上述字段子集（`id/tenant/secret_digest/created_at/revoked`），`role/status/expires_at/key_id` 属目标态、随 RBAC 任务后续落地。
 
 ## 8.9 工作流与步骤判定（Workflow / Step Verdict，WorkflowGuard）
 

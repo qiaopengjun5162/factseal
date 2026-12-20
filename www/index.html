@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'">
+
 <title>鉴真 FactSeal · 合规拦截台</title>
-<link rel="stylesheet" href="styles.css"/></head>
+<link rel="stylesheet" href="styles.css" integrity="sha384-IbvFVhZL1sSgVONA55J4Yyr4uHh87hCnWRfaF7wFgtzQZvJcV7zrRzJFUBtEaG4s"/></head>
 <body>
 <header><h1>鉴真 FactSeal · AI 执行前合规拦截台</h1>
 <p class="sub">AI 每次动手前先过闸门：放行 / 拦截 / 待复核 —— 判定由 Rust 内核（WASM）算出，封签浏览器当场重算。</p></header>
@@ -35,5 +37,5 @@
   <ul id="auditList"></ul>
 </section>
 <footer>诚实边界：形式化只保证实现忠实与代码健壮，不保证规则本身合法；证明通过 ≠ 合规无疑。</footer>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js" integrity="sha384-kd6sRLgA9o3oajre+lrHtZrTCOaTH3fdwsF1WecRiP6W72qYzl7CyRM11wPqXFrx"></script>
 </body></html>

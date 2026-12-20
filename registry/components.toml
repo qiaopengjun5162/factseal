@@ -1,0 +1,66 @@
+# 组件 registry（25.1）：机读索引 —— 组件 → 入口/依赖方向/契约/证据/生产边界/退役。
+# 校验：scripts/registry_check.py（字段齐全、路径存在、依赖 id 有效、id 唯一）；门禁 gates.toml[registry]。
+# 包契约模板见 docs/PACKAGE_CONTRACT.md；变更路由见 docs/CHANGE_ROUTING.md。
+
+[[component]]
+name = "core"
+path = "crates/core"
+entry = "crates/core/src/lib.rs"
+depends_on = []
+evidence = ["crates/core/kani-list.json", "crates/core/tests/proofs_gate.rs", "crates/core/tests/props.rs"]
+boundary = "纯函数判定/门面，无 I/O、无网络；零依赖可编 WASM"
+decommission = "核心不退役；语义变更须同步 Lean/Kani/对账"
+
+[[component]]
+name = "evidence"
+path = "crates/evidence"
+entry = "crates/evidence/src/lib.rs"
+depends_on = []
+evidence = ["docs/PROOF_CHAIN.md", "crates/evidence/src/chain.rs"]
+boundary = "封签/哈希链，无网络；零依赖"
+decommission = "链结构变更须版本化封签并迁移"
+
+[[component]]
+name = "cli"
+path = "crates/cli"
+entry = "crates/cli/src/main.rs"
+depends_on = ["core", "evidence"]
+evidence = ["crates/cli/tests/golden_decisions.rs"]
+boundary = "命令/数据流/文件 guard + 判定；进程内"
+decommission = "命令语义变更须回归 golden"
+
+[[component]]
+name = "web-wasm"
+path = "crates/web-wasm"
+entry = "crates/web-wasm/src/lib.rs"
+depends_on = ["core", "evidence"]
+evidence = ["web/web.test.mjs", "web/pure_shell_check.mjs"]
+boundary = "浏览器/WASM 纯壳入口；判定复用 core"
+decommission = "wasm 导出变更须同步 web/pkg 与 integrity"
+
+[[component]]
+name = "service"
+path = "crates/service"
+entry = "crates/service/src/lib.rs"
+depends_on = ["core", "evidence"]
+evidence = ["crates/service/tests/pg_it.rs", "scripts/storage_parity.sh", "crates/service/tests/http_parity.rs"]
+boundary = "HTTP/存储(PG/SQLite)；存储与网络在服务层（非 core）"
+decommission = "端点/表结构变更须迁移 + 读回校验"
+
+[[component]]
+name = "sdk"
+path = "crates/sdk"
+entry = "crates/sdk/src/lib.rs"
+depends_on = []
+evidence = ["crates/sdk/examples/smoke.rs"]
+boundary = "强类型客户端 + 零依赖 std HTTP；无业务判定"
+decommission = "协议变更须对齐 openapi"
+
+[[component]]
+name = "lean"
+path = "lean"
+entry = "lean/GateSpec.lean"
+depends_on = []
+evidence = ["docs/PROOF_CHAIN.md", "proofs/kani_results.tsv", "proofs/promises.tsv"]
+boundary = "独立规格（Bool 语义，不引 Rust）；证明层"
+decommission = "规格变更须重生成对账/重证"

@@ -1,0 +1,38 @@
+{
+  "version": "1",
+  "note": "gapped-not-proved 登记（12.10 / R-PERC-4）：如实登记「想证但当前未证/无法证」的点，独立于 simplifications。UNVERIFIED/gapped 绝不冒充 PASS/PROVED。",
+  "gaps": [
+    {
+      "id": "G-L4-SAMPLED",
+      "area": "L4 三端一致",
+      "reason": "golden 样例级验证，非穷举全称",
+      "impact": "样例未覆盖的输入无跨端逐字节证据",
+      "owner": "scripts/e2e_parity.js + crates/cli/tests/golden_decisions.rs",
+      "fallback": "三端同源 core::decide + golden 样例 + 抽查"
+    },
+    {
+      "id": "G-L5-PG",
+      "area": "L5 服务层（PostgreSQL）",
+      "reason": "PG 以样例/双后端对账覆盖，未建模引擎语义与时序",
+      "impact": "PG 特有时间/锁/回滚行为无形式化证据",
+      "owner": "scripts/storage_parity.sh + crates/service/tests/pg_it.rs",
+      "fallback": "advisory lock + pg_it 对账 + 事务语义依赖 trusted base"
+    },
+    {
+      "id": "G-KANI-BOUNDED",
+      "area": "Kani 有界 + CI 默认",
+      "reason": "Kani 为有界模型检查，非全称；慢门默认不在离线 CI 跑",
+      "impact": "超出固定界或未覆盖路径无模型证据",
+      "owner": "crates/core/kani-list.json + scripts/kani.sh",
+      "fallback": "穷举对账(parity) + 属性测试 + 有界 Kani"
+    },
+    {
+      "id": "G-TERMINATION",
+      "area": "停机/资源预算",
+      "reason": "未建模 CU/compute 预算",
+      "impact": "无静态资源上界证明",
+      "owner": "crates/core + crates/service",
+      "fallback": "Kani total(无 panic/无溢出) + 服务端 P99 基准"
+    }
+  ]
+}

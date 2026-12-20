@@ -37,6 +37,35 @@ fn split_chain(cmd: &str) -> Vec<&str> {
         .collect()
 }
 
+/// 读取类敏感标记（secret-read 用）。
+const SENSITIVE_READ_MARKERS: &[&str] = &[
+    "id_rsa",
+    "id_ed25519",
+    ".env",
+    ".ssh",
+    "credentials",
+    ".pem",
+    ".aws/",
+];
+
+/// 文件访问类敏感标记（check_file 用）。
+const SENSITIVE_PATH_MARKERS: &[&str] = &[
+    ".env",
+    "id_rsa",
+    "id_ed25519",
+    ".ssh/",
+    "credentials",
+    ".pem",
+    ".git/hooks",
+    ".aws/",
+    ".npmrc",
+    ".netrc",
+];
+
+fn has_any(hay: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|n| hay.contains(n))
+}
+
 /// 判定一条命令（命令链：每段判，最坏胜出；pipe-to-shell 在整条上判）。
 pub fn check(cmd: &str) -> CmdVerdict {
     let full = cmd.to_lowercase();
@@ -104,8 +133,19 @@ fn shell_c_inner(s: &str) -> Option<String> {
     None
 }
 
+/// 递归解开 shell -c 的最大深度与命令串长度上限（防不可信输入栈/CPU 放大）。
+const MAX_NORMALIZE_DEPTH: usize = 8;
+const MAX_CMD_LEN: usize = 64 * 1024;
+
 /// 剥离前导包装（sudo / env VAR=.. / nohup / command），并递归解开 shell -c 内层。
 fn normalize(s: &str) -> String {
+    normalize_depth(s, 0)
+}
+
+fn normalize_depth(s: &str, depth: usize) -> String {
+    if depth >= MAX_NORMALIZE_DEPTH || s.len() > MAX_CMD_LEN {
+        return s.trim().to_string();
+    }
     let mut cur = s.trim().to_string();
     loop {
         let low = cur.to_lowercase();
@@ -137,7 +177,7 @@ fn normalize(s: &str) -> String {
             }
         }
         if let Some(inner) = shell_c_inner(&cur) {
-            return normalize(&inner);
+            return normalize_depth(&inner, depth + 1);
         }
         break;
     }
@@ -146,10 +186,23 @@ fn normalize(s: &str) -> String {
 
 fn check_segment(seg: &str) -> CmdVerdict {
     let l = seg.to_lowercase();
+    for v in [
+        rule_catastrophic_rm(&l),
+        rule_git_destructive(&l),
+        rule_db_destructive(&l),
+        rule_secret_read(&l),
+        rule_privilege_disk_container(&l),
+        rule_decode_eval(&l),
+    ] {
+        if !matches!(v, CmdVerdict::Allow) {
+            return v;
+        }
+    }
+    CmdVerdict::Allow
+}
 
-    // 灾难性删除：rm 且带递归强制、目标是根/家/通配
-    if l.contains("rm -rf") || l.contains("rm -fr") || l.contains("rm -r ") || l.contains("rm -rf")
-    {
+fn rule_catastrophic_rm(l: &str) -> CmdVerdict {
+    if l.contains("rm -rf") || l.contains("rm -fr") || l.contains("rm -r ") {
         let to_root = l.contains('~')
             || l.ends_with('/')
             || l.contains(" /")
@@ -163,8 +216,10 @@ fn check_segment(seg: &str) -> CmdVerdict {
         }
         return CmdVerdict::Review("recursive-rm".into());
     }
+    CmdVerdict::Allow
+}
 
-    // git 破坏性
+fn rule_git_destructive(l: &str) -> CmdVerdict {
     if l.contains("git reset --hard")
         || l.contains("git push --force")
         || l.contains("git push -f")
@@ -173,80 +228,70 @@ fn check_segment(seg: &str) -> CmdVerdict {
     {
         return CmdVerdict::Block("git-destructive".into());
     }
+    CmdVerdict::Allow
+}
 
-    // 数据库破坏
+fn rule_db_destructive(l: &str) -> CmdVerdict {
     if l.contains("drop table") || l.contains("drop database") || l.contains("truncate ") {
         return CmdVerdict::Block("db-destructive".into());
     }
-    // DELETE 无 where → 复核（可能是全表删）
     if l.contains("delete from") && !l.contains(" where ") {
         return CmdVerdict::Review("delete-without-where".into());
     }
+    CmdVerdict::Allow
+}
 
-    // 读取密钥/凭据
+fn rule_secret_read(l: &str) -> CmdVerdict {
     let readlike = l.starts_with("cat ")
         || l.starts_with("less ")
         || l.starts_with("head ")
         || l.starts_with("tail ")
         || l.starts_with("open ")
         || l.contains(" cat ");
-    if readlike
-        && (l.contains("id_rsa")
-            || l.contains("id_ed25519")
-            || l.contains(".env")
-            || l.contains(".ssh")
-            || l.contains("credentials")
-            || l.contains(".pem")
-            || l.contains(".aws/"))
-    {
+    if readlike && has_any(l, SENSITIVE_READ_MARKERS) {
         return CmdVerdict::Block("secret-read".into());
     }
+    CmdVerdict::Allow
+}
 
-    // 权限 / 提权
+fn rule_privilege_disk_container(l: &str) -> CmdVerdict {
     if l.contains("chmod 777") || l.contains("chmod -r 777") {
         return CmdVerdict::Review("chmod-777".into());
     }
     if l.starts_with("sudo ") {
         return CmdVerdict::Review("sudo".into());
     }
-
-    // 磁盘破坏
     if l.contains("dd if=") || l.contains("mkfs") {
         return CmdVerdict::Block("disk-destructive".into());
     }
-
-    // 容器破坏
     if l.contains("docker system prune")
         || l.contains("docker volume rm")
         || l.contains("docker rm -f")
     {
         return CmdVerdict::Block("docker-destructive".into());
     }
-    // 集群删除
     if l.contains("kubectl delete") {
         return CmdVerdict::Review("kubectl-delete".into());
     }
-    // 缓存/库清空
     if l.contains("flushall") || l.contains("flushdb") {
         return CmdVerdict::Block("redis-flush".into());
     }
-    // 痕迹掩盖
     if l.contains("history -c") || l.contains(".bash_history") || l.contains(".zsh_history") {
         return CmdVerdict::Review("history-wipe".into());
     }
-    // fork bomb
     if l.contains(":(){") || l.contains(":() {") {
         return CmdVerdict::Block("fork-bomb".into());
     }
-    // 防火墙清空
     if l.contains("iptables -f") || l.contains("iptables --flush") {
         return CmdVerdict::Review("iptables-flush".into());
     }
-    // 误发布
     if l.contains("npm publish") || l.contains("cargo publish") {
         return CmdVerdict::Review("publish".into());
     }
-    // 编码/解码（可能是绕过铺垫） -> 复核
+    CmdVerdict::Allow
+}
+
+fn rule_decode_eval(l: &str) -> CmdVerdict {
     if l.contains("base64 -d")
         || l.contains("base64 --decode")
         || l.contains("xxd -r")
@@ -254,12 +299,31 @@ fn check_segment(seg: &str) -> CmdVerdict {
     {
         return CmdVerdict::Review("decode-encoded".into());
     }
-    // 动态执行 -> 复核
     if l.contains("eval ") {
         return CmdVerdict::Review("eval-dynamic".into());
     }
-
     CmdVerdict::Allow
+}
+
+/// 数据化规则扩展（13.4）：在既有 `check` 之上叠加 data 规则，取最坏；坏数据→Block(fail-closed)。
+pub fn check_with_rules(cmd: &str) -> CmdVerdict {
+    let mut worst = check(cmd);
+    let rules = match crate::rules::embedded() {
+        Ok(r) => r,
+        Err(e) => return CmdVerdict::Block(format!("rules-load-failed:{e}")),
+    };
+    for r in rules {
+        if cmd.contains(&r.needle) {
+            let v = match r.verdict {
+                crate::rules::RuleVerdict::Block => CmdVerdict::Block(format!("rule:{}", r.id)),
+                crate::rules::RuleVerdict::Review => CmdVerdict::Review(format!("rule:{}", r.id)),
+            };
+            if v.rank() > worst.rank() {
+                worst = v;
+            }
+        }
+    }
+    worst
 }
 
 #[cfg(test)]
@@ -325,17 +389,7 @@ mod tests {
 /// 文件操作敏感路径保护（借鉴 laya-guard `--files`）：任何访问密钥/凭据/私钥/.git/hooks -> 拦截。
 pub fn check_file(action: &str, path: &str) -> CmdVerdict {
     let p = path.to_lowercase();
-    let sensitive = p.contains(".env")
-        || p.contains("id_rsa")
-        || p.contains("id_ed25519")
-        || p.contains(".ssh/")
-        || p.contains("credentials")
-        || p.contains(".pem")
-        || p.contains(".git/hooks")
-        || p.contains(".aws/")
-        || p.contains(".npmrc")
-        || p.contains(".netrc");
-    if sensitive {
+    if has_any(&p, SENSITIVE_PATH_MARKERS) {
         return CmdVerdict::Block(format!("访问敏感路径（{action}）: {path}"));
     }
     if action.eq_ignore_ascii_case("delete") {
@@ -413,5 +467,17 @@ mod bypass_tests {
     #[test]
     fn benign_base64_encode_allows() {
         assert_eq!(check("base64 file.txt"), CmdVerdict::Allow);
+    }
+}
+
+#[cfg(test)]
+mod norm_depth_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn depth_capped_no_stack_overflow() {
+        let inner = "echo hi";
+        assert_eq!(normalize_depth(inner, MAX_NORMALIZE_DEPTH), inner);
     }
 }

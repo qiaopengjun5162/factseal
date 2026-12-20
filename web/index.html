@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self' data:; object-src 'none'; base-uri 'self'">
 <title>鉴真 · 合规闸门</title>
 <style>
   :root{--bg:#050506;--fg:#EDEDEF;--mut:#8A8F98;--line:rgba(255,255,255,.08);--acc:#6366F1;--acc2:#A855F7;--ok:#22C55E;--bad:#EF4444;--warn:#EAB308;--panel:rgba(12,12,15,.66);--panel2:rgba(9,9,11,.8)}
@@ -78,7 +79,7 @@
 <div class="wrap">
   <header>
     <div class="brand"><div class="mark">鉴</div><div><h1>鉴真 · 合规闸门</h1><div class="s">AI 动手前先过闸门 · 违规当场拦 · 每次开一张能自己验的发票</div></div></div>
-    <div class="chips"><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip" id="srvChip" style="cursor:pointer">服务端模式: 关</span><span class="chip">CLI = MCP = Web 同源</span></div>
+    <div class="chips"><a class="chip acc" style="text-decoration:none" href="./timeline.html">活动时间线</a><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip" id="srvChip" style="cursor:pointer">服务端模式: 关</span><span class="chip">CLI = MCP = Web 同源</span></div>
   </header>
 
   <main class="hero">

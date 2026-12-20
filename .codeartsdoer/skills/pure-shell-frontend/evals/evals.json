@@ -1,0 +1,21 @@
+{
+  "skill": "pure-shell-frontend",
+  "version": "1.0.0",
+  "evals": [
+    {
+      "id": "e1",
+      "prompt": "保证前端只做渲染、不写判定/封签/审计业务逻辑",
+      "expect": ["业务留在 core/后端", "静态检查禁止 crypto.subtle/自拼 canonical/prevSeal"]
+    },
+    {
+      "id": "e2",
+      "prompt": "给所有页面加 CSP、给外部资源加 SRI",
+      "expect": ["每页 Content-Security-Policy", "外部 script/link 带 integrity=sha384", "WASM 需 wasm-unsafe-eval"]
+    },
+    {
+      "id": "e3",
+      "prompt": "把前端纯壳检查做成能红的 CI 门禁",
+      "expect": ["静态断言脚本", "负向样本可红", "gates.toml pure-shell required"]
+    }
+  ]
+}

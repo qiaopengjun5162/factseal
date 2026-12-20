@@ -147,3 +147,78 @@ fn proof_opkind_roundtrip() {
     );
     assert_eq!(OpKind::from_str(OpKind::Other.as_str()), OpKind::Other);
 }
+
+use factseal_core::policystate::{
+    gate_active, transition, PolicyEvent, PolicyStatus, TransitionError,
+};
+
+fn status_of(u: u8) -> PolicyStatus {
+    match u % 4 {
+        0 => PolicyStatus::Draft,
+        1 => PolicyStatus::Proven,
+        2 => PolicyStatus::Active,
+        _ => PolicyStatus::Retired,
+    }
+}
+
+#[kani::proof]
+fn proof_gate_active_requires_all_three_layers() {
+    let st = status_of(kani::any());
+    let has_ref = kani::any::<bool>();
+    let pr: &str = if has_ref { "proof" } else { "" };
+    let receipt = kani::any::<bool>();
+    if let Ok(out) = gate_active(st, Some(pr), receipt) {
+        assert_eq!(out, PolicyStatus::Active);
+        assert!(st == PolicyStatus::Proven);
+        assert!(has_ref);
+        assert!(receipt);
+    }
+}
+
+#[kani::proof]
+fn proof_no_activate_without_proof() {
+    let st = status_of(kani::any());
+    if let Ok(out) = transition(st, PolicyEvent::Activate, false) {
+        assert_ne!(out, PolicyStatus::Active);
+    }
+}
+
+#[kani::proof]
+fn proof_draft_prove_requires_proof() {
+    assert_eq!(
+        transition(PolicyStatus::Draft, PolicyEvent::Prove, false),
+        Err(TransitionError::MissingProof)
+    );
+}
+
+use factseal_core::deobfuscate::{b64_output_len_checked, hex_output_len_checked};
+use factseal_core::merge::{merge_code, ALLOW, BLOCK, REVIEW};
+
+#[kani::proof]
+fn proof_merge_block_dominates() {
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    kani::assume(a <= 2);
+    kani::assume(b <= 2);
+    let r = merge_code(a, b);
+    assert!(r <= 2);
+    assert!((r == BLOCK) == (a == BLOCK || b == BLOCK));
+    if a == ALLOW && b == ALLOW {
+        assert_eq!(r, ALLOW);
+    }
+    if (a == REVIEW || b == REVIEW) && a != BLOCK && b != BLOCK {
+        assert_eq!(r, REVIEW);
+    }
+}
+
+#[kani::proof]
+fn proof_b64_len_no_overflow() {
+    let n: usize = kani::any();
+    let _ = b64_output_len_checked(n);
+}
+
+#[kani::proof]
+fn proof_hex_len_no_overflow() {
+    let n: usize = kani::any();
+    let _ = hex_output_len_checked(n);
+}

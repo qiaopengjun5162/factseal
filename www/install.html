@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'">
+<title>factseal 安装向导</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:2rem;max-width:720px;color:#111}
+  label{display:block;margin:.6rem 0}
+  input,select{width:100%;padding:.4rem;box-sizing:border-box}
+  pre{background:#f5f5f5;padding:1rem;white-space:pre-wrap;word-break:break-all;border-radius:6px}
+  button{margin-top:.8rem;padding:.5rem 1rem;cursor:pointer}
+  .muted{color:#666;font-size:.9rem}
+</style>
+</head>
+<body>
+  <h1>factseal 安装向导</h1>
+  <p class="muted">纯渲染：本页只生成命令，实际安装/启动由 native <code>factseal</code>/<code>factseal-server</code> 执行；不含任何判定业务逻辑。</p>
+  <form id="f">
+    <label>存储后端
+      <select id="storage"><option value="sqlite">sqlite</option><option value="postgres">postgres</option></select>
+    </label>
+    <label>监听地址 <input id="addr" value="127.0.0.1:8099"></label>
+    <label>SQLite 路径 <input id="db" value="factseal.db"></label>
+    <label>DATABASE_URL（postgres 用）<input id="url" placeholder="postgres://user:pass@host:5432/db"></label>
+  </form>
+  <pre id="out"></pre>
+  <button id="copy">复制命令</button>
+  <script>
+    function shq(v){ return "'" + String(v).replace(/'/g, "'\\''") + "'"; }
+    function val(id){ return document.getElementById(id).value; }
+    function render(){
+      var st = val("storage"), addr = val("addr"), db = val("db"), url = val("url");
+      var env = "FACTSEAL_STORAGE=" + st;
+      if (st === "sqlite") { env += " FACTSEAL_DB=" + db; }
+      else { env += " DATABASE_URL=" + (url || "<DATABASE_URL>"); }
+      env += " FACTSEAL_ADDR=" + addr;
+      document.getElementById("out").textContent =
+        "# 安装与启动（native，需先构建：cargo build --release -p factseal-service --features pg --bin factseal-server）\n" +
+        env + " ./target/release/factseal-server";
+    }
+    ["storage","addr","db","url"].forEach(function(id){
+      document.getElementById(id).addEventListener("input", render);
+      document.getElementById(id).addEventListener("change", render);
+    });
+    document.getElementById("copy").addEventListener("click", function(){
+      if (navigator.clipboard) { navigator.clipboard.writeText(document.getElementById("out").textContent); }
+    });
+    render();
+  </script>
+</body>
+</html>

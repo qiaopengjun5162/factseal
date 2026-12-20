@@ -46,6 +46,12 @@ impl PgStore {
     }
 }
 
+/// i64->u32 读取转换：越界（数据损坏/负值）即 fail-closed，禁止 `as` 静默回绕。
+fn u32_of(v: i64) -> Result<u32, StoreError> {
+    u32::try_from(v)
+        .map_err(|_| StoreError::Internal(format!("DB 列越界 i64->u32（疑似数据损坏）：{v}")))
+}
+
 #[async_trait::async_trait]
 impl Storage for PgStore {
     async fn append(&self, tenant: &str, action: &str) -> Result<AuditEntry, StoreError> {
@@ -62,9 +68,10 @@ impl Storage for PgStore {
         .bind(tenant)
         .fetch_optional(&mut *tx)
         .await?;
-        let (last, prev) = row
-            .map(|(s, se)| (s as u32, se))
-            .unwrap_or((0, chain::GENESIS.to_string()));
+        let (last, prev) = match row {
+            Some((s, se)) => (u32_of(s)?, se),
+            None => (0, chain::GENESIS.to_string()),
+        };
         let seq = last + 1;
         let seal = chain::entry_seal(seq, &prev, &action);
         sqlx::query(
@@ -93,9 +100,10 @@ impl Storage for PgStore {
         .bind(tenant)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row
-            .map(|(s, se)| (s as u32, se))
-            .unwrap_or((0, chain::GENESIS.to_string())))
+        Ok(match row {
+            Some((s, se)) => (u32_of(s)?, se),
+            None => (0, chain::GENESIS.to_string()),
+        })
     }
 
     async fn all_by_tenant(&self, tenant: &str) -> Result<Vec<AuditEntry>, StoreError> {
@@ -105,15 +113,16 @@ impl Storage for PgStore {
         .bind(tenant)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(seq, prev_seal, action, seal)| AuditEntry {
-                seq: seq as u32,
+        let mut v = Vec::with_capacity(rows.len());
+        for (seq, prev_seal, action, seal) in rows {
+            v.push(AuditEntry {
+                seq: u32_of(seq)?,
                 prev_seal,
                 action,
                 seal,
-            })
-            .collect())
+            });
+        }
+        Ok(v)
     }
 
     async fn verify(&self, tenant: &str) -> Result<(), StoreError> {
@@ -141,7 +150,7 @@ impl Storage for PgStore {
         .bind(proof_ref)
         .execute(&self.pool)
         .await?;
-        Ok(next as u32)
+        Ok(u32_of(next)?)
     }
 
     async fn current_policy(
@@ -154,7 +163,10 @@ impl Storage for PgStore {
         .bind(tenant)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|(v, t, p)| (v as u32, t, p)))
+        Ok(match row {
+            Some((v, t, p)) => Some((u32_of(v)?, t, p)),
+            None => None,
+        })
     }
 
     async fn policy_versions(
@@ -167,7 +179,11 @@ impl Storage for PgStore {
         .bind(tenant)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.into_iter().map(|(v, c, p)| (v as u32, c, p)).collect())
+        let mut out = Vec::with_capacity(rows.len());
+        for (ver, c, p) in rows {
+            out.push((u32_of(ver)?, c, p));
+        }
+        Ok(out)
     }
 
     async fn policy_toml(&self, tenant: &str, version: u32) -> Result<Option<String>, StoreError> {
@@ -216,8 +232,8 @@ impl Storage for PgStore {
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(
-            |(
+        match row {
+            Some((
                 tenant,
                 workflow_run_id,
                 overall_verdict,
@@ -226,18 +242,97 @@ impl Storage for PgStore {
                 anchor_len,
                 anchor_head,
                 created_at,
-            )| {
-                WorkflowRunRow {
-                    tenant,
-                    workflow_run_id,
-                    overall_verdict,
-                    receipt_json,
-                    workflow_seal,
-                    anchor_len: anchor_len as u32,
-                    anchor_head,
-                    created_at,
-                }
-            },
-        ))
+            )) => Ok(Some(WorkflowRunRow {
+                tenant,
+                workflow_run_id,
+                overall_verdict,
+                receipt_json,
+                workflow_seal,
+                anchor_len: u32_of(anchor_len)?,
+                anchor_head,
+                created_at,
+            })),
+            None => Ok(None),
+        }
+    }
+
+    async fn save_config(
+        &self,
+        tenant: &str,
+        key: &str,
+        value: &str,
+        updated_by: &str,
+    ) -> Result<u32, StoreError> {
+        let next: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(version),0)+1 FROM config WHERE tenant=$1 AND key=$2",
+        )
+        .bind(tenant)
+        .bind(key)
+        .fetch_one(&self.pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO config(tenant,key,version,value,updated_by,created_at) VALUES($1,$2,$3,$4,$5,now()::text)",
+        )
+        .bind(tenant)
+        .bind(key)
+        .bind(next)
+        .bind(value)
+        .bind(updated_by)
+        .execute(&self.pool)
+        .await?;
+        Ok(u32_of(next)?)
+    }
+
+    async fn config_current(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Option<(u32, String)>, StoreError> {
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT version,value FROM config WHERE tenant=$1 AND key=$2 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(tenant)
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(match row {
+            Some((v, val)) => Some((u32_of(v)?, val)),
+            None => None,
+        })
+    }
+
+    async fn config_history(
+        &self,
+        tenant: &str,
+        key: &str,
+    ) -> Result<Vec<(u32, String, String, String)>, StoreError> {
+        let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+            "SELECT version,value,updated_by,created_at FROM config WHERE tenant=$1 AND key=$2 ORDER BY version DESC",
+        )
+        .bind(tenant)
+        .bind(key)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for (ver, val, u, c) in rows {
+            out.push((u32_of(ver)?, val, u, c));
+        }
+        Ok(out)
+    }
+
+    async fn config_version_value(
+        &self,
+        tenant: &str,
+        key: &str,
+        version: u32,
+    ) -> Result<Option<String>, StoreError> {
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT value FROM config WHERE tenant=$1 AND key=$2 AND version=$3")
+                .bind(tenant)
+                .bind(key)
+                .bind(version as i64)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|(v,)| v))
     }
 }

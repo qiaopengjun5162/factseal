@@ -1,5 +1,7 @@
 # rust-verified-gate
 
+> 作者 / Author: **Paxon Qiao** · GitHub: [@qiaopengjun5162](https://github.com/qiaopengjun5162) · 仓库 / Repo: [factseal](https://github.com/qiaopengjun5162/factseal)
+
 构建「用 Rust 实现、可形式化验证的执行前合规/安全闸门」的 skill，沉淀自鉴真·合规闸门（FactSeal Gate）项目。
 
 ## 它帮你做什么

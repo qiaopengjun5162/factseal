@@ -97,6 +97,8 @@ pub const DEFAULT_REFUND_CAP_CENTS: i64 = 1_000_000;
 
 /// 纯判定内核（无字符串、无分配）：返回 0=allow 1=block 2=review。
 /// 这是 Kani 有界模型检查的对象——任意输入都不 panic、结论必在 {0,1,2}。
+#[cfg_attr(kani, kani::requires(true))]
+#[cfg_attr(kani, kani::ensures(|r| *r <= 2))]
 pub fn decide_code(kind: OpKind, amount_cents: i64, contains_pii: bool, cap_cents: i64) -> u8 {
     if matches!(kind, OpKind::Refund) && amount_cents > cap_cents {
         1
@@ -114,6 +116,8 @@ pub fn decide_code(kind: OpKind, amount_cents: i64, contains_pii: bool, cap_cent
 /// 与 `decide_code` 的区别：额外把「负金额」fail-closed 成 review（=2），
 /// 是 `decide_with_cap` 的**唯一判定来源**。拆成纯内核便于 Kani 全称证明
 /// （借鉴 percolator 的 `kernel_*` 分层：内核无分配、门面只做翻译）。
+#[cfg_attr(kani, kani::requires(true))]
+#[cfg_attr(kani, kani::ensures(|r| *r <= 2))]
 pub fn decide_with_cap_code(
     kind: OpKind,
     amount_cents: i64,

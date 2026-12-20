@@ -6,11 +6,17 @@
 #![forbid(unsafe_code)]
 
 pub mod cmdguard;
+pub mod deobfuscate;
 pub mod flowguard;
 pub mod gate;
+pub mod media;
+pub mod merge;
 pub mod policy;
+pub mod policystate;
+pub mod policytighten;
 pub mod receipt;
 pub mod redact;
+pub mod rules;
 
 // 一、数据集体检：声明字段数 vs 实际列数（原有能力）
 // ============================================================
@@ -150,6 +156,13 @@ fn extract_numbers(text: &str) -> Vec<String> {
             && i + 1 < chars.len()
             && chars[i + 1].is_ascii_digit()
         {
+            cur.push(c);
+        } else if (c == '+' || c == '-')
+            && cur.is_empty()
+            && i + 1 < chars.len()
+            && chars[i + 1].is_ascii_digit()
+        {
+            // 保留前导正负号，使 "-382" 与 "382" 成为不同 token（防符号反转幻觉漏检）。
             cur.push(c);
         } else if !cur.is_empty() {
             out.push(std::mem::take(&mut cur));
@@ -333,5 +346,18 @@ mod tests {
         // 回归：answer 的 382 不应被原文 3821 的子串满足（曾用 contains 子串匹配误判通过）
         let a = audit("共 382 条", "总计 3821 条");
         assert!(matches!(NumbersGroundedInSource.eval(&a), Verdict::Fail(_)));
+    }
+}
+
+#[cfg(test)]
+mod num_sign_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn keeps_leading_sign_distinct() {
+        assert_eq!(extract_numbers("-382"), vec!["-382"]);
+        assert_eq!(extract_numbers("382"), vec!["382"]);
+        assert_ne!(extract_numbers("-382"), extract_numbers("382"));
     }
 }

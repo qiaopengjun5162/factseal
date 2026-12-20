@@ -450,6 +450,18 @@ name = "factseal-evidence"
 version = "0.1.0"
 
 [[package]]
+name = "factseal-rules"
+version = "0.1.0"
+
+[[package]]
+name = "factseal-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "factseal-service"
 version = "0.1.0"
 dependencies = [
@@ -464,6 +476,7 @@ dependencies = [
  "simple-zanzibar",
  "sqlx",
  "tokio",
+ "tower",
  "tower-http",
 ]
 

@@ -1,0 +1,55 @@
+{
+  "version": "1",
+  "note": "panic/溢出证明义务(PO)清单（11.8 / R-PERC-6）。核对：crates/core 无 [profile.release] → 默认 overflow-checks 关闭；故同时列 no-panic 与 no-wrap 两类义务。「if it returns」类定理须与 PO 合取方可宣称。",
+  "release_overflow_checks": false,
+  "items": [
+    {
+      "id": "PO1",
+      "file": "crates/evidence/src/chain.rs",
+      "snippet": "out.len() as u32 + 1",
+      "kind": "no-wrap",
+      "reason": "entry_seal 的 seq = out.len() as u32 + 1，链长 > 2^32 时 u32 溢出（release 关闭 overflow-checks 会回绕）",
+      "covered_by": "golden/proofs_gate 样例；须补 no-wrap 证明或断言上界"
+    },
+    {
+      "id": "PO2",
+      "file": "crates/evidence/src/chain.rs",
+      "snippet": "i as u32 + 1",
+      "kind": "no-wrap",
+      "reason": "verify 逐条 expected_seq = i as u32 + 1，超长链 u32 溢出",
+      "covered_by": "golden 样例；须补 no-wrap 证明"
+    },
+    {
+      "id": "PO3",
+      "file": "crates/evidence/src/chain.rs",
+      "snippet": "(anchor.len as usize) - 1",
+      "kind": "no-panic",
+      "reason": "anchor.len==0 时下溢 panic（依赖前序 `<` 守卫，须证明守卫充分）",
+      "covered_by": "golden 样例 + 守卫；须补 no-panic 证明"
+    },
+    {
+      "id": "PO4",
+      "file": "crates/core/src/redact.rs",
+      "snippet": "digits[n - 4..]",
+      "kind": "no-panic",
+      "reason": "数字串掩码按 n-4 切片；n<10 或非 ASCII 边界可 panic/下溢",
+      "covered_by": "redact 单测；须补 no-panic / UTF-8 边界证明"
+    },
+    {
+      "id": "PO5",
+      "file": "crates/core/src/cmdguard.rs",
+      "snippet": "s[sh.len()..]",
+      "kind": "no-panic",
+      "reason": "按字节偏移切片命令串；多字节 UTF-8 非 char 边界可 panic",
+      "covered_by": "cmdguard 单测；须补 no-panic 证明"
+    },
+    {
+      "id": "PO6",
+      "file": "crates/evidence/src/lib.rs",
+      "snippet": "chunk[i * 4 + 1]",
+      "kind": "no-panic",
+      "reason": "SHA 分块按 i*4 索引；分块长度非 4 倍数时越界 panic",
+      "covered_by": "hash 单测 + wrapping_mul；须补 no-panic / 长度不变量证明"
+    }
+  ]
+}

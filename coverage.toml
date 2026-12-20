@@ -1,0 +1,113 @@
+# 门禁负向覆盖对账（19.3 / moonpub）：每个门禁登记一条「负向样本」（证明该门禁能红），
+# 与 gates.toml 一一对应。新增门禁若未在此登记负向样本 → coverage_check 失败（fail-closed）。
+# 字段：gate（须存在于 gates.toml）, negative（负向样本/伪造方式，证明门禁能失败）, enforced_by。
+
+[[coverage]]
+gate = "hygiene"
+negative = "在暂存文件加入行尾空白或删末尾换行 → hygiene 应报错"
+enforced_by = "scripts/file_hygiene.py"
+
+[[coverage]]
+gate = "fmt"
+negative = "对 src 写入非 rustfmt 代码 → cargo fmt --check 应失败"
+enforced_by = "cargo fmt --all -- --check"
+
+[[coverage]]
+gate = "golden"
+negative = "篡改决策/封签期望 → golden_decisions 应失败"
+enforced_by = "crates/cli/tests/golden_decisions.rs"
+
+[[coverage]]
+gate = "typos"
+negative = "源码写入明显拼写错误 → typos 应报错（未安装则 SKIP）"
+enforced_by = "typos"
+
+[[coverage]]
+gate = "build"
+negative = "引入编译错误 → cargo build --locked 应失败"
+enforced_by = "cargo build"
+
+[[coverage]]
+gate = "tests"
+negative = "破坏断言 → cargo test --locked 应失败"
+enforced_by = "cargo test"
+
+[[coverage]]
+gate = "check-arch"
+negative = "让 core 依赖 service 或引入白名单外依赖 → check_arch 应失败"
+enforced_by = "scripts/check_arch.sh"
+
+[[coverage]]
+gate = "guard-e2e"
+negative = "放宽 guard 使危险命令放行 → guard_e2e 应失败"
+enforced_by = "scripts/guard_e2e.sh"
+
+[[coverage]]
+gate = "three-way-e2e"
+negative = "让某端判定/封签漂移 → e2e_parity 应失败"
+enforced_by = "scripts/e2e_parity.js"
+
+[[coverage]]
+gate = "web-test"
+negative = "破坏前端 WASM 判定/封签期望 → web.test 应失败"
+enforced_by = "web/web.test.mjs"
+
+[[coverage]]
+gate = "pure-shell"
+negative = "在 index.html 写入业务算法（crypto.subtle/canonical）→ pure_shell 应失败"
+enforced_by = "web/pure_shell_check.mjs"
+
+[[coverage]]
+gate = "clippy"
+negative = "引入 clippy 明显问题 → clippy 告警（分阶段：观察项）"
+enforced_by = "cargo clippy"
+
+[[coverage]]
+gate = "gitleaks"
+negative = "提交假密钥 → gitleaks 应报（未安装则 SKIP）"
+enforced_by = "gitleaks"
+
+[[coverage]]
+gate = "cargo-deny"
+negative = "引入被禁许可证/advisory 依赖 → cargo deny 应失败（未安装则 SKIP）"
+enforced_by = "cargo deny"
+
+[[coverage]]
+gate = "kani"
+negative = "破坏 no-panic/范围断言 → kani harness 应失败（未安装则 SKIP）"
+enforced_by = "scripts/kani.sh"
+
+[[coverage]]
+gate = "lean-build"
+negative = "在 Lean 写入 sorry 或错误定理 → lake build / proof_check 应失败"
+enforced_by = "lean + scripts/proof_check.py"
+
+[[coverage]]
+gate = "proof"
+negative = "注入 sorry / 未登记公理 / Expected 无 PASS / gap 漏登 → proof_honesty 应失败"
+enforced_by = "scripts/proof_honesty.sh"
+
+[[coverage]]
+gate = "registry"
+negative = "删除某组件 manifest 字段或指向不存在路径/未知依赖 → registry_check 失败"
+enforced_by = "scripts/registry_check.py"
+
+[[coverage]]
+gate = "provenance"
+negative = "篡改 provenance 的 cargo_lock/toolchain/registry 或 receipt source_hash → verify 失败"
+enforced_by = "scripts/provenance.py"
+
+[[coverage]]
+gate = "promise-strength"
+negative = "删除某承诺的 strength/direction 或写非法值/漏标 id → promise_strength_check 失败"
+enforced_by = "scripts/promise_strength_check.py"
+
+[[coverage]]
+gate = "blast-radius"
+negative = "某组件 can_break/cannot_break/boundary 置空或 link 不存在或与 registry 不一致 → blast_radius_check 失败"
+enforced_by = "scripts/blast_radius_check.py"
+
+[[coverage]]
+gate = "deploy-manifest"
+negative = "删除 manifest 必填字段/存储非法/health 非/开头/rollback 不存在/commit 非40hex → deploy_manifest 失败"
+enforced_by = "scripts/deploy_manifest.py"

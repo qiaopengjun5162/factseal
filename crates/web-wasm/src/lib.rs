@@ -6,7 +6,9 @@ use std::cell::RefCell;
 
 use factseal_core::cmdguard::{check as cmd_check, check_file, CmdVerdict};
 use factseal_core::flowguard::{check as flow_check, FlowVerdict, Step};
-use factseal_core::gate::{canonical_op, decide, Decision, OpKind, OperationRequest};
+use factseal_core::gate::{
+    canonical_op, decide, decide_with_cap, Decision, OpKind, OperationRequest,
+};
 use factseal_core::policy::Policy;
 use factseal_core::receipt::{decision_tag, receipt_json};
 use factseal_evidence::chain::{append as chain_append, verify as chain_verify, AuditEntry};
@@ -52,6 +54,33 @@ fn json_str(s: &str) -> String {
 #[wasm_bindgen]
 pub fn gate_decide(op_type: &str, amount_cents: i64, contains_pii: bool) -> i32 {
     code(&decide(&mk_op(op_type, amount_cents, contains_pii)))
+}
+
+/// 判定（自定义上限 cap_cents，分）：0 allow / 1 block / 2 review。
+/// 分配一段可写缓冲（1A.1 安全版）：返回 `Vec<u8>`（wasm-bindgen 暴露为 Uint8Array），
+/// 以安全抽象替代裸 `(ptr,len)`，避免 `unsafe`（守 workspace `forbid(unsafe_code)` 红线）。
+#[wasm_bindgen]
+pub fn factseal_alloc(len: usize) -> Vec<u8> {
+    vec![0u8; len]
+}
+
+/// 释放（消费）缓冲：JS 交回后由 Rust 回收。安全版无裸指针。
+#[wasm_bindgen]
+pub fn factseal_free(buf: Vec<u8>) {
+    drop(buf);
+}
+
+#[wasm_bindgen]
+pub fn gate_decide_cap(
+    op_type: &str,
+    amount_cents: i64,
+    contains_pii: bool,
+    cap_cents: i64,
+) -> i32 {
+    code(&decide_with_cap(
+        &mk_op(op_type, amount_cents, contains_pii),
+        cap_cents,
+    ))
 }
 
 /// canonical 封签（v1:hex），与 CLI/MCP 同源。
@@ -165,4 +194,31 @@ pub fn audit_verify() -> bool {
 #[wasm_bindgen]
 pub fn audit_len() -> usize {
     CHAIN.with(|c| c.borrow().len())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn gate_decide_cap_uses_custom_cap() {
+        assert_eq!(gate_decide_cap("refund", 5_000_000, false, 1_000_000), 1);
+        assert_eq!(gate_decide_cap("refund", 5_000_000, false, 10_000_000), 0);
+        assert_eq!(gate_decide_cap("refund", -1, false, 10_000_000), 2);
+    }
+}
+
+#[cfg(test)]
+mod alloc_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn alloc_returns_zeroed_buffer_and_free_consumes() {
+        let b = factseal_alloc(16);
+        assert_eq!(b.len(), 16);
+        assert!(b.iter().all(|&x| x == 0));
+        factseal_free(vec![1, 2, 3]);
+    }
 }

@@ -105,4 +105,61 @@ theorem device_cmd_allows (amount : Int) (pii : Bool) :
     decide ⟨.deviceCmd, amount, pii⟩ = .allow := by
   simp [decide]
 
+
+-- ============================================================
+-- 危险命令核心分支：归约为 Bool 事实（10.1 / assay FiresSpec）。
+-- 只写 Bool 语义，不引 Rust；由 Parity 事实维度穷举 + rule_parity.rs 与实现逐组合对账。
+-- ============================================================
+
+/-- 危险命令的布尔事实。 -/
+structure CmdFacts where
+  catastrophicRm : Bool
+  pipeToShell : Bool
+  secretRead : Bool
+  gitDestructive : Bool
+deriving Repr, DecidableEq, BEq
+
+/-- 任意危险事实命中。 -/
+def ruleHits (f : CmdFacts) : Bool :=
+  f.catastrophicRm || f.pipeToShell || f.secretRead || f.gitDestructive
+
+/-- 命令判定规格：危险事实命中即拦截（按事实优先级给原因），否则放行。 -/
+def verdictOf (f : CmdFacts) : Verdict :=
+  if f.catastrophicRm then .block "catastrophic-rm"
+  else if f.pipeToShell then .block "pipe-to-shell"
+  else if f.secretRead then .block "secret-read"
+  else if f.gitDestructive then .block "git-destructive"
+  else .allow
+
+theorem catastrophic_rm_blocks (f : CmdFacts) (h : f.catastrophicRm = true) :
+    verdictOf f = .block "catastrophic-rm" := by simp [verdictOf, h]
+
+theorem pipe_to_shell_blocks (f : CmdFacts) (h1 : f.catastrophicRm = false)
+    (h2 : f.pipeToShell = true) : verdictOf f = .block "pipe-to-shell" := by
+  simp [verdictOf, h1, h2]
+
+theorem secret_read_blocks (f : CmdFacts) (h1 : f.catastrophicRm = false)
+    (h2 : f.pipeToShell = false) (h3 : f.secretRead = true) :
+    verdictOf f = .block "secret-read" := by simp [verdictOf, h1, h2, h3]
+
+theorem git_destructive_blocks (f : CmdFacts) (h1 : f.catastrophicRm = false)
+    (h2 : f.pipeToShell = false) (h3 : f.secretRead = false)
+    (h4 : f.gitDestructive = true) : verdictOf f = .block "git-destructive" := by
+  simp [verdictOf, h1, h2, h3, h4]
+
+theorem clean_cmd_allows (f : CmdFacts) (h1 : f.catastrophicRm = false)
+    (h2 : f.pipeToShell = false) (h3 : f.secretRead = false)
+    (h4 : f.gitDestructive = false) : verdictOf f = .allow := by
+  simp [verdictOf, h1, h2, h3, h4]
+
+
+/-- 激活三层门禁的规格：proven ∧ proofRef ∧ receiptBound 三者齐备才可 active（与 Kani 性质对偶）。 -/
+def canActivate (proven proofRef receiptBound : Bool) : Bool :=
+  proven && proofRef && receiptBound
+
+theorem canActivate_requires_all (p r c : Bool) (h : canActivate p r c = true) :
+    p = true ∧ r = true ∧ c = true := by
+  simp only [canActivate, Bool.and_eq_true] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
 end FactSeal.Gate
