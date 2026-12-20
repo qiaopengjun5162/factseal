@@ -18,7 +18,7 @@ jobs:
       # 单一门禁事实源（19.8）：与本地 pre-commit / just check 同源，均从 gates.toml 派生。
       # CI 以 --all-files 无条件兜底，使 `git commit --no-verify` 跳过的坏提交仍被拦下。
       - name: gates-single-source
-        run: python3 scripts/gates.py ci
+        run: cargo run -q -p factseal-xtask -- gates ci
       - name: gitleaks (secret scan)
         uses: gitleaks/gitleaks-action@v2
         env:

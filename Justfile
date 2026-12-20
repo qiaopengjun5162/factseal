@@ -111,7 +111,7 @@ typos:
 
 # 一键本地门禁（push 前）——从单一事实源 gates.toml 派生（stage=ci，19.8）
 check:
-	python3 scripts/gates.py ci
+	cargo run -q -p factseal-xtask -- gates ci
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
 full: build test parity e2e golden web-test guard-e2e pure-shell check-arch proof-honesty
@@ -141,4 +141,4 @@ install-hooks:
 # 门禁自检：钩子安装状态 + gates.toml 清单同源（19.8）
 doctor:
 	@echo "core.hooksPath=$(git config --get core.hooksPath || echo '<未设置>')"
-	@python3 scripts/gates.py --list
+	@cargo run -q -p factseal-xtask -- gates --list

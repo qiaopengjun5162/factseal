@@ -6,7 +6,7 @@
 [[gate]]
 name = "hygiene"
 desc = "通用文件卫生：行尾空白/合并冲突/大文件/大小写冲突/配置解析/源码末尾换行"
-cmd = "python3 scripts/file_hygiene.py"
+cmd = "./target/debug/factseal-xtask file-hygiene"
 stage = "both"
 scope = "both-follow-stage"
 required = true
@@ -145,7 +145,7 @@ slow = true
 [[gate]]
 name = "registry"
 desc = "组件 registry 与包契约一致性（25.1/25.2）：字段/路径/依赖/id 唯一"
-cmd = "python3 scripts/registry_check.py"
+cmd = "./target/debug/factseal-xtask registry-check"
 stage = "both"
 scope = "all-files"
 required = true
@@ -153,7 +153,7 @@ required = true
 [[gate]]
 name = "provenance"
 desc = "构建来源 provenance：lock/toolchain/registry 摘要 + receipt 绑定，陈旧或来源不明 fail-closed（19.9）"
-cmd = "python3 scripts/provenance.py verify"
+cmd = "./target/debug/factseal-xtask provenance verify"
 stage = "both"
 scope = "all-files"
 required = true
@@ -161,7 +161,7 @@ required = true
 [[gate]]
 name = "promise-strength"
 desc = "承诺强度/方向标签齐全（12.11）：覆盖 promises 全 id，strength/direction 非空合法"
-cmd = "python3 scripts/promise_strength_check.py"
+cmd = "./target/debug/factseal-xtask promise-strength"
 stage = "both"
 scope = "all-files"
 required = true
@@ -169,7 +169,7 @@ required = true
 [[gate]]
 name = "blast-radius"
 desc = "组件 blast radius 权威边界齐全（12.12）：与 registry 一致、字段非空、链接可达"
-cmd = "python3 scripts/blast_radius_check.py"
+cmd = "./target/debug/factseal-xtask blast-radius"
 stage = "both"
 scope = "all-files"
 required = true
@@ -177,7 +177,7 @@ required = true
 [[gate]]
 name = "deploy-manifest"
 desc = "deploy manifest 单一事实源结构校验（17.4）：字段/存储枚举/health/rollback/commit 格式"
-cmd = "python3 scripts/deploy_manifest.py --check"
+cmd = "./target/debug/factseal-xtask deploy-manifest --check"
 stage = "both"
 scope = "all-files"
 required = true
