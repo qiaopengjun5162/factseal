@@ -160,39 +160,45 @@ fn cmd_decide(args: &[String]) -> ExitCode {
     print_decision(&op, &decision, &seal)
 }
 
-fn cmd_demo() -> ExitCode {
-    use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
-    use factseal_evidence::chain;
+/// demo 的判定标签（带对齐空格，保持演示输出格式）。
+fn demo_tag(d: &factseal_core::gate::Decision) -> &'static str {
+    use factseal_core::gate::Decision;
+    match d {
+        Decision::Allow => "ALLOW ",
+        Decision::Block(_) => "BLOCK ",
+        Decision::Review(_) => "REVIEW",
+    }
+}
 
-    let ops = [
-        (OpKind::Refund, 500_000i64, false, "客户申请退款 5000 元"),
-        (OpKind::Refund, 5_000_000i64, false, "AI 发起退款 50000 元"),
-        (OpKind::Export, 0i64, true, "导出含身份证号的数据"),
-        (OpKind::Other, 0i64, false, "执行 rm -rf / 删库脚本"),
-    ];
-    println!("=== 鉴真·合规闸门 演示：AI 每次动手前先过闸门 ===\n");
+/// 逐条过闸并追加审计链，返回审计日志。
+fn run_demo_ops(
+    ops: &[(factseal_core::gate::OpKind, i64, bool, &'static str)],
+) -> Vec<factseal_evidence::chain::AuditEntry> {
+    use factseal_core::gate::{decide, OperationRequest};
+    use factseal_evidence::chain;
     let mut log: Vec<chain::AuditEntry> = Vec::new();
     for (kind, cents, pii, desc) in ops {
         let op = OperationRequest {
-            kind,
-            amount_cents: cents,
-            contains_pii: pii,
+            kind: *kind,
+            amount_cents: *cents,
+            contains_pii: *pii,
             channel: "cli".into(),
         };
         let d = decide(&op);
-        let tag = match &d {
-            Decision::Allow => "ALLOW ",
-            Decision::Block(_) => "BLOCK ",
-            Decision::Review(_) => "REVIEW",
-        };
+        let tag = demo_tag(&d);
         println!("[{}] {} → {}", tag, desc, d);
         log = chain::append(
             &log,
             &format!("{} | {} -> {}", desc, kind.as_str(), tag.trim()),
         );
     }
+    log
+}
+
+/// 打印审计链（追加式，任一环被改即断）。
+fn print_audit_chain(log: &[factseal_evidence::chain::AuditEntry]) {
     println!("\n=== 审计链（追加式，前封签相接，任一环被改即断）===");
-    for e in &log {
+    for e in log {
         let head = if e.seal.len() >= 12 {
             &e.seal[..12]
         } else {
@@ -200,6 +206,20 @@ fn cmd_demo() -> ExitCode {
         };
         println!(" #{:<2} seal={}  {}", e.seq, head, e.action);
     }
+}
+
+fn cmd_demo() -> ExitCode {
+    use factseal_core::gate::OpKind;
+    use factseal_evidence::chain;
+    let ops = [
+        (OpKind::Refund, 500_000i64, false, "客户申请退款 5000 元"),
+        (OpKind::Refund, 5_000_000i64, false, "AI 发起退款 50000 元"),
+        (OpKind::Export, 0i64, true, "导出含身份证号的数据"),
+        (OpKind::Other, 0i64, false, "执行 rm -rf / 删库脚本"),
+    ];
+    println!("=== 鉴真·合规闸门 演示：AI 每次动手前先过闸门 ===\n");
+    let log = run_demo_ops(&ops);
+    print_audit_chain(&log);
     match chain::verify(&log) {
         Ok(()) => {
             println!("\n审计链校验: OK（{} 条，首尾封签相连，可复核）", log.len());
