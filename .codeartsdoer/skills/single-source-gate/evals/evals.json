@@ -1,0 +1,21 @@
+{
+  "skill": "single-source-gate",
+  "version": "1.0.0",
+  "evals": [
+    {
+      "id": "e1",
+      "prompt": "把这个仓库的质量门禁收敛成单一事实源，让 pre-commit / just check / CI 都从同一份清单执行",
+      "expect": ["创建 gates.toml", "放 scripts/gates.py 并按 stage 派生", ".githooks / just / CI 三处同源调用"]
+    },
+    {
+      "id": "e2",
+      "prompt": "证明每个门禁都能失败，而不是只声明通过",
+      "expect": ["创建 coverage.toml 每门禁一条 negative", "coverage_check.py 双向对账且缺/孤儿均失败"]
+    },
+    {
+      "id": "e3",
+      "prompt": "防止 PR 静默改写 CI 执行的门禁命令",
+      "expect": ["gates.lock 指纹锁", "改 cmd 必须 --freeze", "CODEOWNERS + 隔离 Runner"]
+    }
+  ]
+}

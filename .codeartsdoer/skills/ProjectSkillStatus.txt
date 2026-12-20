@@ -1,1 +1,2 @@
 rust-verified-gate=true
+single-source-gate=true

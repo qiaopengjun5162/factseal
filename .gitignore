@@ -52,3 +52,6 @@ lean/parity_table.csv
 # 安全扫描产物（报告/原始），仅保留索引
 /.security/scan-*.json
 /.security/report-*.md
+# Python
+__pycache__/
+*.pyc
