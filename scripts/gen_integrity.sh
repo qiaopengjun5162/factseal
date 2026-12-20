@@ -1,21 +1,15 @@
 #!/usr/bin/env bash
-# 构建层 wasm integrity 注入（P4-完整性.1 可行部分）：计算 wasm sha256 → web/integrity.json。
-# 说明：前端运行时用 crypto.subtle 比对会违反「纯壳」红线，故完整性锚定在构建/部署层（SRI/CSP + 本文件）。
+# wasm integrity（P4-完整性.1）：计算 sha256 → web/integrity.json；--check 比对当前 wasm 与已记录摘要，不一致 fail-closed。
 set -u
 cd "$(dirname "$0")/.." || exit 2
 WASM="web/pkg/factseal_web_wasm_bg.wasm"
-if [ ! -f "$WASM" ]; then
-  echo "[integrity] 缺 $WASM（先构建 wasm）"
-  exit 1
+[ -f "$WASM" ] || { echo "[integrity] 缺 $WASM（先构建 wasm）"; exit 1; }
+if command -v sha256sum >/dev/null 2>&1; then H="$(sha256sum "$WASM" | awk '{print $1}')"; else H="$(shasum -a 256 "$WASM" | awk '{print $1}')"; fi
+[ -n "$H" ] || { echo "[integrity] sha256 失败"; exit 1; }
+if [ "${1:-}" = "--check" ]; then
+  CUR="$(python3 -c "import json;print(json.load(open('web/integrity.json')).get('sha256',''))" 2>/dev/null)"
+  if [ "$CUR" = "$H" ]; then echo "[integrity][ok] wasm sha256 与 integrity.json 一致"; exit 0; fi
+  echo "[integrity][FAIL] wasm sha256 与 integrity.json 不一致（期望 $CUR，实际 $H）— 重新生成并复核"; exit 1
 fi
-if command -v sha256sum >/dev/null 2>&1; then
-  H="$(sha256sum "$WASM" | awk '{print $1}')"
-else
-  H="$(shasum -a 256 "$WASM" | awk '{print $1}')"
-fi
-if [ -z "$H" ]; then
-  echo "[integrity] sha256 计算失败"
-  exit 1
-fi
-printf '{\n  "path": "%s",\n  "sha256": "%s",\n  "note": "构建层 SRI/CSP 锚点；前端不重算业务逻辑（纯壳）"\n}\n' "$WASM" "$H" >web/integrity.json
+printf '{\n  "path": "%s",\n  "sha256": "%s",\n  "note": "构建层 SRI/CSP 锚点；前端不重算业务逻辑（纯壳）"\n}\n' "$WASM" "$H" > web/integrity.json
 echo "[integrity] $WASM sha256=$H -> web/integrity.json"

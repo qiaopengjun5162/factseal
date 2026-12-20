@@ -1,8 +1,8 @@
 {
-  "done": 155,
+  "done": 156,
   "total": 156,
-  "pct": 99.4,
-  "commit": "f40a110",
+  "pct": 100.0,
+  "commit": "1763703",
   "updated_at": "2026-12-20 09:17",
   "groups": [
     {
@@ -163,9 +163,9 @@
     },
     {
       "name": "附录 C：架构决策新增任务",
-      "done": 3,
+      "done": 4,
       "total": 4,
-      "pct": 75.0
+      "pct": 100.0
     },
     {
       "name": "附录 D：来源补充任务（simple-zanzibar / qintopia-agent-os）",

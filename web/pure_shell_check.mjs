@@ -3,6 +3,7 @@
 // 2) 两页均须含 Content-Security-Policy；
 // 3) www 的外部资源（app.js / styles.css）须带 SRI integrity。
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 let fail = 0;
@@ -49,3 +50,15 @@ if (fail === 0) {
   console.log("[ok] 前端纯壳 + CSP + SRI：无业务算法、两页含 CSP、www 外部资源带 SRI");
 }
 process.exit(fail ? 1 : 0);
+
+// P4-完整性.1：构建/CI 层 wasm sha256 与 integrity.json fail-closed 比对
+// （运行时 crypto.subtle 会破纯壳，故锚定构建层）。
+try {
+  const integ = JSON.parse(read("./integrity.json"));
+  const root = new URL("../", import.meta.url);
+  const bytes = readFileSync(new URL(integ.path, root));
+  const h = createHash("sha256").update(bytes).digest("hex");
+  if (h !== integ.sha256) err(`integrity 不一致：wasm ${h} != integrity.json ${integ.sha256}`);
+} catch (e) {
+  err("integrity 检查失败：" + e);
+}
