@@ -1,5 +1,7 @@
 # ops-change-safety
 
+> 作者 / Author: **Paxon Qiao** · GitHub: [@qiaopengjun5162](https://github.com/qiaopengjun5162) · 仓库 / Repo: [factseal](https://github.com/qiaopengjun5162/factseal)
+
 为「会改变运行状态」的运维动作建立 **fail-closed 安全链**：部署 manifest 单一事实源 → preflight 多闸 → DRY 彩排（生产零变更证据）→ 执行 → 读回校验 → 只读 monitor/canary；并以 **certify-strict** 把「产物 sha256 ↔ 构建来源 provenance ↔ 证明收据」三方绑定。
 
 ## 何时使用

@@ -1,5 +1,7 @@
 # single-source-gate
 
+> 作者 / Author: **Paxon Qiao** · GitHub: [@qiaopengjun5162](https://github.com/qiaopengjun5162) · 仓库 / Repo: [factseal](https://github.com/qiaopengjun5162/factseal)
+
 将仓库质量门禁收敛为「单一事实源」，让 **pre-commit 钩子 / `just check` / CI** 三处从同一份 `gates.toml` 派生执行，并用 `coverage.toml`（每门禁一条负向样本）+ `gates.lock`（命令集指纹锁）保证“门禁能红、且 PR 不能静默偷改命令”。
 
 ## 何时使用

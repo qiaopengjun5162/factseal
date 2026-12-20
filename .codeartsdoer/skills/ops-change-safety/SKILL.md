@@ -4,6 +4,11 @@ description: 为「会改变运行状态」的运维动作（数据库迁移、�
 metadata:
   id: "9b2e4c1d-3a5f-4d6b-8c7e-2f1a0b9c8d7e"
   version: "1.0.0"
+  author: "Paxon Qiao"
+  author_email: "qiaopengjun0@gmail.com"
+  github: "https://github.com/qiaopengjun5162"
+  repository: "https://github.com/qiaopengjun5162/factseal"
+  license: "Apache-2.0"
 ---
 
 # Ops Change Safety（改状态运维安全链）

@@ -5,6 +5,11 @@ description: >-
 metadata:
   id: "2d7f6b9a-1c3e-4f5a-8b9d-0e1f2a3b4c5d"
   version: "1.0.0"
+  author: "Paxon Qiao"
+  author_email: "qiaopengjun0@gmail.com"
+  github: "https://github.com/qiaopengjun5162"
+  repository: "https://github.com/qiaopengjun5162/factseal"
+  license: "Apache-2.0"
 ---
 
 # Pure Shell Frontend（纯壳前端门禁）

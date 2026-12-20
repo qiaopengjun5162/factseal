@@ -1,5 +1,7 @@
 # pure-shell-frontend
 
+> 作者 / Author: **Paxon Qiao** · GitHub: [@qiaopengjun5162](https://github.com/qiaopengjun5162) · 仓库 / Repo: [factseal](https://github.com/qiaopengjun5162/factseal)
+
 让前端保持「纯壳」：**业务判定/封签/审计只在内核**，页面只渲染与调用；并用 **CSP + SRI + 静态断言**把这套纪律做成能红的 CI 门禁。
 
 ## 何时使用

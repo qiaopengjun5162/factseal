@@ -4,6 +4,11 @@ description: 构建用 Rust 实现、可形式化验证的「执行前安全/合
 metadata:
   id: 1b1aa310-e695-4b91-952d-7b484bcc80cd
   version: 1.0.0
+  author: "Paxon Qiao"
+  author_email: "qiaopengjun0@gmail.com"
+  github: "https://github.com/qiaopengjun5162"
+  repository: "https://github.com/qiaopengjun5162/factseal"
+  license: "MIT"
 ---
 
 # Rust 可验证闸门（rust-verified-gate）

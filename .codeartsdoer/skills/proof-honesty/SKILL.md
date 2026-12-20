@@ -4,6 +4,11 @@ description: '把形式化验证做成「诚实门禁」：Expected 结果表 + 
 metadata:
   id: "c4a1e8d2-6b7f-4a3c-9d5e-8f0a1b2c3d4e"
   version: "1.0.0"
+  author: "Paxon Qiao"
+  author_email: "qiaopengjun0@gmail.com"
+  github: "https://github.com/qiaopengjun5162"
+  repository: "https://github.com/qiaopengjun5162/factseal"
+  license: "Apache-2.0"
 ---
 
 # Proof Honesty（证明诚实门禁）

@@ -4,6 +4,11 @@ description: '把仓库质量门禁收敛成「单一事实源」并强制三处
 metadata:
   id: "3f9c1a2b-7d4e-4c8a-9b6f-1a2d3c4e5f60"
   version: "1.0.0"
+  author: "Paxon Qiao"
+  author_email: "qiaopengjun0@gmail.com"
+  github: "https://github.com/qiaopengjun5162"
+  repository: "https://github.com/qiaopengjun5162/factseal"
+  license: "Apache-2.0"
 ---
 
 # Single Source Gate（门禁单一事实源）

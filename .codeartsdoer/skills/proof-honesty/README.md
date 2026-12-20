@@ -1,5 +1,7 @@
 # proof-honesty
 
+> 作者 / Author: **Paxon Qiao** · GitHub: [@qiaopengjun5162](https://github.com/qiaopengjun5162) · 仓库 / Repo: [factseal](https://github.com/qiaopengjun5162/factseal)
+
 把 Lean/Kani/对账等证明资产收敛成一个 **fail-closed 聚合门禁**，重点防“谎报”：无结论当通过、偷偷加 `sorry`/公理、证明与代码/规则版本脱钩、把 sampled/bounded 夸大成全称。
 
 ## 何时使用
