@@ -31,7 +31,7 @@ impl CmdVerdict {
 
 /// 把命令链按 `; & | 换行` 拆成若干段（简化版；`&`/`|` 也会被拆，故 pipe 语义在整条上另判）。
 fn split_chain(cmd: &str) -> Vec<&str> {
-    cmd.split(|c| c == ';' || c == '&' || c == '|' || c == '\n')
+    cmd.split([';', '&', '|', '\n'])
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect()

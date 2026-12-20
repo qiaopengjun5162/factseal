@@ -1,3 +1,4 @@
+#![allow(clippy::field_reassign_with_default)]
 //! 声明式策略（借鉴 avakill）：把规则**参数/白名单/危险命令**从代码里解耦到 policy 文件。
 //!
 //! 极简 TOML-ish 解析（零依赖，`key = value` 每行一条，`#` 注释，`[section]` 忽略）。
