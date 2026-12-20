@@ -1,0 +1,21 @@
+{
+  "skill": "proof-honesty",
+  "version": "1.0.0",
+  "evals": [
+    {
+      "id": "e1",
+      "prompt": "防「无结论当通过」：每个 harness/theorem 必须有期望结论，UNVERIFIED 视为不通过",
+      "expect": ["Expected 结果表", "无 PASS 记录=UNVERIFIED", "INTRACTABLE ⊆ gaps 登记"]
+    },
+    {
+      "id": "e2",
+      "prompt": "防偷偷加 sorry/公理：源码无 sorry、axiom 与 #print axioms 传递依赖 ⊆ 白名单",
+      "expect": ["no sorry/admit 扫描", "axiom ⊆ allowed_axioms", "#print axioms 审计"]
+    },
+    {
+      "id": "e3",
+      "prompt": "证明与代码/规则/工具/来源强绑定，陈旧或来源不明即拒",
+      "expect": ["ProofReceipt 绑定字段 verify", "stale 拒绝", "provenance 产物↔来源↔收据 三方绑定"]
+    }
+  ]
+}
