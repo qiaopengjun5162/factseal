@@ -1,11 +1,11 @@
 //! FactSeal 工程工具（Rust）。目标：把 scripts/*.py 的门禁/证据工具逐步以 Rust 重写，
 //! 每移植一项与 Python 版对拍（输出/退出码一致）后再切换调用方。
 //!
-//! 已移植：`file-hygiene` · `promise-strength` · `deploy-manifest` · `registry-check` ·
-//! `blast-radius` · `provenance(write|verify|bind)`。
-//! 说明：registry/components.toml 用手写最小 TOML 子集解析（仅本项目格式），避免引入 toml crate。
+//! 已移植：file-hygiene · promise-strength · deploy-manifest · registry-check · blast-radius ·
+//! provenance(write|verify|bind) · gates(<stage> [--list] [--freeze])。
+//! 说明：registry/gates 的 TOML 用手写最小子集解析（仅本项目格式），避免引入 toml crate。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -26,6 +26,16 @@ const BIN_EXTS: &[&str] = &[
 
 fn root() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn sha_hex(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    h.finalize().iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn sha_file(p: &Path) -> String {
+    fs::read(p).map(|b| sha_hex(&b)).unwrap_or_default()
 }
 
 fn git_files(args: &[&str]) -> Vec<String> {
@@ -305,23 +315,38 @@ fn deploy_manifest(strict: bool) -> ExitCode {
     }
 }
 
-// ---------- registry / blast（手写最小 TOML 子集解析：仅 [[component]] + 字符串/字符串数组） ----------
-#[derive(Default, Clone)]
-struct Comp {
-    name: String,
-    path: String,
-    entry: String,
-    depends_on: Vec<String>,
-    evidence: Vec<String>,
-    boundary: String,
-    decommission: String,
+// ---------- 手写最小 TOML 子集解析 ----------
+/// 解析 TOML 基本字符串（处理 " \\ 及 \n \t \r 转义）；输入是 `= ` 之后的值。
+fn toml_str(v: &str) -> String {
+    let v = v.trim();
+    if let Some(rest) = v.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => {
+                    if let Some(n) = chars.next() {
+                        out.push(match n {
+                            'n' => '\n',
+                            't' => '\t',
+                            'r' => '\r',
+                            '"' => '"',
+                            '\\' => '\\',
+                            other => other,
+                        });
+                    }
+                }
+                _ => out.push(c),
+            }
+        }
+        out
+    } else {
+        v.to_string()
+    }
 }
 
-fn parse_scalar(v: &str) -> String {
-    v.trim().trim_matches('"').to_string()
-}
-
-fn parse_array(v: &str) -> Vec<String> {
+fn toml_array(v: &str) -> Vec<String> {
     let t = v.trim();
     if t == "[]" {
         return Vec::new();
@@ -335,6 +360,17 @@ fn parse_array(v: &str) -> Vec<String> {
         .map(|x| x.trim().trim_matches('"').to_string())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+#[derive(Default, Clone)]
+struct Comp {
+    name: String,
+    path: String,
+    entry: String,
+    depends_on: Vec<String>,
+    evidence: Vec<String>,
+    boundary: String,
+    decommission: String,
 }
 
 fn parse_registry(path: &Path) -> Vec<Comp> {
@@ -355,13 +391,13 @@ fn parse_registry(path: &Path) -> Vec<Comp> {
         let Some(c) = cur.as_mut() else { continue };
         if let Some((k, v)) = l.split_once('=') {
             match k.trim() {
-                "name" => c.name = parse_scalar(v),
-                "path" => c.path = parse_scalar(v),
-                "entry" => c.entry = parse_scalar(v),
-                "depends_on" => c.depends_on = parse_array(v),
-                "evidence" => c.evidence = parse_array(v),
-                "boundary" => c.boundary = parse_scalar(v),
-                "decommission" => c.decommission = parse_scalar(v),
+                "name" => c.name = toml_str(v),
+                "path" => c.path = toml_str(v),
+                "entry" => c.entry = toml_str(v),
+                "depends_on" => c.depends_on = toml_array(v),
+                "evidence" => c.evidence = toml_array(v),
+                "boundary" => c.boundary = toml_str(v),
+                "decommission" => c.decommission = toml_str(v),
                 _ => {}
             }
         }
@@ -525,15 +561,6 @@ fn blast_radius() -> ExitCode {
 }
 
 // ---------- provenance ----------
-fn sha_file(p: &Path) -> String {
-    let Ok(bytes) = fs::read(p) else {
-        return String::new();
-    };
-    let mut h = Sha256::new();
-    h.update(&bytes);
-    h.finalize().iter().map(|x| format!("{x:02x}")).collect()
-}
-
 fn provenance_build() -> Value {
     let r = root();
     let commit = Command::new("git")
@@ -640,6 +667,178 @@ fn provenance_cmd(sub: &[String]) -> ExitCode {
     }
 }
 
+// ---------- gates（单一门禁事实源运行器，等价 scripts/gates.py） ----------
+#[derive(Default, Clone)]
+struct Gate {
+    name: String,
+    desc: String,
+    cmd: String,
+    stage: String,
+    scope: String,
+    required: bool,
+}
+
+fn parse_gates(path: &Path) -> Vec<Gate> {
+    let mut out: Vec<Gate> = Vec::new();
+    let mut cur: Option<Gate> = None;
+    for line in fs::read_to_string(path).unwrap_or_default().lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if l == "[[gate]]" {
+            if let Some(g) = cur.take() {
+                out.push(g);
+            }
+            cur = Some(Gate {
+                stage: "both".into(),
+                scope: "all-files".into(),
+                required: true,
+                ..Default::default()
+            });
+            continue;
+        }
+        let Some(g) = cur.as_mut() else { continue };
+        if let Some((k, v)) = l.split_once('=') {
+            match k.trim() {
+                "name" => g.name = toml_str(v),
+                "desc" => g.desc = toml_str(v),
+                "cmd" => g.cmd = toml_str(v),
+                "stage" => g.stage = toml_str(v),
+                "scope" => g.scope = toml_str(v),
+                "required" => g.required = v.trim() == "true",
+                _ => {}
+            }
+        }
+    }
+    if let Some(g) = cur.take() {
+        out.push(g);
+    }
+    out
+}
+
+fn req_str(b: bool) -> &'static str {
+    if b {
+        "True"
+    } else {
+        "False"
+    }
+}
+
+fn gates_fingerprint(gates: &[Gate]) -> String {
+    let recs: BTreeSet<String> = gates
+        .iter()
+        .map(|g| {
+            format!(
+                "{}\t{}\t{}\t{}\t{}",
+                g.name,
+                g.cmd,
+                g.stage,
+                g.scope,
+                req_str(g.required)
+            )
+        })
+        .collect();
+    let joined = recs.into_iter().collect::<Vec<_>>().join("\n");
+    sha_hex(joined.as_bytes())
+}
+
+fn gates_freeze(r: &Path, gates: &[Gate]) -> ExitCode {
+    let lock = r.join("gates.lock");
+    let body = format!("{{\n  \"sha256\": \"{}\"\n}}\n", gates_fingerprint(gates));
+    let _ = fs::write(&lock, body);
+    println!("[gates] gates.lock 已更新");
+    ExitCode::SUCCESS
+}
+
+fn gates_verify(r: &Path, gates: &[Gate]) -> bool {
+    let lock = r.join("gates.lock");
+    if !lock.is_file() {
+        println!(
+            "[gates][FAIL] 缺 gates.lock（运行 python3 scripts/gates.py --freeze 生成；变更 gates.toml cmd 须显式重生成，配合 CODEOWNERS 防 PR 注入）"
+        );
+        return false;
+    }
+    let got = fs::read_to_string(&lock)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("sha256").and_then(Value::as_str).map(String::from))
+        .unwrap_or_default();
+    if got != gates_fingerprint(gates) {
+        println!(
+            "[gates][FAIL] gates.toml 的 cmd 已变更但 gates.lock 未更新（防 PR 静默改门禁命令；请审查后 gates.py --freeze）"
+        );
+        return false;
+    }
+    true
+}
+
+fn gates_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let gates = parse_gates(&r.join("gates.toml"));
+    let stage = sub.first().map(String::as_str).unwrap_or("all");
+    if sub.iter().any(|a| a == "--list") {
+        for g in &gates {
+            println!(
+                "{:<16} stage={:<11} scope={:<10} required={:<5} :: {}",
+                g.name,
+                g.stage,
+                g.scope,
+                req_str(g.required),
+                g.desc
+            );
+        }
+        return ExitCode::SUCCESS;
+    }
+    if sub.iter().any(|a| a == "--freeze") {
+        return gates_freeze(&r, &gates);
+    }
+    if !gates_verify(&r, &gates) {
+        return ExitCode::FAILURE;
+    }
+    let scope_env = if stage == "pre-commit" {
+        "staged"
+    } else {
+        "all-files"
+    };
+    let mut ran = 0usize;
+    let mut failed: Vec<String> = Vec::new();
+    for g in &gates {
+        if stage != "all" && g.stage != stage && g.stage != "both" {
+            continue;
+        }
+        println!("\n== [{}] {}", g.name, g.cmd);
+        let rc = Command::new("sh")
+            .arg("-c")
+            .arg(&g.cmd)
+            .current_dir(&r)
+            .env("GATES_SCOPE", scope_env)
+            .status()
+            .map(|s| s.code().unwrap_or(-1))
+            .unwrap_or(-1);
+        ran += 1;
+        if rc != 0 {
+            if g.required {
+                failed.push(g.name.clone());
+                println!("[FAIL] {}", g.name);
+            } else {
+                println!("[warn] {}（非必需，不阻断）", g.name);
+            }
+        }
+    }
+    println!("\n[gates:{stage}] ran={ran} failed={}", failed.len());
+    if !failed.is_empty() {
+        let list = failed
+            .iter()
+            .map(|s| format!("'{s}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("FAILED: [{list}]");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -649,9 +848,10 @@ fn main() -> ExitCode {
         Some("registry-check") => registry_check(),
         Some("blast-radius") => blast_radius(),
         Some("provenance") => provenance_cmd(&args[2..]),
+        Some("gates") => gates_cmd(&args[2..]),
         _ => {
             eprintln!(
-                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>]"
+                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"
             );
             ExitCode::from(2)
         }
