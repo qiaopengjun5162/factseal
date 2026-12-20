@@ -94,4 +94,5 @@ docker compose -f deploy/docker-compose.yml --profile pg up -d
 - 实测（2026-12-20，本机 OrbStack）：`nginx -t` 通过；80→443 301；HTTP/2 + TLS1.2/1.3 + HSTS；
   `/healthz`、`/readyz` 无凭据 200；`/metrics` 无凭据 401；`Authorization: Bearer alice.changeme` 下 `/decide` 正确 block/allow；
   伪造 `X-Tenant/X-User` 经 nginx 剥离后 401；`--profile pg` 下 `/readyz` 返回 `backend=postgres` 且 `/audit` `verified=true`。
+- 部署方加固与验收：见 `docs/DEPLOYER_HARDENING.md`（主机/网络/WAF/凭据/TLS/日志/备份/应急，需签字）。
 - 证书：`deploy/certs/fullchain.pem` / `privkey.pem`（`*.pem` 已被 git 忽略，勿入库；生产用正式证书）。

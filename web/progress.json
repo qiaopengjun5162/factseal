@@ -236,7 +236,7 @@
       },
       {
         "done": false,
-        "name": "部署方加固：HIDS/WAF/强口令/集中日志（移交部署方，需在部署验收单确认）"
+        "name": "部署方加固：HIDS/WAF/强口令/集中日志（清单 `docs/DEPLOYER_HARDENING.md`；待部署方签字，未勾）"
       },
       {
         "done": true,
@@ -256,5 +256,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 15:07"
+  "updated_at": "2026-12-20 15:09"
 }
