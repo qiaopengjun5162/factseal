@@ -3,5 +3,8 @@
 !.gitignore
 !skills/
 !skills/**
+# 忽略非本项目的第三方/环境安装 skill
+skills/huawei-cloud-terraform-generator/
+skills/huawei-cloud-terraform-installer/
 !specs/
 !specs/**
