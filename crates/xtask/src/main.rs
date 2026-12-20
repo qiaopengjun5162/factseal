@@ -1,16 +1,17 @@
 //! FactSeal 工程工具（Rust）。目标：把 scripts/*.py 的门禁/证据工具逐步以 Rust 重写，
 //! 每移植一项与 Python 版对拍（输出/退出码一致）后再切换调用方。
 //!
-//! 已移植：`file-hygiene`(file_hygiene.py) · `promise-strength`(promise_strength_check.py) ·
-//! `deploy-manifest`(deploy_manifest.py)。
-//! 说明：registry/blast/provenance 等仍需 TOML/哈希依赖，后续批次补齐。
+//! 已移植：`file-hygiene` · `promise-strength` · `deploy-manifest` · `registry-check` ·
+//! `blast-radius` · `provenance(write|verify|bind)`。
+//! 说明：registry/components.toml 用手写最小 TOML 子集解析（仅本项目格式），避免引入 toml crate。
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use serde_json::Value;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 const MAX_KB: u64 = 30000;
 const EOL_EXTS: &[&str] = &[
@@ -22,6 +23,10 @@ const BIN_EXTS: &[&str] = &[
     ".mov", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".exe", ".so", ".dylib", ".dll", ".bin",
     ".db", ".sqlite", ".sqlite3",
 ];
+
+fn root() -> PathBuf {
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
 
 fn git_files(args: &[&str]) -> Vec<String> {
     match Command::new("git").args(args).output() {
@@ -116,10 +121,9 @@ fn file_hygiene() -> ExitCode {
     }
 }
 
-/// 承诺强度/方向标签校验（等价 scripts/promise_strength_check.py）。
 fn promise_strength() -> ExitCode {
-    let root = std::env::current_dir().unwrap_or_else(|_| ".".into());
-    let p_ids: HashSet<String> = fs::read_to_string(root.join("proofs/promises.tsv"))
+    let r = root();
+    let p_ids: HashSet<String> = fs::read_to_string(r.join("proofs/promises.tsv"))
         .map(|t| {
             t.lines()
                 .skip(1)
@@ -133,7 +137,7 @@ fn promise_strength() -> ExitCode {
                 .collect()
         })
         .unwrap_or_default();
-    let strength = root.join("proofs/promise_strength.tsv");
+    let strength = r.join("proofs/promise_strength.tsv");
     if !strength.exists() {
         println!("[strength][FAIL] 缺 proofs/promise_strength.tsv");
         return ExitCode::FAILURE;
@@ -197,26 +201,21 @@ fn is_lower_hex(s: &str, n: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// 部署 manifest 校验（等价 scripts/deploy_manifest.py [--check|--reviewed]）。
 fn deploy_manifest(strict: bool) -> ExitCode {
-    let root = std::env::current_dir().unwrap_or_else(|_| ".".into());
+    let r = root();
     let man = std::env::var("DEPLOY_MANIFEST")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| root.join("deploy/manifest.local.json"));
+        .unwrap_or_else(|_| r.join("deploy/manifest.local.json"));
     if !man.exists() {
         println!("[manifest][FAIL] 缺 deploy/manifest.local.json");
         return ExitCode::FAILURE;
     }
-    let txt = match fs::read_to_string(&man) {
-        Ok(t) => t,
-        Err(_) => {
-            println!("[manifest][FAIL] 读取失败");
-            return ExitCode::FAILURE;
-        }
-    };
-    let m: Value = match serde_json::from_str(&txt) {
-        Ok(v) => v,
-        Err(_) => {
+    let m: Value = match fs::read_to_string(&man)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+    {
+        Some(v) => v,
+        None => {
             println!("[manifest][FAIL] JSON 解析失败");
             return ExitCode::FAILURE;
         }
@@ -264,7 +263,7 @@ fn deploy_manifest(strict: bool) -> ExitCode {
         err = true;
     }
     let rollback = m.get("rollback").and_then(Value::as_str).unwrap_or("");
-    if !root.join(rollback).is_file() {
+    if !r.join(rollback).is_file() {
         println!("[manifest][FAIL] rollback 脚本不存在：{rollback}");
         err = true;
     }
@@ -306,15 +305,353 @@ fn deploy_manifest(strict: bool) -> ExitCode {
     }
 }
 
+// ---------- registry / blast（手写最小 TOML 子集解析：仅 [[component]] + 字符串/字符串数组） ----------
+#[derive(Default, Clone)]
+struct Comp {
+    name: String,
+    path: String,
+    entry: String,
+    depends_on: Vec<String>,
+    evidence: Vec<String>,
+    boundary: String,
+    decommission: String,
+}
+
+fn parse_scalar(v: &str) -> String {
+    v.trim().trim_matches('"').to_string()
+}
+
+fn parse_array(v: &str) -> Vec<String> {
+    let t = v.trim();
+    if t == "[]" {
+        return Vec::new();
+    }
+    let inner = t
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or("");
+    inner
+        .split(',')
+        .map(|x| x.trim().trim_matches('"').to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn parse_registry(path: &Path) -> Vec<Comp> {
+    let mut out: Vec<Comp> = Vec::new();
+    let mut cur: Option<Comp> = None;
+    for line in fs::read_to_string(path).unwrap_or_default().lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if l == "[[component]]" {
+            if let Some(c) = cur.take() {
+                out.push(c);
+            }
+            cur = Some(Comp::default());
+            continue;
+        }
+        let Some(c) = cur.as_mut() else { continue };
+        if let Some((k, v)) = l.split_once('=') {
+            match k.trim() {
+                "name" => c.name = parse_scalar(v),
+                "path" => c.path = parse_scalar(v),
+                "entry" => c.entry = parse_scalar(v),
+                "depends_on" => c.depends_on = parse_array(v),
+                "evidence" => c.evidence = parse_array(v),
+                "boundary" => c.boundary = parse_scalar(v),
+                "decommission" => c.decommission = parse_scalar(v),
+                _ => {}
+            }
+        }
+    }
+    if let Some(c) = cur.take() {
+        out.push(c);
+    }
+    out
+}
+
+fn registry_check() -> ExitCode {
+    let r = root();
+    let reg = parse_registry(&r.join("registry/components.toml"));
+    if reg.is_empty() {
+        println!("[registry][FAIL] registry/components.toml 无 component");
+        return ExitCode::FAILURE;
+    }
+    let ids: Vec<String> = reg.iter().map(|c| c.name.clone()).collect();
+    if ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+        println!("[registry][FAIL] 组件 id 重复");
+        return ExitCode::FAILURE;
+    }
+    let idset: HashSet<String> = ids.iter().cloned().collect();
+    let mut err = false;
+    for c in &reg {
+        for (k, val) in [
+            ("name", &c.name),
+            ("path", &c.path),
+            ("entry", &c.entry),
+            ("boundary", &c.boundary),
+            ("decommission", &c.decommission),
+        ] {
+            if val.trim().is_empty() {
+                println!("[registry][FAIL] {} 缺字段 {k}", c.name);
+                err = true;
+            }
+        }
+        if !r.join(&c.path).is_dir() {
+            println!("[registry][FAIL] {} path 不存在：{}", c.name, c.path);
+            err = true;
+        }
+        if !r.join(&c.entry).is_file() {
+            println!("[registry][FAIL] {} entry 不存在：{}", c.name, c.entry);
+            err = true;
+        }
+        for e in &c.evidence {
+            if !r.join(e).exists() {
+                println!("[registry][FAIL] {} evidence 不存在：{e}", c.name);
+                err = true;
+            }
+        }
+        for d in &c.depends_on {
+            if !idset.contains(d) {
+                println!("[registry][FAIL] {} 依赖未知组件：{d}", c.name);
+                err = true;
+            }
+        }
+    }
+    if !r.join("docs/PACKAGE_CONTRACT.md").is_file() {
+        println!("[registry][FAIL] 缺包契约模板 docs/PACKAGE_CONTRACT.md（25.2）");
+        err = true;
+    }
+    if err {
+        ExitCode::FAILURE
+    } else {
+        println!("[registry][ok] {} 组件 registry/包契约一致", reg.len());
+        ExitCode::SUCCESS
+    }
+}
+
+fn blast_radius() -> ExitCode {
+    let r = root();
+    let reg: HashSet<String> = parse_registry(&r.join("registry/components.toml"))
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    let br_path = r.join("proofs/blast_radius.json");
+    if !br_path.exists() {
+        println!("[blast][FAIL] 缺 proofs/blast_radius.json");
+        return ExitCode::FAILURE;
+    }
+    let v: Value = match fs::read_to_string(&br_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+    {
+        Some(v) => v,
+        None => {
+            println!("[blast][FAIL] JSON 解析失败");
+            return ExitCode::FAILURE;
+        }
+    };
+    let comps: Vec<Value> = v
+        .get("components")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let names: Vec<String> = comps
+        .iter()
+        .map(|c| {
+            c.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect();
+    if names.iter().collect::<HashSet<_>>().len() != names.len() {
+        println!("[blast][FAIL] 组件名重复");
+        return ExitCode::FAILURE;
+    }
+    let nset: HashSet<String> = names.iter().cloned().collect();
+    if nset != reg {
+        let miss: Vec<&String> = reg.difference(&nset).collect();
+        let extra: Vec<&String> = nset.difference(&reg).collect();
+        println!("[blast][FAIL] 与 registry 不一致：缺 {miss:?} 多 {extra:?}");
+        return ExitCode::FAILURE;
+    }
+    let mut err = false;
+    for c in &comps {
+        let name = c.get("name").and_then(Value::as_str).unwrap_or("?");
+        for k in ["can_break", "cannot_break"] {
+            let ok = c
+                .get(k)
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty());
+            if !ok {
+                println!("[blast][FAIL] {name} {k} 为空");
+                err = true;
+            }
+        }
+        if c.get("proof_boundary")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+        {
+            println!("[blast][FAIL] {name} 缺 proof_boundary");
+            err = true;
+        }
+        if let Some(links) = c.get("links").and_then(Value::as_array) {
+            for l in links.iter().filter_map(Value::as_str) {
+                if !r.join(l).exists() {
+                    println!("[blast][FAIL] {name} link 不存在：{l}");
+                    err = true;
+                }
+            }
+        }
+    }
+    if !r.join("docs/BLAST_RADIUS.md").is_file() {
+        println!("[blast][FAIL] 缺 docs/BLAST_RADIUS.md");
+        err = true;
+    }
+    if err {
+        ExitCode::FAILURE
+    } else {
+        println!(
+            "[blast][ok] {} 组件 blast radius 与 registry 一致",
+            comps.len()
+        );
+        ExitCode::SUCCESS
+    }
+}
+
+// ---------- provenance ----------
+fn sha_file(p: &Path) -> String {
+    let Ok(bytes) = fs::read(p) else {
+        return String::new();
+    };
+    let mut h = Sha256::new();
+    h.update(&bytes);
+    h.finalize().iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn provenance_build() -> Value {
+    let r = root();
+    let commit = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|_| "unknown".into());
+    let rustc = Command::new("rustc")
+        .arg("--version")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|_| "unknown".into());
+    let lean = fs::read_to_string(r.join("lean/lean-toolchain"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let receipt = fs::read_to_string(r.join("proofs/proof-receipt.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| {
+            v.get("source_hash")
+                .and_then(Value::as_str)
+                .map(String::from)
+        })
+        .unwrap_or_default();
+    json!({
+        "commit": commit,
+        "cargo_lock": sha_file(&r.join("Cargo.lock")),
+        "toolchain": { "rustc": rustc, "lean": lean },
+        "registry_digest": sha_file(&r.join("registry/components.toml")),
+        "receipt_source_hash": receipt,
+    })
+}
+
+fn provenance_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let prov = r.join("proofs/provenance.json");
+    let action = sub.first().map(String::as_str).unwrap_or("verify");
+    match action {
+        "write" => {
+            let _ = fs::create_dir_all(r.join("proofs"));
+            if let Ok(s) = serde_json::to_string_pretty(&provenance_build()) {
+                let _ = fs::write(&prov, format!("{s}\n"));
+            }
+            println!("[prov] wrote proofs/provenance.json");
+            ExitCode::SUCCESS
+        }
+        "bind" => {
+            let path = if sub.get(1).map(String::as_str) == Some("--artifact") {
+                sub.get(2).cloned()
+            } else {
+                sub.get(1).cloned()
+            };
+            let Some(path) = path else {
+                return ExitCode::from(2);
+            };
+            let art = PathBuf::from(&path);
+            if !art.exists() {
+                println!("[prov][FAIL] 产物不存在：{path}");
+                return ExitCode::FAILURE;
+            }
+            let mut old: Value = fs::read_to_string(&prov)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_else(provenance_build);
+            let sha = sha_file(&art);
+            if let Value::Object(o) = &mut old {
+                o.insert("artifact".into(), Value::String(path));
+                o.insert("artifact_sha256".into(), Value::String(sha.clone()));
+            }
+            if let Ok(s) = serde_json::to_string_pretty(&old) {
+                let _ = fs::write(&prov, format!("{s}\n"));
+            }
+            println!("[prov] bound artifact sha256={sha}");
+            ExitCode::SUCCESS
+        }
+        _ => {
+            if !prov.exists() {
+                println!("[prov][FAIL] 缺 proofs/provenance.json（先 write）");
+                return ExitCode::FAILURE;
+            }
+            let old: Value = fs::read_to_string(&prov)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or(Value::Null);
+            let new = provenance_build();
+            let keys = [
+                "cargo_lock",
+                "toolchain",
+                "registry_digest",
+                "receipt_source_hash",
+            ];
+            let stale: Vec<&str> = keys
+                .iter()
+                .copied()
+                .filter(|k| old.get(*k) != new.get(*k))
+                .collect();
+            if !stale.is_empty() {
+                println!("[prov][FAIL] provenance 陈旧（需重写）：{stale:?}");
+                return ExitCode::FAILURE;
+            }
+            println!("[prov][ok] provenance 与 lock/toolchain/registry/receipt 一致");
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("file-hygiene") => file_hygiene(),
         Some("promise-strength") => promise_strength(),
         Some("deploy-manifest") => deploy_manifest(args.iter().any(|a| a == "--reviewed")),
+        Some("registry-check") => registry_check(),
+        Some("blast-radius") => blast_radius(),
+        Some("provenance") => provenance_cmd(&args[2..]),
         _ => {
             eprintln!(
-                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed]"
+                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>]"
             );
             ExitCode::from(2)
         }
