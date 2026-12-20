@@ -22,6 +22,11 @@ pub fn redact(s: &str) -> String {
                     out.push('*');
                 }
                 out.push_str(&digits[n - 4..]);
+            } else if n == 15 {
+                // 15 位旧身份证：保留前 6 后 4，掩中间 5
+                out.push_str(&digits[..6]);
+                out.push_str("*****");
+                out.push_str(&digits[n - 4..]);
             } else if n == 11 && run[0] == '1' {
                 out.push_str(&digits[..3]);
                 out.push_str("****");
@@ -81,6 +86,13 @@ mod tests {
         let r = redact("export 110101199001011234 done");
         assert!(!r.contains("110101199001011234"));
         assert!(r.contains('*'));
+    }
+
+    #[test]
+    fn masks_legacy_id_15() {
+        let r = redact("legacy 110101900101123 done");
+        assert!(!r.contains("110101900101123"));
+        assert!(r.contains("110101*****1123"));
     }
 
     #[test]

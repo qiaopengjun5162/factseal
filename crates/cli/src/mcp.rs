@@ -19,6 +19,8 @@ enum J {
 
 /// 解析深度上限（防不可信 stdin 深层嵌套导致栈溢出）。
 const MAX_PARSE_DEPTH: usize = 128;
+/// 单条字符串长度上限（防不可信输入超长字符串耗尽内存）。
+const MAX_STR_LEN: usize = 1 << 20;
 
 struct P<'a> {
     b: &'a [u8],
@@ -84,6 +86,9 @@ impl<'a> P<'a> {
         self.i += 1;
         let mut bytes = Vec::new();
         while self.i < self.b.len() {
+            if bytes.len() > MAX_STR_LEN {
+                return None;
+            }
             let c = self.b[self.i];
             if c == b'"' {
                 self.i += 1;
