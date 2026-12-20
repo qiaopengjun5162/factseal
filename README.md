@@ -81,3 +81,14 @@ cargo run -p factseal-service --bin factseal-server   # :8099
 ## 诚实边界 / 威胁模型
 见 `docs/THREAT_MODEL.md`（TCB、never fail open、四类边界决策）与 `docs/DEV_PRINCIPLES.md`（复用/移植优先、前端纯壳）。
 核心只证"规则定好后实现忠实/执行无漏/代码健壮"，**不证规则合法**；单机封签防篡改不防伪造（生产用服务层签名+外部锚定）。
+
+## 可复用 Skill（从本工程提炼）
+
+路径：`.codeartsdoer/skills/<name>/`（均经 `quick_validate` 校验）。
+
+| Skill | 用途 |
+|---|---|
+| `single-source-gate` | 门禁单一事实源（gates.toml→gates.py），三处同源、coverage 负向对账、gates.lock 指纹锁 |
+| `ops-change-safety` | 改状态运维安全链：manifest/preflight/DRY/读回/certify-strict/monitor-canary（fail-closed） |
+| `proof-honesty` | 证明工程化诚实门禁：Expected/UNVERIFIED、gaps、无 sorry/公理、`#print axioms`、收据/provenance 绑定 |
+| `pure-shell-frontend` | 前端纯壳：CSP/SRI + 无业务算法静态断言（CI 能红） |
