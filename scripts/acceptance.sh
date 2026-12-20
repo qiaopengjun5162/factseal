@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.." || exit 2
 fail=0
 step() { echo "== $1 =="; }
 step "1. build";      cargo build --offline -q && echo ok || { echo FAIL; fail=$((fail+1)); }
-step "2. evidence(门禁)"; bash scripts/evidence.sh >/tmp/acc_ev.log 2>&1 && { grep -o '"required_all_pass": true' /tmp/acc_ev.log >/dev/null 2>&1 || true; echo ok; } || { echo FAIL; fail=$((fail+1)); }
+step "2. evidence(门禁)"; if bash scripts/evidence.sh >/tmp/acc_ev.log 2>&1 && grep -q '"required_all_pass": true' /tmp/acc_ev.log; then echo ok; else echo FAIL; fail=$((fail+1)); fi
 step "3. wasm 完整性";  bash scripts/integrity.sh >/dev/null 2>&1 && echo ok || { echo FAIL; fail=$((fail+1)); }
 step "4. 性能(100 次 /decide)"; bash scripts/bench_http.sh 100 2>&1 | tail -1
 step "5. 服务端冒烟"

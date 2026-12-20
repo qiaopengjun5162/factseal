@@ -49,7 +49,9 @@
   credential 模式缺授权文件拒绝启动（fail-closed）。
 - **封签与审计链**：版本化 SHA-256 封签、追加式链、篡改/截尾边界有测试与证明（`crates/evidence`）。
 - **前端纯壳**：业务判定只在 Rust/WASM/服务端；页面含 CSP，外部资源带 SRI（`web/pure_shell_check.mjs` 门禁）。
-- **供应链**：`gitleaks`、`cargo-deny` 门禁；依赖清单 `docs/SECURITY_DEPENDENCIES.md`。
+- **供应链**：`gitleaks`、`cargo-deny` 门禁（CI 与本地均可跑）；依赖清单 `docs/SECURITY_DEPENDENCIES.md`。
+  `.gitleaks.toml` 仅豁免**示例凭据/本地自签测试证书/平台临时文件**（均不入库），不掩盖真实 secret；
+  `deny.toml` 当前**无 advisory 豁免**（已修复项已移除 ignore）。
 - **不留明文秘密**：凭据只存摘要；日志不打印 secret。
 
 ## 安全审查记录

@@ -1,3 +1,4 @@
+#![cfg(feature = "pg")]
 //! PG 百万级审计链规模测试（默认 `#[ignore]`；用 scripts/bench_chain_pg.sh 触发，脚本负责建库/删库）。
 //!
 //! 运行：

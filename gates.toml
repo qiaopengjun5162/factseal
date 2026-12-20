@@ -102,7 +102,7 @@ required = false
 [[gate]]
 name = "gitleaks"
 desc = "密钥扫描（未安装则 SKIP；CI 另有 action 兜底）"
-cmd = "bash -c 'command -v gitleaks >/dev/null 2>&1 && gitleaks git --config .gitleaks.toml --redact || echo \"[skip] gitleaks 未安装\"'"
+cmd = "bash -c 'if ! command -v gitleaks >/dev/null 2>&1; then echo \"[skip] gitleaks 未安装\"; exit 0; fi; gitleaks git --config .gitleaks.toml --redact'"
 stage = "ci"
 scope = "all-files"
 required = true
@@ -110,7 +110,7 @@ required = true
 [[gate]]
 name = "cargo-deny"
 desc = "依赖/许可/advisory 审计（未安装则 SKIP；CI 另有 action 兜底）"
-cmd = "bash -c 'command -v cargo-deny >/dev/null 2>&1 && cargo deny check || echo \"[skip] cargo-deny 未安装\"'"
+cmd = "bash -c 'if ! command -v cargo-deny >/dev/null 2>&1; then echo \"[skip] cargo-deny 未安装\"; exit 0; fi; cargo deny check'"
 stage = "ci"
 scope = "all-files"
 required = false
@@ -127,7 +127,7 @@ slow = true
 [[gate]]
 name = "lean-build"
 desc = "Lean 规格与定理编译（慢；未安装则 SKIP）"
-cmd = "bash -c 'command -v lake >/dev/null 2>&1 && (cd lean && lake build) || echo \"[skip] lake 未安装\"'"
+cmd = "bash -c 'if ! command -v lake >/dev/null 2>&1; then echo \"[skip] lake 未安装\"; exit 0; fi; cd lean && lake build'"
 stage = "ci"
 scope = "all-files"
 required = false

@@ -9,4 +9,17 @@ paths = [
   '''web/pkg-node/.*''',
   '''target/.*''',
   '''.*\.wasm''',
+  # 本地自签测试证书（.gitignore 已忽略，不入库）
+  '''deploy/certs/.*''',
+  # 示例凭据：仅含 sha256 摘要，文档明确标注「仅本地联调」
+  '''deploy/credentials\.example\.json''',
+  '''deploy/capabilities\.example\.json''',
+  # 设计/规格文档中的 curl 示例
+  '''\.codeartsdoer/specs/.*''',
+  # 本地平台临时产物（.codeartsdoer/.gitignore 已忽略，不会入库）
+  '''\.codeartsdoer/temp/.*''',
+]
+regexes = [
+  # 示例 secret（文档/脚本注释均声明仅本地；真实 secret 仍会被扫出）
+  '''alice\.changeme''',
 ]

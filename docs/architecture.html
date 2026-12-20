@@ -1,92 +1,122 @@
-<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>鉴真 FactSeal · 架构全景</title>
 <style>
+:root{
+ --bg:#050506;--card:rgba(13,13,16,.62);--line:rgba(255,255,255,.08);--edge:rgba(255,255,255,.16);
+ --t1:rgba(237,237,239,.94);--t2:#A1A1AA;--t3:#8A8F98;
+ --indigo:#6366F1;--purple:#A855F7;--green:#3fb950;--red:#f0616d;--amber:#e3a53a;
+}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:#eef1f6;padding:24px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
-.canvas{width:1180px;background:#ffffff;border:1px solid #e2e6ee;border-radius:16px;padding:30px 34px 26px;box-shadow:0 8px 26px rgba(24,39,75,.10)}
-h1{font-size:24px;color:#12203a;letter-spacing:.5px}
-h1 .en{color:#6b7688;font-size:13px;font-weight:500;margin-left:10px}
-.sub{color:#8a93a6;font-size:13px;margin:6px 0 20px}
-.layer{position:relative;border-radius:12px;padding:16px 16px 14px;margin:0 0 2px;border:1px solid transparent}
-.layer .tag{position:absolute;top:-11px;left:16px;background:#fff;padding:1px 10px;border-radius:9px;font-size:12px;font-weight:700;border:1px solid}
-.acc{background:#f3f7ff;border-color:#cfe0ff}.acc .tag{color:#2563eb;border-color:#bcd3ff}
-.core{background:#f5fbf6;border-color:#cfe9d6}.core .tag{color:#15803d;border-color:#bfe3ca}
-.ev{background:#fbf7ff;border-color:#e2d5ff}.ev .tag{color:#7c3aed;border-color:#ddc9ff}
-.svc{background:#fff8f1;border-color:#fbe0c8}.svc .tag{color:#c2620b;border-color:#f6d6b8}
-.store{background:#f7f8fb;border-color:#e3e7f0}.store .tag{color:#475569;border-color:#d8dee9}
-.deploy{background:#f7f8fb;border-color:#e3e7f0}.deploy .tag{color:#475569;border-color:#d8dee9}
-.row{display:flex;gap:12px}
-.box{flex:1;background:#fff;border:1px solid #d9e0ec;border-radius:10px;padding:11px 12px;text-align:center;font-size:14px;font-weight:700;color:#1f2a44;box-shadow:0 1px 2px rgba(24,39,75,.04)}
-.box small{display:block;font-weight:500;color:#7b869c;font-size:11.5px;margin-top:3px}
-.box.k{background:#fff;border-color:#c9d6ea}
-.arrow{display:flex;align-items:center;justify-content:center;color:#8893a8;font-size:12.5px;padding:7px 0}
-.arrow b{color:#2563eb}
-.side{display:flex;gap:12px;margin:8px 0}
-.side .pill{flex:1;background:#f6f8fc;border:1px dashed #cdd7e6;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#41506b}
-.side .pill b{color:#12203a}
-.foot{margin-top:16px;padding-top:14px;border-top:1px solid #e6eaf2;color:#5f6b82;font-size:12.5px;line-height:1.7}
-.foot b{color:#12203a}
-</style></head><body>
-<div class="canvas" id="canvas">
-  <h1>鉴真 · 合规闸门 <span class="en">FactSeal Gate — AI 执行前的合规判定闸门</span></h1>
-  <div class="sub">AI 动手前先过闸门：违规当场拦截、合规放行、全程可复核留痕 · 一份判定核，三端同源同封签</div>
-
-  <div class="layer acc"><span class="tag">接入层 clients</span>
-    <div class="row">
-      <div class="box">CLI<small>本地判定 · 离线可用</small></div>
-      <div class="box">MCP<small>执行前钩子 · isError 拦截</small></div>
-      <div class="box">Web (WASM)<small>纯壳前端 · 判定在 WASM</small></div>
-      <div class="box">HTTP (REST)<small>服务端权威判定</small></div>
+html,body{background:var(--bg);color:var(--t1);font-family:"Inter","Geist","SF Pro Display",-apple-system,"PingFang SC","Segoe UI",sans-serif;letter-spacing:-.02em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{overflow-x:hidden;overflow-y:auto;min-height:100vh;position:relative}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:
+ radial-gradient(900px 520px at 50% -12%,rgba(99,102,241,.14),transparent 60%),
+ radial-gradient(700px 500px at 85% 18%,rgba(168,85,247,.09),transparent 55%),
+ radial-gradient(600px 500px at 10% 60%,rgba(99,102,241,.06),transparent 60%)}
+#bg{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.7}
+.grid{position:fixed;inset:-30%;z-index:0;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);background-size:52px 52px;transform:perspective(640px) rotateX(60deg);transform-origin:50% 100%;mask-image:radial-gradient(circle at 50% 40%,#000 0%,transparent 70%)}
+.wrap{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding:56px 18px 100px;min-height:100vh}
+header{text-align:center;margin-bottom:30px}
+header .kicker{font-size:11px;letter-spacing:.42em;color:var(--t3);text-transform:uppercase;margin-bottom:14px}
+header h1{font-size:34px;font-weight:650;letter-spacing:-.03em;color:var(--t1);line-height:1.1}
+header h1 .g{background:linear-gradient(90deg,#c7d2fe,#a5b4fc 40%,#d8b4fe);-webkit-background-clip:text;background-clip:text;color:transparent}
+header p{color:var(--t3);font-size:12.5px;letter-spacing:.02em;margin-top:12px}
+.anchors{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.anchors span{font-size:11.5px;color:#c3c8d4;border:1px solid var(--line);background:rgba(255,255,255,.03);padding:5px 13px;border-radius:999px}
+.scene{position:relative;width:min(1040px,96vw);perspective:1600px;transform-style:preserve-3d}
+.tilt{transform:rotateX(6deg) rotateY(-3deg);transform-style:preserve-3d;display:flex;flex-direction:column;gap:6px}
+.card{position:relative;overflow:hidden;transform-style:preserve-3d;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 22px;backdrop-filter:blur(20px) saturate(120%);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 1px 0 rgba(0,0,0,.5),0 24px 60px -28px rgba(0,0,0,.95);transition:transform .45s cubic-bezier(.16,1,.3,1),box-shadow .45s,border-color .45s;animation:fade .9s cubic-bezier(.16,1,.3,1) both}
+.card::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);opacity:.7}
+.card::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 32%,rgba(255,255,255,.055) 46%,transparent 60%);transform:translateX(-130%);animation:shimmer 8s ease-in-out infinite;pointer-events:none}
+.card:hover{transform:translateZ(22px);border-color:var(--edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 30px 70px -26px rgba(99,102,241,.3),0 0 0 1px rgba(99,102,241,.18)}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes shimmer{0%,55%{transform:translateX(-130%)}90%,100%{transform:translateX(130%)}}
+.row{display:grid;grid-template-columns:1fr 1.28fr;gap:14px}
+.lbl{font-size:11px;letter-spacing:.16em;color:var(--t3);text-transform:uppercase;margin-bottom:8px;font-weight:600}
+.title{font-size:18px;font-weight:600;color:var(--t1);letter-spacing:-.02em}
+.desc{font-size:13px;color:var(--t2);margin-top:8px;line-height:1.65;letter-spacing:-.01em}
+.flow{position:relative;width:1px;height:34px;align-self:center;background:linear-gradient(180deg,rgba(99,102,241,.05),rgba(168,85,247,.5),rgba(99,102,241,.05))}
+.flow i{position:absolute;left:50%;top:-6px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#c7b3ff;box-shadow:0 0 8px var(--purple),0 0 14px rgba(168,85,247,.7);opacity:0;animation:drop 1.8s linear infinite}
+.flow i:nth-child(2){animation-delay:.6s}.flow i:nth-child(3){animation-delay:1.2s}
+@keyframes drop{0%{top:-6px;opacity:0}18%{opacity:1}82%{opacity:1}100%{top:34px;opacity:0}}
+.core{text-align:center;padding:26px;border-color:rgba(99,102,241,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(99,102,241,.1),0 30px 90px -30px rgba(99,102,241,.55),0 0 120px -40px rgba(168,85,247,.4);animation:fade .9s cubic-bezier(.16,1,.3,1) both,breathe 5.5s ease-in-out infinite}
+@keyframes breathe{0%,100%{box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(99,102,241,.1),0 30px 90px -30px rgba(99,102,241,.5),0 0 120px -40px rgba(168,85,247,.34)}50%{box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 0 0 1px rgba(99,102,241,.16),0 34px 100px -30px rgba(99,102,241,.66),0 0 140px -40px rgba(168,85,247,.52)}}
+.orb{width:66px;height:66px;border-radius:50%;margin:0 auto 14px;position:relative;background:radial-gradient(circle at 50% 38%,#e6e9ff,#818cf8 38%,#312e81 66%,transparent 72%);box-shadow:0 0 30px rgba(129,140,248,.7),0 0 70px rgba(99,102,241,.35)}
+.orb::before{content:"";position:absolute;inset:-9px;border-radius:50%;background:conic-gradient(from 0deg,transparent,#6366F1,transparent 38%,#A855F7,transparent 68%);animation:spin 4s linear infinite;filter:blur(3px);z-index:-1;opacity:.75}
+.orb::after{content:"";position:absolute;inset:-16px;border-radius:50%;border:1px solid rgba(129,140,248,.4);animation:ring 3s ease-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes ring{0%{transform:scale(.82);opacity:.8}100%{transform:scale(1.5);opacity:0}}
+.chips{display:flex;justify-content:center;gap:10px;margin-top:16px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;letter-spacing:.01em;padding:7px 13px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.025);color:#d5d9e3}
+.chip b{width:7px;height:7px;border-radius:50%}
+.chip.a b{background:var(--green);box-shadow:0 0 10px var(--green)} .chip.b b{background:var(--red);box-shadow:0 0 10px var(--red)} .chip.r b{background:var(--amber);box-shadow:0 0 10px var(--amber)}
+.unbypass{margin-top:16px;font-size:12px;color:var(--t3);border-top:1px solid var(--line);padding-top:12px}
+.unbypass b{color:#c7d2fe;font-weight:600}
+.ends{display:flex;gap:12px;flex-wrap:wrap;margin-top:2px}
+.end{flex:1;min-width:150px;text-align:center;padding:14px;border-radius:12px;background:rgba(255,255,255,.02);border:1px solid var(--line)}
+.end .t{font-weight:600;font-size:15.5px;color:var(--t1)}.end .s{font-size:11.5px;color:var(--t3);margin-top:5px}
+.verify{text-align:center;border-color:rgba(168,85,247,.24)}
+.verify .big{font-size:15px;font-weight:600;letter-spacing:-.01em;background:linear-gradient(90deg,#c4b5fd,#a5b4fc);-webkit-background-clip:text;background-clip:text;color:transparent}
+.badge{display:inline-block;margin-top:12px;font-family:"SF Mono",Consolas,monospace;font-size:12.5px;color:#a7f3d0;background:rgba(63,185,80,.06);border:1px solid rgba(63,185,80,.35);padding:6px 14px;border-radius:8px;box-shadow:0 0 18px rgba(63,185,80,.22)}
+footer{position:relative;z-index:2;text-align:center;color:#5b606c;font-size:11.5px;letter-spacing:.06em;padding:30px 0 34px}
+@media(max-width:720px){.row{grid-template-columns:1fr}.end{min-width:120px}header h1{font-size:24px}.title{font-size:16px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.card::after{display:none}}
+</style></head>
+<body>
+<canvas id="bg"></canvas><div class="grid"></div>
+<div class="wrap">
+  <header>
+    <div class="kicker">Compliance Gate · Architecture</div>
+    <h1>鉴真 · <span class="g">FactSeal</span></h1>
+    <p>AI 执行前的合规闸门 —— 从事后补救，到事中拦截</p>
+    <div class="anchors"><span>风险识别</span><span>处置</span><span>合规审查</span><span>事中拦截</span></div>
+  </header>
+  <div class="scene"><div class="tilt">
+    <div class="card" style="transform:translateZ(14px);animation-delay:.05s"><div class="lbl">Input Layer</div><div class="title">AI / Agent · 发起操作</div><div class="desc">退款 · 数据导出 · 删库 · 设备指令 —— 每一个「动手」前，先过闸门。</div></div>
+    <div class="flow"><i></i><i></i><i></i></div>
+    <div class="card core" style="transform:translateZ(40px);animation-delay:.18s">
+      <div class="orb"></div>
+      <div class="lbl" style="letter-spacing:.3em">Judgement Kernel · core</div>
+      <div class="title">合规闸门内核</div>
+      <div class="desc">确定性判定 · fail-closed · 拦截优先</div>
+      <div class="chips"><span class="chip a"><b></b>ALLOW 放行</span><span class="chip b"><b></b>BLOCK 拦截</span><span class="chip r"><b></b>REVIEW 待复核</span></div>
+      <div class="unbypass">不可绕过：<b>PreToolUse 钩子</b> · <b>一次性 allow ticket</b> · <b>绕过留痕</b></div>
     </div>
-  </div>
-  <div class="arrow">↓ <b>同源调用</b>（同一份 core 编成 CLI / MCP / WASM / 服务端）</div>
-
-  <div class="layer core"><span class="tag">判定核 core · 零依赖纯函数</span>
+    <div class="flow"><i></i><i></i><i></i></div>
     <div class="row">
-      <div class="box k">三态判定<small>allow / block / review（fail-closed）</small></div>
-      <div class="box k">护栏<small>guard-cmd / flow / file</small></div>
-      <div class="box k">策略<small>policy / 上限 / 白名单</small></div>
+      <div class="card" style="transform:translateZ(24px);animation-delay:.3s"><div class="lbl">Policy Layer</div><div class="title">策略层</div><div class="desc">阈值 / 白名单 · 可被形式化规约表达</div></div>
+      <div class="card" style="transform:translateZ(24px);animation-delay:.36s"><div class="lbl">Evidence Layer</div><div class="title">证据层</div><div class="desc">SHA-256 封签 · 追加式审计链 · 可逐环复核</div></div>
     </div>
-  </div>
-  <div class="arrow">↓ <b>生成</b></div>
-
-  <div class="layer ev"><span class="tag">证据层 evidence</span>
-    <div class="row">
-      <div class="box">封签<small>SHA-256 · canonical 字节单射</small></div>
-      <div class="box">审计链<small>prev_seal 哈希链 · 防篡改</small></div>
-      <div class="box">收据<small>已机械验证/依赖假设/不覆盖</small></div>
+    <div class="flow"><i></i><i></i><i></i></div>
+    <div class="card" style="transform:translateZ(18px);animation-delay:.48s">
+      <div class="lbl">One Core · Three Targets（同构，一份 Rust 内核）</div>
+      <div class="ends">
+        <div class="end"><div class="t">CLI</div><div class="s">调试 / 本地判定</div></div>
+        <div class="end"><div class="t">MCP 执行前钩子</div><div class="s">强制拦截 · 不问即拦</div></div>
+        <div class="end"><div class="t">Web · WASM</div><div class="s">浏览器当场重算封签</div></div>
+      </div>
     </div>
-  </div>
-
-  <div class="side">
-    <div class="pill"><b>验证网：</b>Kani 有界证明 + Lean 独立规格 50 组穷举对账 + <b>proof-honesty</b> 反注水门禁</div>
-    <div class="pill"><b>门禁工程：</b>gates.toml → factseal-xtask（单一事实源，pre-commit / CI 三处同源）</div>
-  </div>
-
-  <div class="layer svc"><span class="tag">服务层 service</span>
-    <div class="row">
-      <div class="box">axum HTTP<small>:8099 · 超时/限流/熔断</small></div>
-      <div class="box">认证<small>ReBAC 多租户 · 凭据摘要</small></div>
-      <div class="box">存储<small>SQLite / PostgreSQL</small></div>
-      <div class="box">Ed25519<small>证据签名 · 链锚定</small></div>
+    <div class="flow"><i></i><i></i><i></i></div>
+    <div class="card verify" style="transform:translateZ(28px);animation-delay:.6s">
+      <div class="lbl">Formal Verification · 双层互补</div>
+      <div class="big">Lean 独立规格 + 穷举对账　｜　Kani 有界模型检查</div>
+      <div class="desc">只证「规则由人定好后，实现对规格忠实、执行无漏/无矛盾/代码健壮」——不证规则本身是否合法。</div>
+      <div class="badge">✓ Proof passed, no counterexample</div>
     </div>
-  </div>
-  <div class="arrow">↓ <b>持久化</b></div>
-
-  <div class="layer store"><span class="tag">存储 storage</span>
-    <div class="row">
-      <div class="box">PostgreSQL<small>事务 + advisory lock（多实例）</small></div>
-      <div class="box">SQLite<small>单机 / 演示</small></div>
-    </div>
-  </div>
-
-  <div class="layer deploy"><span class="tag">部署 deploy</span>
-    <div class="row">
-      <div class="box">nginx<small>TLS 1.3 · limit_req / limit_conn</small></div>
-      <div class="box">docker-compose<small>server / pg / nginx</small></div>
-      <div class="box">可观测<small>/healthz /readyz /metrics</small></div>
-    </div>
-  </div>
-
-  <div class="foot"><b>三端一致：</b>CLI / MCP / Web(WASM) 同判定、同封签，可逐字节对拍；<b>诚实边界：</b>形式化只保证「规则定好后实现忠实、执行无漏、代码健壮」，不证规则本身合法（归合规官/法务）。</div>
+  </div></div>
+  <footer>Paxon Qiao · github.com/qiaopengjun5162</footer>
 </div>
+<script>
+const c=document.getElementById('bg'),x=c.getContext('2d');
+function fit(){c.width=innerWidth;c.height=innerHeight}fit();addEventListener('resize',fit);
+const N=54,ps=[...Array(N)].map(()=>({x:Math.random()*innerWidth,y:Math.random()*innerHeight,r:Math.random()*1.3+.3,vx:(Math.random()-.5)*.2,vy:(Math.random()-.5)*.2,h:Math.random()<.5?232:270}));
+const LINK=11000,rm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function loop(){x.clearRect(0,0,c.width,c.height);
+ for(const p of ps){if(!rm){p.x+=p.vx;p.y+=p.vy;if(p.x<0||p.x>c.width)p.vx*=-1;if(p.y<0||p.y>c.height)p.vy*=-1;}
+  x.beginPath();x.arc(p.x,p.y,p.r,0,7);x.fillStyle=`hsla(${p.h},80%,78%,.55)`;x.shadowBlur=7;x.shadowColor=`hsla(${p.h},80%,78%,.8)`;x.fill();}
+ for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){const a=ps[i],b=ps[j],dx=a.x-b.x,dy=a.y-b.y,d=dx*dx+dy*dy;if(d<LINK){x.strokeStyle=`rgba(150,160,255,${(1-d/LINK)*.07})`;x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke();}}
+ if(!rm)requestAnimationFrame(loop)}loop();
+</script>
 </body></html>

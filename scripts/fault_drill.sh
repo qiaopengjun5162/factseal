@@ -19,16 +19,21 @@ fail=0
     fail=$((fail + 1))
   fi
 
-  echo "[Drill B] 启动 fail-closed：生产 postgres 不可用（默认未编 pg）→ 进程非零退出，绝不放行"
-  cargo build -q -p factseal-service --bin factseal-server >/tmp/fd_b_build.log 2>&1
-  FACTSEAL_STORAGE=postgres timeout 5 ./target/debug/factseal-server >/tmp/fd_b.log 2>&1
-  code=$?
-  if [ "$code" -ne 0 ] && [ "$code" -ne 124 ]; then
-    echo "  RESULT: PASS（exit=$code，拒绝启动，无降级放行）"
-    pass=$((pass + 1))
-  else
-    echo "  RESULT: FAIL（exit=$code；124=超时未退出、0=错误放行）"
+  echo "[Drill B] 启动 fail-closed：已编 pg 但 PostgreSQL 不可连 → 进程非零退出，绝不放行"
+  if ! cargo build -q -p factseal-service --features pg --bin factseal-server >/tmp/fd_b_build.log 2>&1; then
+    echo "  RESULT: FAIL（构建失败，无法验证；见 /tmp/fd_b_build.log）"
     fail=$((fail + 1))
+  else
+    FACTSEAL_STORAGE=postgres DATABASE_URL='postgres://postgres@127.0.0.1:65432/nope' \
+      timeout 20 ./target/debug/factseal-server >/tmp/fd_b.log 2>&1
+    code=$?
+    if [ "$code" -ne 0 ] && [ "$code" -ne 124 ]; then
+      echo "  RESULT: PASS（exit=$code，拒绝启动，无降级放行）"
+      pass=$((pass + 1))
+    else
+      echo "  RESULT: FAIL（exit=$code；124=超时未退出、0=错误放行）"
+      fail=$((fail + 1))
+    fi
   fi
 
   echo "=== 汇总：pass=$pass fail=$fail（期望 fail=0，无放行泄漏） ==="
