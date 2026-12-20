@@ -1919,6 +1919,158 @@ fn evidence_receipt_cmd(sub: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+const ALLOWED_CORE: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
+
+fn py_set(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|s| format!("'{s}'"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// 定理级公理依赖审计（等价 scripts/axiom_audit.py）：lake env lean 跑 #print axioms，依赖 ⊆ 白名单。
+fn axiom_audit_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let lean = r.join("lean");
+    let gs = lean.join("GateSpec.lean");
+    let text = fs::read_to_string(&gs).unwrap_or_default();
+    let mut names: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let l = line.trim_start();
+        if let Some(rest) = l.strip_prefix("theorem ") {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    let mut allowed: std::collections::BTreeSet<String> =
+        ALLOWED_CORE.iter().map(|s| s.to_string()).collect();
+    let man = read_json_rel(&r, "proof-manifest.json");
+    for k in ["allowed_core_axioms", "allowed_axioms"] {
+        if let Some(a) = man.get(k).and_then(Value::as_array) {
+            for x in a.iter().filter_map(Value::as_str) {
+                allowed.insert(x.to_string());
+            }
+        }
+    }
+    if sub.iter().any(|s| s == "--selftest") {
+        let bad: Vec<String> = ["propext", "sorryAx"]
+            .iter()
+            .filter(|x| !allowed.contains(**x))
+            .map(|x| x.to_string())
+            .collect();
+        if !bad.is_empty() {
+            println!(
+                "[selftest][ok] 检出白名单外公理 [{}] → 门禁会红",
+                py_set(&bad)
+            );
+            return ExitCode::SUCCESS;
+        }
+        println!("[selftest][FAIL] 白名单异常，无法演示");
+        return ExitCode::FAILURE;
+    }
+    let has_lake = Command::new("sh")
+        .args(["-c", "command -v lake"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !has_lake {
+        println!("[axiom][skip] lake 未安装，跳过 #print axioms 审计（与 lean-build 门禁一致）");
+        return ExitCode::SUCCESS;
+    }
+    if names.is_empty() {
+        println!("[axiom][FAIL] GateSpec.lean 未发现 theorem");
+        return ExitCode::FAILURE;
+    }
+    let mut body = String::from("import GateSpec\n");
+    for n in &names {
+        body.push_str(&format!("#print axioms FactSeal.Gate.{n}\n"));
+    }
+    let tmp = lean.join("__AxiomAudit.lean");
+    if fs::write(&tmp, &body).is_err() {
+        println!("[axiom][FAIL] 写临时文件失败");
+        return ExitCode::FAILURE;
+    }
+    let out = Command::new("lake")
+        .args(["env", "lean", tmp.to_string_lossy().as_ref()])
+        .current_dir(&lean)
+        .output();
+    let _ = fs::remove_file(&tmp);
+    let stdout = match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
+        Ok(_) => {
+            println!("[axiom][FAIL] lake env lean 运行失败");
+            return ExitCode::FAILURE;
+        }
+        Err(e) => {
+            println!("[axiom][FAIL] 运行 lake 失败: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut axioms_of: HashMap<String, HashSet<String>> = HashMap::new();
+    for line in stdout.lines() {
+        if let Some(rest) = line.strip_prefix('\'') {
+            if let Some(endq) = rest.find('\'') {
+                let full = &rest[..endq];
+                let short = full.rsplit('.').next().unwrap_or(full).to_string();
+                if let Some(pos) = rest.find("depends on axioms:") {
+                    let after = &rest[pos + "depends on axioms:".len()..];
+                    if let (Some(lb), Some(rb)) = (after.find('['), after.find(']')) {
+                        let inner = &after[lb + 1..rb];
+                        let set: HashSet<String> = inner
+                            .split(',')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        axioms_of.insert(short, set);
+                    }
+                } else if rest.contains("does not depend on any axioms") {
+                    axioms_of.insert(short, HashSet::new());
+                }
+            }
+        }
+    }
+    let mut err = false;
+    for n in &names {
+        match axioms_of.get(n) {
+            None => {
+                println!("[axiom][FAIL] 定理 {n} 未产出公理审计结果");
+                err = true;
+            }
+            Some(set) => {
+                let mut bad: Vec<String> = set
+                    .iter()
+                    .filter(|a| !allowed.contains(*a))
+                    .cloned()
+                    .collect();
+                bad.sort();
+                if !bad.is_empty() {
+                    println!(
+                        "[axiom][FAIL] 定理 {n} 依赖白名单外公理：[{}]",
+                        py_set(&bad)
+                    );
+                    err = true;
+                }
+            }
+        }
+    }
+    if err {
+        return ExitCode::FAILURE;
+    }
+    let al: Vec<String> = allowed.iter().cloned().collect();
+    println!(
+        "[axiom][ok] {} 定理公理依赖均 ⊆ [{}]",
+        names.len(),
+        py_set(&al)
+    );
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1938,6 +2090,7 @@ fn main() -> ExitCode {
         Some("proof-receipt") => proof_receipt_cmd(&args[2..]),
         Some("progress") => progress_cmd(&args[2..]),
         Some("evidence-receipt") => evidence_receipt_cmd(&args[2..]),
+        Some("axiom-audit") => axiom_audit_cmd(&args[2..]),
         _ => {
             eprintln!(
                 "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"
