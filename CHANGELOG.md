@@ -5,6 +5,15 @@
 ## [Unreleased]
 ### Added
 - 生产交付文档补齐：LICENSE、CHANGELOG、QUICKSTART、TROUBLESHOOTING、PERFORMANCE、API、OPERATIONS、MILESTONES。
+- Capability 细粒度授权（主体×对象×读/建议/改 + 金额上限；交集防提权；P28/T18）。
+- 工程工具全 Rust（scripts/*.py 归零）；`xtask` 新增 proof-check/md2docx/axiom-scan/kani-harnesses。
+- 容器端到端实测（nginx TLS、SQLite/PG、探针免凭据、身份头剥离）与并发达标数据。
+- 依赖治理：拆 `sqlx-core+sqlx-postgres`、`rusqlite 0.44`，`cargo audit` 0 项。
+
+### Changed
+- Lean 规格补负金额语义：新增全称定理 `negative_amount_reviews`（P6），其余 allow/block 定理加「非负金额」前提；
+  parity 扩域到 **80 组**（含负金额），对账与 `rule_parity` 全过。
+- README 证明台账、docx 与提交说明同步 80 组。
 
 ## [0.1.0] - 2026-12-20
 ### Added

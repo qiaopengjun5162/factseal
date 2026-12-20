@@ -23,7 +23,7 @@ AI 执行敏感操作前，先过一道**用形式化证明过的合规/安全�
 - **P3 CI**：`.github/workflows/ci.yml` 每次 push/PR 跑门禁（防假绿）；`just ci` 本地对齐
 
 ## 三层验证网
-测试(`nextest`，含参考模型差分对账与证据链属性测试) · Kani(`scripts/kani.sh` 逐条隔离运行 12 条 harness，结果留档 `proofs/kani_results.tsv`) · Lean(`lean/GateSpec` 一般定理 + `Parity` 50 组合穷举对账，`lake build`/`lake exe parity`)。
+测试(`nextest`，含参考模型差分对账与证据链属性测试) · Kani(`scripts/kani.sh` 逐条隔离运行 12 条 harness，结果留档 `proofs/kani_results.tsv`) · Lean(`lean/GateSpec` 一般定理 + `Parity` 80 组合穷举对账，`lake build`/`lake exe parity`)。
 另设**反注水门禁** `just proof-honesty`：承诺 ↔ 证据 ↔ 源码三方核对（`proofs/promises.tsv` + `proofs/ledger.tsv`），没有真实证据的「已证明」过不了门禁。
 
 > 完整的用户承诺与证明台账（27 条承诺 / 57 条证据，自动生成）见默认英文版 [`README.md`](README.md) 的「用户承诺与证明台账」小节，以及 [`docs/PROMISES.md`](docs/PROMISES.md)。该台账由脚本从 `proofs/*.tsv` 生成，此处不重复以免双份维护。

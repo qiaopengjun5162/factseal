@@ -172,7 +172,7 @@
     }
   ],
   "release": {
-    "done": 15,
+    "done": 16,
     "items": [
       {
         "done": true,
@@ -231,8 +231,8 @@
         "name": "workflow `run_id` 绑定 steps 指纹（同 run_id 换 steps → 409，SQLite/PG 双后端；HTTP 实测）"
       },
       {
-        "done": false,
-        "name": "Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）"
+        "done": true,
+        "name": "Lean 负金额语义对齐（`negative_amount_reviews` 全称定理；parity 扩到 80 组含负金额；rule_parity 全过）"
       },
       {
         "done": false,
@@ -247,7 +247,7 @@
         "name": "第三方等保测评（授权范围）复测通过"
       }
     ],
-    "pct": 83.3,
+    "pct": 88.9,
     "total": 18
   },
   "released": false,
@@ -256,5 +256,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 14:57"
+  "updated_at": "2026-12-20 15:07"
 }

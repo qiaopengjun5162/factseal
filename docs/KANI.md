@@ -71,7 +71,7 @@ percolator 不做一个巨型「证明整个引擎」，而是分解为函数契
 
 - **Kani 证（PROVED · kernel）**：纯判定内核的全称性质（上表 12 条）。
 - **Lean 证（PROVED · spec/kernel）**：`lean/GateSpec.lean` 独立规格（不引 Rust）+ 7 条一般定理
-  （`refund_over_cap_blocks` 等全称命题）+ 4 条非空洞见证（`demo_*`），并由 `Parity` 穷举 50 组合
+  （`refund_over_cap_blocks` 等全称命题）+ 4 条非空洞见证（`demo_*`），并由 `Parity` 穷举 80 组合
   与 Rust 逐行对账（`rule_parity.rs`）。
 - **参考模型差分（TESTED）**：`crates/core/tests/reference_model.rs` 用第二实现照规格重写，
   边界域穷举（400 组合）+ 固定种子 fuzz 30,000 次 + 策略白名单 2^5 全子集，兜住「没上 Kani 的语义漂移」。

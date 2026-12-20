@@ -13,7 +13,7 @@
 ## 第二段 · 功能与价值演示（约 2–3 分钟）
 1. `factseal demo`：ALLOW 退款 5000 / BLOCK 退款 50000（超上限）/ BLOCK 导出含 PII / REVIEW 未知操作；末尾审计链「封签相连、校验 OK」。
    口播：「AI 说的不算，执行前就被拦下来。」
-2. `factseal proof`：Lean 对账 PASS 50 组（+ 有网机器补 Kani 存档后「Proof passed, no counterexample」）。
+2. `factseal proof`：Lean 对账 PASS 80 组（+ 有网机器补 Kani 存档后「Proof passed, no counterexample」）。
    口播：「它不是跑几个用例，判断逻辑被数学证明过：规格与实现逐条一致、改一处就红。」
 3. 浏览器 Web 拦截台（`python3 -m http.server 8791 --directory www` 后开 http://localhost:8791）：
    依次点四个预设 → 红/绿/黄大卡片 + 命中原因 + SHA-256 封签当场重算。口播：「打开就能看，断网可用。」

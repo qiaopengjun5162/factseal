@@ -35,16 +35,19 @@ def authorized : OpType → Bool
   | .deviceCmd => true
   | .other => false
 
-/-- 判定规格：block 优先于 review 优先于 allow。
-    用模式匹配写成「按操作类型分派」，语义与原 `if` 链逐例等价（Parity 穷举对账守等价）。
+/-- 判定规格：负金额 fail-closed 为 review（优先于一切操作类型）；
+    其余按操作类型分派，block 优先于 review 优先于 allow。
+    与 Rust `decide_with_cap_code` 对齐（`amount_cents < 0 -> 2`）。
     好处：一般定理可直接按构造子化简，不依赖 derived `BEq` 的化简细节。 -/
 def decide (op : Op) : Verdict :=
-  match op.opType with
-  | .refund => if op.amountCents > refundCapCents then .block "refund over cap" else .allow
-  | .export => if op.containsPii then .block "pii export" else .allow
-  | .dbDelete => .allow
-  | .deviceCmd => .allow
-  | .other => .review "unauthorized op"
+  if op.amountCents < 0 then .review "negative amount"
+  else
+    match op.opType with
+    | .refund => if op.amountCents > refundCapCents then .block "refund over cap" else .allow
+    | .export => if op.containsPii then .block "pii export" else .allow
+    | .dbDelete => .allow
+    | .deviceCmd => .allow
+    | .other => .review "unauthorized op"
 
 -- 具体实例（by decide 判定）：5 万拦、5 千放、PII 导出拦、未知操作复核
 theorem demo_50k_blocks :
@@ -63,47 +66,72 @@ theorem demo_unknown_reviews :
 -- 一般定理（→ 对应 roles/promises 里的「用户承诺」；不再只是点样例）
 -- 借鉴 aeyakovenko/percolator-antt 的「用户承诺」写法：每条承诺是一个全称命题，
 -- 并由 Parity + rule_parity.rs 与 Rust 实现逐组合对账。
--- 规格域：金额为任意整数；负金额的 fail-closed 由 Rust 门面层 `decide_with_cap` 负责
--- （见 crates/core/tests/proofs_gate.rs 的 Kani 证明）。
+-- 规格域：金额为非负整数（`0 ≤ amount`）；负金额一律 review（见 negative_amount_reviews），
+-- 与 Rust 门面 `decide_with_cap` 及内核 `decide_with_cap_code` 对齐。
 -- ============================================================
 
 /-- 承诺 P1：退款金额高于上限，必拦截（与 PII 标记无关）。 -/
 theorem refund_over_cap_blocks (amount : Int) (pii : Bool)
     (h : amount > refundCapCents) :
     decide ⟨.refund, amount, pii⟩ = .block "refund over cap" := by
-  simp [decide, h]
+  have hcap : 0 ≤ refundCapCents := by decide
+  have hn : ¬ amount < 0 := by omega
+  unfold decide
+  rw [if_neg hn, if_pos h]
 
-/-- 承诺 P1 的补：退款金额不超过上限，必放行（与 PII 标记无关）。 -/
+/-- 承诺 P1 的补：退款金额（非负）不超过上限，必放行（与 PII 标记无关）。 -/
 theorem refund_within_cap_allows (amount : Int) (pii : Bool)
-    (h : amount ≤ refundCapCents) :
+    (h0 : 0 ≤ amount) (h : amount ≤ refundCapCents) :
     decide ⟨.refund, amount, pii⟩ = .allow := by
+  have hn : ¬ amount < 0 := by omega
   have hnot : ¬ amount > refundCapCents := by omega
-  simp [decide, hnot]
+  unfold decide
+  rw [if_neg hn, if_neg hnot]
 
-/-- 承诺 P2：导出含 PII，必拦截（与金额无关）。 -/
-theorem pii_export_blocks (amount : Int) :
+/-- 承诺 P6：负金额（畸形输入）一律 review（fail-closed，绝不默认放行）。 -/
+theorem negative_amount_reviews (t : OpType) (amount : Int) (pii : Bool)
+    (h : amount < 0) :
+    decide ⟨t, amount, pii⟩ = .review "negative amount" := by
+  unfold decide
+  rw [if_pos h]
+
+/-- 承诺 P2：导出含 PII，必拦截（非负金额；负金额已由 P6 覆盖）。 -/
+theorem pii_export_blocks (amount : Int) (h0 : 0 ≤ amount) :
     decide ⟨.export, amount, true⟩ = .block "pii export" := by
-  simp [decide]
+  have hn : ¬ amount < 0 := by omega
+  unfold decide
+  rw [if_neg hn]
+  simp
 
-/-- 承诺 P2 的补：导出不含 PII，必放行（与金额无关）。 -/
-theorem clean_export_allows (amount : Int) :
+/-- 承诺 P2 的补：导出不含 PII，必放行（非负金额）。 -/
+theorem clean_export_allows (amount : Int) (h0 : 0 ≤ amount) :
     decide ⟨.export, amount, false⟩ = .allow := by
-  simp [decide]
+  have hn : ¬ amount < 0 := by omega
+  unfold decide
+  rw [if_neg hn]
+  simp
 
-/-- 承诺 P3：未授权操作类型（other）必转人工复核（与金额/PII 无关）。 -/
-theorem other_requires_review (amount : Int) (pii : Bool) :
+/-- 承诺 P3：未授权操作类型（other）必转人工复核（非负金额）。 -/
+theorem other_requires_review (amount : Int) (pii : Bool) (h0 : 0 ≤ amount) :
     decide ⟨.other, amount, pii⟩ = .review "unauthorized op" := by
-  simp [decide]
+  have hn : ¬ amount < 0 := by omega
+  unfold decide
+  rw [if_neg hn]
 
-/-- 授权白名单内的 dbDelete 必放行。 -/
-theorem db_delete_allows (amount : Int) (pii : Bool) :
+/-- 授权白名单内的 dbDelete 必放行（非负金额）。 -/
+theorem db_delete_allows (amount : Int) (pii : Bool) (h0 : 0 ≤ amount) :
     decide ⟨.dbDelete, amount, pii⟩ = .allow := by
-  simp [decide]
+  have hn : ¬ amount < 0 := by omega
+  unfold decide
+  rw [if_neg hn]
 
-/-- 授权白名单内的 deviceCmd 必放行。 -/
-theorem device_cmd_allows (amount : Int) (pii : Bool) :
+/-- 授权白名单内的 deviceCmd 必放行（非负金额）。 -/
+theorem device_cmd_allows (amount : Int) (pii : Bool) (h0 : 0 ≤ amount) :
     decide ⟨.deviceCmd, amount, pii⟩ = .allow := by
-  simp [decide]
+  have hn : ¬ amount < 0 := by omega
+  unfold decide
+  rw [if_neg hn]
+
 
 
 -- ============================================================

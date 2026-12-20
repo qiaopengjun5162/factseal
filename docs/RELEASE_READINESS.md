@@ -21,7 +21,7 @@
 - [x] libsqlite3 CVE 依赖治理（拆 `sqlx-core+sqlx-postgres` 移除 sqlx-sqlite；`rusqlite 0.44`→libsqlite3-sys 0.41；`cargo audit` 0 项）
 - [x] Capability 细粒度授权（主体×对象×read<suggest<modify + 金额上限；交集防提权；credential 缺配置拒启；P28/T18）
 - [x] workflow `run_id` 绑定 steps 指纹（同 run_id 换 steps → 409，SQLite/PG 双后端；HTTP 实测）
-- [ ] Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）
+- [x] Lean 负金额语义对齐（`negative_amount_reviews` 全称定理；parity 扩到 80 组含负金额；rule_parity 全过）
 - [ ] 部署方加固：HIDS/WAF/强口令/集中日志（**移交部署方**，需在部署验收单确认）
 - [x] 文档收尾：`SECURITY.md`（披露/范围/边界）/ `ARCHITECTURE.md` / `VERSIONING.md` / `COMPETITIVE.md` 实测基准
 - [ ] 第三方等保测评（授权范围）复测通过

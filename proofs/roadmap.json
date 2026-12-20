@@ -1,50 +1,50 @@
 {
   "evidence_counts": {
+    "gate": 8,
     "kani": 20,
-    "lean": 11,
+    "lean": 12,
     "parity": 1,
-    "test": 17,
-    "gate": 8
+    "test": 18
   },
-  "total_evidence": 57,
-  "kani_pass": 20,
   "gaps": 4,
+  "kani_pass": 20,
   "layers": [
     {
       "layer": "L0",
       "name": "独立规格（Lean）",
-      "quantification": "forall_inputs",
-      "per": "per_proof"
+      "per": "per_proof",
+      "quantification": "forall_inputs"
     },
     {
       "layer": "L1",
       "name": "穷举对账（Spec ↔ 实现 判定一致）",
-      "quantification": "exhaustive_domain",
-      "per": "per_build"
+      "per": "per_build",
+      "quantification": "exhaustive_domain"
     },
     {
       "layer": "L2",
       "name": "决策内核 core::decide",
-      "quantification": "bounded_model",
-      "per": "per_build"
+      "per": "per_build",
+      "quantification": "bounded_model"
     },
     {
       "layer": "L3",
       "name": "门面 canonical_op / 封签",
-      "quantification": "forall_inputs",
-      "per": "per_call"
+      "per": "per_call",
+      "quantification": "forall_inputs"
     },
     {
       "layer": "L4",
       "name": "三端一致（CLI / MCP / Web-WASM / HTTP）",
-      "quantification": "sampled",
-      "per": "per_build"
+      "per": "per_build",
+      "quantification": "sampled"
     },
     {
       "layer": "L5",
       "name": "服务层（HTTP / PG / SQLite）",
-      "quantification": "sampled",
-      "per": "per_call"
+      "per": "per_call",
+      "quantification": "sampled"
     }
-  ]
+  ],
+  "total_evidence": 59
 }
