@@ -30,7 +30,7 @@ A：一律 `review`（fail-closed），绝不默认放行。
 ## 3. 反馈
 
 **Q：遇到问题或想提需求去哪说？**
-A：GitHub Issues（bug/feature/question 三类模板）。页面右上「复制诊断信息」可附上环境（**不含敏感数据**）。
+A：GitHub Issues（bug/feature/question 三类模板）。页面右上「复制诊断信息」可附上环境（**不含敏感数据**）。可选邮箱反馈地址目前为 **TBD**，暂以 Issues 为准。
 
 **Q：多久会回复？**
 A：不承诺硬 SLA；处理流程见 [`../CONTRIBUTING.md`](../CONTRIBUTING.md)。

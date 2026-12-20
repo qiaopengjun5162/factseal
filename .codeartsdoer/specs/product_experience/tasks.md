@@ -129,7 +129,7 @@ P2
 
 ### 组 8 · 反馈闭环细化 + 隐私一致性
 
-- [ ] **PE-8.1 `mailto` 占位落地（地址标 TBD，不硬编码失效地址）**（P1）｜需求：R-PE-P0-06/P1-05(Q5)｜验收：人工｜文件：`docs/FAQ.md`、`CONTRIBUTING.md`、`web/index.html`｜依赖：PE-3.2、PE-3.3、PE-2.1｜预估：S：FAQ/CONTRIBUTING/诊断块提供「可选邮箱反馈」占位，地址 `TBD` 明示。Done：三处口径一致；无失效硬编码地址。
+- [x] **PE-8.1 `mailto` 占位落地（地址标 TBD，不硬编码失效地址）**（P1）｜需求：R-PE-P0-06/P1-05(Q5)｜验收：人工｜文件：`docs/FAQ.md`、`CONTRIBUTING.md`、`web/index.html`｜依赖：PE-3.2、PE-3.3、PE-2.1｜预估：S：FAQ/CONTRIBUTING/诊断块提供「可选邮箱反馈」占位，地址 `TBD` 明示。Done：三处口径一致；无失效硬编码地址。
 - [ ] **PE-8.2 隐私策略与实现一致性核对（无外发/不采集清单一致）**（P1）｜需求：R-PE-P1-06｜验收：M-11/M-13｜文件：`docs/PRIVACY.md`、`web/index.html`｜依赖：PE-2.2、PE-3.2｜预估：S：核对诊断块字段 ⊆ PRIVACY「不采集」边界；确认 `web` 无外部 `fetch`/埋点（与 CSP 一致）。Done：一致性成立；无采集差异。
 
 ### 组 9 · www legacy + pure_shell_check + 下线引用
