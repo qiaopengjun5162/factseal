@@ -1069,4 +1069,43 @@ mod tests {
             ResultState::Unknown
         );
     }
+
+    #[test]
+    fn real_task_lists_are_deterministic_and_isolated() {
+        let compliance = include_str!("../../../.codeartsdoer/specs/compliance_gate/tasks.md");
+        let product = include_str!("../../../.codeartsdoer/specs/product_experience/tasks.md");
+
+        let c1 = count_task_checkboxes(compliance);
+        let c2 = count_task_checkboxes(compliance);
+        assert_eq!(c1, c2, "同一清单重复统计必须一致");
+        let p1 = count_task_checkboxes(product);
+        assert_eq!(p1, count_task_checkboxes(product));
+        assert!(c1.1 > 0 && p1.1 > 0, "两份清单都应解析出任务");
+        assert_eq!(c1.2, 0, "compliance 清单不应含非法 checkbox");
+        assert_eq!(p1.2, 0, "product 清单不应含非法 checkbox");
+        assert!(c1.0 > 0, "隔离用例需要一个已勾选项用于翻转");
+
+        let flipped = compliance.replacen("- [x]", "- [ ]", 1);
+        assert_ne!(flipped, compliance, "应至少翻转一个已勾选项");
+        let cf = count_task_checkboxes(&flipped);
+        assert_eq!(cf.0, c1.0 - 1, "翻转一项仅 done 减一");
+        assert_eq!(cf.1, c1.1, "翻转一项 total 不变");
+        assert_eq!(
+            count_task_checkboxes(product),
+            p1,
+            "另一份清单的计数不受影响"
+        );
+
+        let groups = task_group_counts(compliance);
+        let gdone: usize = groups
+            .iter()
+            .map(|g| g["done"].as_u64().unwrap_or(0) as usize)
+            .sum();
+        let gtotal: usize = groups
+            .iter()
+            .map(|g| g["total"].as_u64().unwrap_or(0) as usize)
+            .sum();
+        assert!(gtotal > 0, "compliance 应有可归属到分组标题下的任务");
+        assert!(gdone <= c1.0 && gtotal <= c1.1, "分组计数不得超过总计数");
+    }
 }
