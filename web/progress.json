@@ -1,6 +1,6 @@
 {
   "branch": "main",
-  "commit": "f5157f9",
+  "commit": "571c329",
   "groups": [
     {
       "done": 7,
@@ -172,7 +172,7 @@
     }
   ],
   "readiness": {
-    "generated_at": "2026-12-20T10:14:36Z",
+    "generated_at": "2026-12-20T23:59:22Z",
     "schema_version": "1",
     "source": "web/release-assessment.json",
     "status": "未就绪"
@@ -474,5 +474,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 18:14"
+  "updated_at": "2026-12-21 07:59"
 }
