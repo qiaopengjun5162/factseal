@@ -188,9 +188,10 @@ async fn governance_mw(State(st): State<AppState>, mut req: Request, next: Next)
         match st.auth.can("tenant", &tenant, "member", &user) {
             Ok(true) => {}
             _ => {
+                let user_s: String = user.chars().filter(|c| !c.is_control()).collect();
                 let _ = st
                     .storage
-                    .append(&tenant, &format!("auth_failure user={user}"))
+                    .append(&tenant, &format!("auth_failure user={user_s}"))
                     .await;
                 return StatusCode::FORBIDDEN.into_response();
             }

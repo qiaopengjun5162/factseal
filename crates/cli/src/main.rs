@@ -505,9 +505,15 @@ fn parse_policy_op_args(rest: &[String]) -> Result<(String, i64, bool), ExitCode
                     op_type = Some(other.to_string());
                     pos = 1;
                 } else if pos == 1 {
-                    if let Ok(v) = other.parse::<i64>() {
-                        yuan = v;
-                        pos = 2;
+                    match other.parse::<i64>() {
+                        Ok(v) => {
+                            yuan = v;
+                            pos = 2;
+                        }
+                        Err(_) => {
+                            eprintln!("金额需为整数（元）：{other}");
+                            return Err(ExitCode::from(2));
+                        }
                     }
                 }
             }
@@ -620,6 +626,23 @@ fn cmd_guard_file(args: &[String]) -> ExitCode {
     }
 }
 
+/// 最小 JSON 字符串转义（用于把任意路径安全写入 JSON 输出）。
+fn json_escape(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            _ => o.push(c),
+        }
+    }
+    o
+}
+
 fn cmd_integrate(args: &[String]) -> ExitCode {
     let target = args.first().map(String::as_str).unwrap_or("");
     let exe = std::env::current_exe()
@@ -638,7 +661,7 @@ fn cmd_integrate(args: &[String]) -> ExitCode {
     println!("{{");
     println!("  \"mcpServers\": {{");
     println!("    \"factseal-gate\": {{");
-    println!("      \"command\": \"{}\",", exe);
+    println!("      \"command\": \"{}\",", json_escape(&exe));
     println!("      \"args\": [\"mcp\"]");
     println!("    }}");
     println!("  }}");
