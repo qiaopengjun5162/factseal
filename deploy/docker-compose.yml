@@ -18,10 +18,13 @@ services:
       # 默认 credential（fail-closed，缺凭据即启动失败）；本地可 FACTSEAL_AUTH_MODE=header 覆盖。
       FACTSEAL_AUTH_MODE: ${FACTSEAL_AUTH_MODE:-credential}
       FACTSEAL_CREDENTIALS: /etc/factseal/credentials.json
+      # 细粒度授权（credential 模式必需；缺省即启动失败）
+      FACTSEAL_CAPABILITIES: /etc/factseal/capabilities.json
     volumes:
       - sqlite-data:/data
       # 生产替换为真实凭据文件（只含 sha256 摘要，勿提交明文 secret）。
       - ${FACTSEAL_CREDENTIALS_FILE:-./credentials.example.json}:/etc/factseal/credentials.json:ro
+      - ${FACTSEAL_CAPABILITIES_FILE:-./capabilities.example.json}:/etc/factseal/capabilities.json:ro
     ports:
       - "8099:8099"
     restart: unless-stopped

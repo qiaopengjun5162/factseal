@@ -23,6 +23,7 @@ use tower_http::cors::CorsLayer;
 
 use crate::alerts::{evaluate, AlertConfig, MetricsSnapshot};
 use crate::auth::Auth;
+use crate::capability::{Action, CapabilityStore, CapsObject};
 use crate::credentials::{AuthMode, CredentialStore};
 use crate::observe::{Metrics, RateLimiter};
 use crate::resilience::{Admission, BreakerConfig, CircuitBreaker, CircuitState};
@@ -93,6 +94,8 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub limiter: Arc<RateLimiter>,
     pub creds: Arc<CredentialStore>,
+    /// Capability 细粒度授权（对象 × 读/建议/改 × 约束交集）。
+    pub caps: Arc<CapabilityStore>,
     pub auth_mode: AuthMode,
     /// 当前存储后端标识（`sqlite` / `postgres`），供健康/就绪端点标注。
     pub backend: String,
@@ -267,6 +270,22 @@ pub struct WorkflowReq {
     pub run_id: Option<String>,
 }
 
+/// 细粒度能力校验：不足 → 403（fail-closed，绝不返回判定结果）。
+fn require_cap(
+    st: &AppState,
+    tenant: &str,
+    user: &str,
+    obj: CapsObject,
+    act: Action,
+    amount: Option<i64>,
+) -> Result<(), ApiError> {
+    if st.caps.check(tenant, user, obj, act, amount) {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
 pub fn tenant_user(h: &HeaderMap) -> (String, String) {
     let get = |k: &str| {
         h.get(k)
@@ -409,6 +428,14 @@ pub async fn decide_handler(
         Ok(true) => {}
         Ok(false) | Err(_) => return Err(ApiError::Forbidden),
     }
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Decide,
+        Action::Suggest,
+        Some(req.amount_cents),
+    )?;
     breaker_gate(&st)?;
     let op = OperationRequest {
         kind: OpKind::from_str(&req.op_type),
@@ -458,7 +485,8 @@ pub async fn audit_handler(
     State(st): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Audit, Action::Read, None)?;
     let entries = st
         .storage
         .all_by_tenant(&tenant)
@@ -489,7 +517,8 @@ pub async fn get_policy(
     State(st): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<PolicyView>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Policy, Action::Read, None)?;
     let ver = st
         .storage
         .current_policy(&tenant)
@@ -506,7 +535,15 @@ pub async fn put_policy(
     headers: HeaderMap,
     Json(body): Json<PolicyPut>,
 ) -> Result<Json<PolicyView>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Policy,
+        Action::Modify,
+        None,
+    )?;
     let p = Policy::parse(&body.toml).map_err(|_| ApiError::BadRequest)?;
     if body.proof_ref.trim().is_empty() {
         return Err(ApiError::BadRequest);
@@ -524,7 +561,8 @@ pub async fn policy_versions(
     State(st): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Policy, Action::Read, None)?;
     let vs = st
         .storage
         .policy_versions(&tenant)
@@ -546,7 +584,15 @@ pub async fn rollback(
     headers: HeaderMap,
     Json(body): Json<RollbackReq>,
 ) -> Result<Json<PolicyView>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Policy,
+        Action::Modify,
+        None,
+    )?;
     let toml = st
         .storage
         .policy_toml(&tenant, body.version)
@@ -592,6 +638,14 @@ pub async fn workflow_check(
         Ok(true) => {}
         Ok(false) | Err(_) => return Err(ApiError::Forbidden),
     }
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Workflow,
+        Action::Suggest,
+        None,
+    )?;
     breaker_gate(&st)?;
     let policy = st.policy.lock().map_err(|_| ApiError::Internal)?.clone();
     let wsteps: Vec<WorkflowStep> = body
@@ -687,7 +741,15 @@ pub async fn get_workflow(
     headers: HeaderMap,
     Path(run_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Workflow,
+        Action::Read,
+        None,
+    )?;
     match st
         .storage
         .get_workflow_run(&tenant, &run_id)
@@ -717,7 +779,8 @@ pub async fn get_config(
     headers: HeaderMap,
     Path(key): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Config, Action::Read, None)?;
     match st
         .storage
         .config_current(&tenant, &key)
@@ -738,7 +801,15 @@ pub async fn put_config(
     Path(key): Path<String>,
     Json(body): Json<ConfigPut>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Config,
+        Action::Modify,
+        None,
+    )?;
     let actor = actor_of(body.updated_by);
     let ver = st
         .storage
@@ -760,7 +831,8 @@ pub async fn config_versions(
     headers: HeaderMap,
     Path(key): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Config, Action::Read, None)?;
     let h = st
         .storage
         .config_history(&tenant, &key)
@@ -782,7 +854,15 @@ pub async fn config_rollback(
     Path(key): Path<String>,
     Json(body): Json<ConfigRollback>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Config,
+        Action::Modify,
+        None,
+    )?;
     let value = st
         .storage
         .config_version_value(&tenant, &key, body.version)
@@ -851,6 +931,7 @@ pub fn build_with_storage_auth(
         let _ = auth.grant(&format!("tenant:{}#member@user:{}", c.tenant, c.id));
     }
     let policy = Policy::default();
+    let caps = Arc::new(CapabilityStore::load(auth_mode).map_err(|e| e.to_string())?);
     let state = AppState {
         storage,
         auth: Arc::new(auth),
@@ -859,6 +940,7 @@ pub fn build_with_storage_auth(
         metrics: Arc::new(Metrics::new()),
         limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
         creds,
+        caps,
         auth_mode,
         backend: backend.to_string(),
     };
@@ -978,6 +1060,7 @@ mod tests {
             metrics: Arc::new(Metrics::new()),
             limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
             creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            caps: Arc::new(CapabilityStore::permissive()),
             auth_mode: crate::credentials::AuthMode::Header,
             backend: "sqlite".into(),
         }
@@ -1119,6 +1202,59 @@ mod tests {
         assert_eq!(r.0["steps"][2]["verdict"], "SKIPPED");
         let store = AuditStore::open(&db).unwrap();
         assert_eq!(store.all_by_tenant("default").unwrap().len(), 2);
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[tokio::test]
+    async fn capability_read_only_cannot_decide_or_modify_policy() {
+        let db = temp_db();
+        let mut st = state(&db);
+        st.caps = Arc::new(
+            CapabilityStore::from_json(
+                r#"{"capabilities":[{"subject":"alice","tenant":"default","objects":["audit"],"action":"read"}]}"#,
+            )
+            .unwrap(),
+        );
+        let r = audit_handler(State(st.clone()), headers("alice"))
+            .await
+            .unwrap();
+        assert_eq!(
+            r.0["count"].as_u64(),
+            Some(0),
+            "只读可看审计（空链 count=0）"
+        );
+        let r = decide_handler(State(st.clone()), headers("alice"), Json(decide_req(100))).await;
+        assert!(
+            matches!(r, Err(ApiError::Forbidden)),
+            "无 decide 授权应 403"
+        );
+        let r = put_policy(
+            State(st),
+            headers("alice"),
+            Json(PolicyPut {
+                toml: "[gate]\nrefund_cap_cents = 1000000\n".into(),
+                proof_ref: "proof-x".into(),
+            }),
+        )
+        .await;
+        assert!(matches!(r, Err(ApiError::Forbidden)), "只读不得改策略");
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[tokio::test]
+    async fn capability_amount_ceiling_is_enforced() {
+        let db = temp_db();
+        let mut st = state(&db);
+        st.caps = Arc::new(
+            CapabilityStore::from_json(
+                r#"{"capabilities":[{"subject":"alice","tenant":"default","objects":["decide"],"action":"suggest","amount_ceiling_cents":100000}]}"#,
+            )
+            .unwrap(),
+        );
+        let ok = decide_handler(State(st.clone()), headers("alice"), Json(decide_req(1000))).await;
+        assert!(ok.is_ok(), "上限内应放行");
+        let bad = decide_handler(State(st), headers("alice"), Json(decide_req(5_000_000))).await;
+        assert!(matches!(bad, Err(ApiError::Forbidden)), "超额应 403");
         let _ = std::fs::remove_file(db);
     }
 
@@ -1388,6 +1524,7 @@ mod tests {
             metrics: Arc::new(Metrics::new()),
             limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
             creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            caps: Arc::new(CapabilityStore::permissive()),
             auth_mode: crate::credentials::AuthMode::Header,
             backend: "failing".into(),
         };

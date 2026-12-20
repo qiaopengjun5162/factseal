@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 pub mod alerts;
 pub mod auth;
+pub mod capability;
 pub mod credentials;
 pub mod export;
 pub mod flow_session;

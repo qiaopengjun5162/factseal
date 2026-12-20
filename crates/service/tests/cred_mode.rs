@@ -26,6 +26,7 @@ async fn credential_mode_401_then_identity_ignores_spoof() {
         metrics: Arc::new(Metrics::new()),
         limiter: Arc::new(RateLimiter::new(1000, 1)),
         creds,
+        caps: Arc::new(factseal_service::capability::CapabilityStore::permissive()),
         auth_mode: AuthMode::Credential,
         backend: "sqlite".into(),
     };

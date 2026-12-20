@@ -172,7 +172,7 @@
     }
   ],
   "release": {
-    "done": 14,
+    "done": 15,
     "items": [
       {
         "done": true,
@@ -223,8 +223,8 @@
         "name": "libsqlite3 CVE 依赖治理（拆 `sqlx-core+sqlx-postgres` 移除 sqlx-sqlite；`rusqlite 0.44`→libsqlite3-"
       },
       {
-        "done": false,
-        "name": "Capability 细粒度授权（主体/对象范围/动作/约束交集，读·建议·改分权）"
+        "done": true,
+        "name": "Capability 细粒度授权（主体×对象×read<suggest<modify + 金额上限；交集防提权；credential 缺配置拒启；P28/T18）"
       },
       {
         "done": true,
@@ -247,7 +247,7 @@
         "name": "第三方等保测评（授权范围）复测通过"
       }
     ],
-    "pct": 77.8,
+    "pct": 83.3,
     "total": 18
   },
   "released": false,
@@ -256,5 +256,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 14:50"
+  "updated_at": "2026-12-20 14:57"
 }

@@ -58,8 +58,9 @@ Plus an **anti-honesty-gap gate** `just proof-honesty`: promise ↔ evidence ↔
 | P25 | 策略激活三层门禁：无 proof_ref/未绑定 receipt 不得 active（Kani 安全性质） | kernel | PROVED | K15, K16, K17 |
 | P26 | 三态合并：Block 支配、其次 Review、否则 Allow（Kani） | kernel | PROVED | K18 |
 | P27 | base64/hex 输出长度 checked 计算不溢出（Kani） | kernel | PROVED | K19, K20 |
+| P28 | Capability 细粒度授权：主体×对象×读·建议·改分权、约束交集（多授权不并集提权）；credential 模式缺配置拒启 | system | TESTED | T18 |
 
-- 账本合计：承诺 27 条（PROVED 13 / TESTED 13 / HEURISTIC 1 / ASSUMED 0）；证据 57 条（Kani 20 / Lean 11 / parity 1 / test 17 / gate 8）。
+- 账本合计：承诺 28 条（PROVED 13 / TESTED 14 / HEURISTIC 1 / ASSUMED 0）；证据 58 条（Kani 20 / Lean 11 / parity 1 / test 18 / gate 8）。
 - 诚实边界：`PROVED` 只表示「规则定好后实现忠实、执行无漏、代码健壮」（Kani 有界模型检查 + Lean 独立规格 + 穷举对账），**不证规则本身合法**；`HEURISTIC` 为规则/模式匹配层，不构成形式化保证。详见 `docs/PROMISES.md`。
 <!-- proofs:end -->
 

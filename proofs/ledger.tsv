@@ -56,3 +56,4 @@ K17	kani	proof_draft_prove_requires_proof	crates/core/tests/proofs_gate.rs	-	dra
 K18	kani	proof_merge_block_dominates	crates/core/tests/proofs_gate.rs	-	三态合并 block 支配（Kani）
 K19	kani	proof_b64_len_no_overflow	crates/core/tests/proofs_gate.rs	-	base64 输出长度 checked 不溢出（Kani）
 K20	kani	proof_hex_len_no_overflow	crates/core/tests/proofs_gate.rs	-	hex 输出长度 checked 不溢出（Kani）
+T18	test	overlapping_grants_intersect_not_union	crates/service/src/capability.rs	-	同对象多授权按交集（最严）生效，不能并集提权

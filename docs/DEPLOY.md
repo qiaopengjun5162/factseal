@@ -18,6 +18,7 @@ scripts/init.sh            # 准备数据目录 + 打印配置摘要（幂等）
 | `FACTSEAL_BACKUP_DIR` | 升级/回滚备份目录 | `.backups` |
 | `FACTSEAL_PID_FILE` | PID 文件 | `.factseal.pid` |
 | `FACTSEAL_RATE_LIMIT_PER_SEC` | 进程内入口限流（每进程每秒；超限 429） | `1000` |
+| `FACTSEAL_CAPABILITIES` | Capability 授权 JSON（credential 模式必填；header/local 缺省为 permissive 并告警） | 未设置 |
 | `FACTSEAL_MIGRATIONS_DIR` | PG 迁移目录（镜像内 `/opt/factseal/migrations`；本地回退 `crates/service/migrations`/`migrations`） | 自动探测 |
 
 生产默认走 PostgreSQL；连接串缺失/不可连且未开回退 → **进程非零退出、`/readyz` 不通过**（绝不降级放行）。
@@ -61,6 +62,19 @@ scripts/rollback.sh  # 恢复最近备份二进制 → 停止 → 替换 → 启
 - 失败：缺失/无效/撤销凭据 → 401；已认证但无权限 → 403；写 `auth_failure`（不含 secret）。
 - **生产禁用 `header` 模式**（仅本地/测试）；`header` 会打印 WARNING。摘要生成用 `credentials::digest_secret`（sha256）。
 - 诚实边界：本服务不证网关/TLS/防重放；生产务必部署在可信网关/反向代理之后。
+
+### 7.1 Capability 细粒度授权
+
+- 文件：`FACTSEAL_CAPABILITIES` → JSON（示例 `deploy/capabilities.example.json`，compose 已挂载）。
+- 模型：`subject × object × action`；object ∈ `audit|policy|decide|workflow|config`，
+  action ∈ `read < suggest < modify`（读 / 建议 / 改）。
+- **约束交集**：同 `(tenant, subject, object)` 的多条授权取**最严**（动作最小、`amount_ceiling_cents` 最小），
+  多条授权不能并集提权。示例：同时给 `modify` 与 `read` → 实际按 `read` 生效。
+- 端点映射：`GET /audit|/policy|/workflow/{id}|/config/{key}` = read；`POST /decide|/workflow/check` = suggest；
+  `PUT /policy`、`/policy/rollback`、`PUT /config/{key}`、`/config/{key}/rollback` = modify。
+- `amount_ceiling_cents` 只作用于带金额的请求（`/decide`）：超过上限 → **403**（不进入判定）。
+- **fail-closed**：credential 模式缺该文件 → 启动失败；未知 object/action、空对象集、负上限 → 加载失败。
+- 本地 `header` 模式为兼容默认 permissive（启动打印 WARNING）；**生产禁用**。
 
 ## 8. 容器部署（docker compose）
 

@@ -78,3 +78,5 @@ cargo nextest run --offline                  # 含参考模型差分测试 / 证
 
 - **P26（kernel, PROVED）**：三态合并 Block 支配（Kani：K18）。
 - **P27（kernel, PROVED）**：base64/hex 长度 checked 不溢出（Kani：K19/K20）。
+- **P28（system, TESTED）**：Capability 细粒度授权 —— 主体 × 对象（audit/policy/decide/workflow/config）× 动作（read < suggest < modify），
+  同对象多授权按**交集**（最严）生效；`amount_ceiling_cents` 限制单笔金额；credential 模式缺 `FACTSEAL_CAPABILITIES` 直接拒启（证据 T18）。

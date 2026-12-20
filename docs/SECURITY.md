@@ -45,6 +45,8 @@
 - **fail-closed**：限流 429、鉴权 401/403、熔断 503、超时 504；任何失败路径**绝不返回 allow**。
 - **探针最小暴露**：`/healthz`、`/readyz` 免凭据；`/metrics` 需认证。
 - **身份不可伪造**：`credential` 模式忽略 `x-tenant/x-user`；nginx 再剥离一次客户端身份头。
+- **细粒度授权（Capability）**：主体×对象×读/建议/改 + 金额上限；同对象多授权按交集（最严）生效；
+  credential 模式缺授权文件拒绝启动（fail-closed）。
 - **封签与审计链**：版本化 SHA-256 封签、追加式链、篡改/截尾边界有测试与证明（`crates/evidence`）。
 - **前端纯壳**：业务判定只在 Rust/WASM/服务端；页面含 CSP，外部资源带 SRI（`web/pure_shell_check.mjs` 门禁）。
 - **供应链**：`gitleaks`、`cargo-deny` 门禁；依赖清单 `docs/SECURITY_DEPENDENCIES.md`。

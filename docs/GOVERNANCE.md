@@ -17,6 +17,7 @@ factseal 的工程治理纪律（借鉴 qintopia-agent-os / percolator-cli 结�
 
 ## 发布与部署
 
+- **细粒度授权（Capability）**：`subject × object × action(read<suggest<modify)` + `amount_ceiling_cents`；同对象多授权按交集（最严）生效，防并集提权；credential 模式缺配置拒启（`docs/DEPLOY.md` §7.1，证据 T18/P28）。
 - **reviewed-commit 部署准入**：`./target/debug/factseal-xtask deploy-manifest --reviewed` 要求 `deploy/manifest.local.json.commit == HEAD`（`scripts/preflight.sh` 六闸强制）。
 - **DRY 彩排**：`scripts/dry_run.sh <op>` 生成 `out/dry-run-report.txt`（生产零变更指纹）。
 - **只读监控**：`scripts/monitor.sh`、`scripts/canary.sh`（仅 GET，不写审计）。

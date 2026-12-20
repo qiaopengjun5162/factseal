@@ -1,0 +1,24 @@
+{
+  "permissive": false,
+  "capabilities": [
+    {
+      "subject": "alice",
+      "tenant": "default",
+      "objects": ["audit", "policy", "decide", "workflow", "config"],
+      "action": "modify"
+    },
+    {
+      "subject": "bob",
+      "tenant": "default",
+      "objects": ["audit"],
+      "action": "read"
+    },
+    {
+      "subject": "bob",
+      "tenant": "other",
+      "objects": ["audit", "decide"],
+      "action": "suggest"
+    }
+  ],
+  "note": "示例：动作 read < suggest < modify；同 (tenant,subject,object) 多授权按交集（最严）生效，不能并集提权；amount_ceiling_cents 可限制单笔金额。生产请替换为真实授权，勿用示例。"
+}

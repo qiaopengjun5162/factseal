@@ -10,6 +10,7 @@ scripts/stop.sh     # SIGTERM 优雅关闭 → 超时 SIGKILL → 端口兜底
 ```
 健康：`GET /healthz`（存活）、`/readyz`（就绪）、`/metrics`（Prometheus）。
 
+授权：`FACTSEAL_CAPABILITIES` 定义主体×对象×读/建议/改（交集语义）；credential 模式必填，缺失拒绝启动。
 入口治理：每进程固定窗口限流默认 **1000 请求/秒**，超限 429（fail-closed，不做判定）。
 容量压测或高吞吐部署用 `FACTSEAL_RATE_LIMIT_PER_SEC=<n>` 显式提升（非法/0 回落默认）；
 nginx 层另有 `limit_req`（20r/s 每 IP）与连接数限制，两层都需按容量调整。

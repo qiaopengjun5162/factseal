@@ -8,15 +8,15 @@
 - 失败：缺/无效/撤销 → `401`；已认证无权限 → `403`。
 
 ## 端点
-| 方法 | 路径 | 说明 | 鉴权 |
+| 方法 | 路径 | 说明 | 鉴权 / 能力 |
 |---|---|---|---|
 | GET | `/healthz` | 存活探针 | 否 |
 | GET | `/readyz` | 就绪（store 连通 + 策略可加载），未就绪 503（含 backend） | 否 |
 | GET | `/metrics` | Prometheus 文本（请求数/判定分布/熔断/存储失败） | 建议内网 |
-| POST | `/decide` | 执行前判定 + 封签 + 收据 + 落审计 | 是（member） |
-| GET | `/audit` | 审计链与锚点 | 是 |
-| POST | `/workflow/check` | 多步工作流逐步判定 + 聚合收据 | 是 |
-| GET | `/workflow/{run_id}` | 取已存工作流整体结论（跨租户天然 404） | 是 |
+| POST | `/decide` | 执行前判定 + 封签 + 收据 + 落审计 | 是 / suggest·decide（可限额） |
+| GET | `/audit` | 审计链与锚点 | 是 / read·audit |
+| POST | `/workflow/check` | 多步工作流逐步判定 + 聚合收据 | 是 / suggest·workflow |
+| GET | `/workflow/{run_id}` | 取已存工作流整体结论（跨租户天然 404） | 是 / read·workflow |
 
 ## `/decide` 示例
 ```bash

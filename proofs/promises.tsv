@@ -26,3 +26,4 @@ P24	kernel	PROVED	判定内核函数契约：decide_code/decide_with_cap_code �
 P25	kernel	PROVED	策略激活三层门禁：无 proof_ref/未绑定 receipt 不得 active（Kani 安全性质）	K15,K16,K17
 P26	kernel	PROVED	三态合并：Block 支配、其次 Review、否则 Allow（Kani）	K18
 P27	kernel	PROVED	base64/hex 输出长度 checked 计算不溢出（Kani）	K19,K20
+P28	system	TESTED	Capability 细粒度授权：主体×对象×读·建议·改分权、约束交集（多授权不并集提权）；credential 模式缺配置拒启	T18

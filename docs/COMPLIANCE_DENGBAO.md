@@ -46,7 +46,7 @@
 | 认证暴力尝试缺边界限制 | 8.1.4.1 身份鉴别 | nginx `limit_req`(20r/s burst40)+`limit_conn`(50)；认证失败已写审计 | **已整改（边界层）** |
 | 客户端可控身份头伪造 | 8.1.4.2 访问控制 | nginx 剥离 `X-Tenant`/`X-User`，仅信任认证层 | **已整改** |
 | 部署运维/制度文档缺失 | 8.1.6–8.1.10 管理要求 | 本文件提供制度/机构/人员/建设/运维/应急模板 | **已补齐（待使用方盖章发布）** |
-| libsqlite3 CVE | 8.1.4.4 漏洞管理 | 登记治理路径（`SECURITY_DEPENDENCIES.md`），生产用 PG | **已登记（受依赖约束）** |
-| Capability 细粒度授权不足 | 8.1.4.2 访问控制 | 判决为演进项（`20-WIKI/案例库/factseal/...Arkret...`） | **roadmap** |
+| libsqlite3 CVE | 8.1.4.4 漏洞管理 | 拆 `sqlx-core+sqlx-postgres` + `rusqlite 0.44`（libsqlite3-sys 0.41） | **已整改（`cargo audit` 0 项）** |
+| Capability 细粒度授权不足 | 8.1.4.2 访问控制 | 主体×对象×读/建议/改 + 金额上限，交集语义；credential 缺配置拒启（P28/T18） | **已实现** |
 | 缺 HIDS/WAF | 8.1.3/8.1.4 入侵防范 | 属**部署方**主机/网络层，建议加 EDR/WAF/IDS | **移交部署方** |
 | postgres 默认口令 | 8.1.4.1 身份鉴别 | compose 默认 `factseal/factseal` 仅演示；生产须改强口令/密钥管理 | **部署前必改** |
