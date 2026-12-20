@@ -60,6 +60,8 @@
 | HTTP 读回 + 链校验（1 万） | `GET /audit` | **200，29–33 ms**，响应 1.2 MB，`verified=true`，`count=10000` |
 | 进程内批量追加 **100 万条** | `FACTSEAL_CHAIN_SCALE=1000000 cargo test --release -p factseal-service --test chain_scale -- --ignored` | 追加 **3.21 s（≈31.2 万条/s，单事务）**；读回 **0.28 s**；链校验（内存）**1.13 s**；`store.verify`（读+校验）**1.49 s**；SQLite 文件 **264.6 MB** |
 | 2 万条基线（同法） | 同上，`=20000` | 追加 0.081 s；读回 0.006 s；校验 0.023 s；`store.verify` 0.029 s |
+| **100 万条（PG，单事务批量）** | `bash scripts/bench_chain_pg.sh 1000000` | 追加 **14.08 s（≈7.1 万条/s，500 行/INSERT）**；读回 **1.17 s**；链校验 **1.14 s**；`store.verify` **2.15 s** |
+| 2 万条基线（PG） | `=20000` | 追加 0.312 s；读回 0.024 s；校验 0.029 s；`store.verify` 0.051 s |
 
 > 百万级数据走**进程内单事务批量**（`AuditStore::append_many`，语义与逐条 append 等价，有单测）；
 > 若走 HTTP `/decide` 逐条追加，受每次落盘与哈希链串行限制，约 2.0–2.4k RPS（§2.2），100 万条约需 7–8 分钟。
@@ -91,5 +93,4 @@
 - 审计链追加式：SQLite 单连接（本地）/ PostgreSQL 事务 + advisory lock（多实例）。
 
 ## 四、待补（诚实标注）
-- **HTTP 路径百万级**：未做（百万级实测走进程内批量导入；对外批量导入 API 尚未提供）。
-- **PostgreSQL 百万级**：未测（SQLite 已达标；PG 受事务/advisory lock 影响，需单独压测）。
+- **HTTP 路径百万级**：未做（百万级实测走进程内批量导入 `append_many`；对外批量导入 HTTP API 尚未提供）。

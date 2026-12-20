@@ -10,6 +10,7 @@ use sqlx_core::migrate::Migrator;
 use sqlx_core::query::query;
 use sqlx_core::query_as::query_as;
 use sqlx_core::query_scalar::query_scalar;
+use sqlx_core::sql_str::AssertSqlSafe;
 use sqlx_postgres::{PgPool, PgPoolOptions};
 
 use super::{Storage, StoreError, WorkflowRunRow};
@@ -357,5 +358,74 @@ impl Storage for PgStore {
                 .fetch_optional(&self.pool)
                 .await?;
         Ok(row.map(|(v,)| v))
+    }
+}
+
+impl PgStore {
+    /// 批量追加（单事务 + 租户 advisory lock）：语义与逐条 `append` 等价，用于回填/迁移/规模测试。
+    /// 每 500 行一条多值 INSERT，减少 round-trip；同租户仍串行，跨租户可并行。
+    pub async fn append_many(
+        &self,
+        tenant: &str,
+        actions: &[String],
+    ) -> Result<Vec<AuditEntry>, StoreError> {
+        const BATCH: usize = 500;
+        let mut tx = self.pool.begin().await?;
+        query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+            .bind(tenant)
+            .execute(&mut *tx)
+            .await?;
+        let row: Option<(i64, String)> =
+            query_as("SELECT seq, seal FROM audit WHERE tenant = $1 ORDER BY seq DESC LIMIT 1")
+                .bind(tenant)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let (mut seq, mut prev) = match row {
+            Some((s, se)) => (u32_of(s)?, se),
+            None => (0, chain::GENESIS.to_string()),
+        };
+        let mut out: Vec<AuditEntry> = Vec::with_capacity(actions.len());
+        for chunk in actions.chunks(BATCH) {
+            let mut rows: Vec<(u32, String, String, String)> = Vec::with_capacity(chunk.len());
+            for action in chunk {
+                let action = redact(action);
+                seq = seq
+                    .checked_add(1)
+                    .ok_or_else(|| StoreError::Internal("audit seq 溢出".into()))?;
+                let seal = chain::entry_seal(seq, &prev, &action);
+                rows.push((seq, prev.clone(), action.clone(), seal.clone()));
+                out.push(AuditEntry {
+                    seq,
+                    prev_seal: prev.clone(),
+                    action,
+                    seal: seal.clone(),
+                });
+                prev = seal;
+            }
+            let mut sql = String::from(
+                "INSERT INTO audit(tenant,seq,prev_seal,action,seal,created_at) VALUES ",
+            );
+            for i in 0..rows.len() {
+                if i > 0 {
+                    sql.push(',');
+                }
+                let b = i * 5;
+                sql.push_str(&format!(
+                    "(${},${},${},${},${},now()::text)",
+                    b + 1,
+                    b + 2,
+                    b + 3,
+                    b + 4,
+                    b + 5
+                ));
+            }
+            let mut q = query(AssertSqlSafe(sql));
+            for (s, p, a, se) in &rows {
+                q = q.bind(tenant).bind(*s as i64).bind(p).bind(a).bind(se);
+            }
+            q.execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(out)
     }
 }
