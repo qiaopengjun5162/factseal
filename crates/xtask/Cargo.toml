@@ -1,0 +1,16 @@
+[package]
+name = "factseal-xtask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FactSeal 工程工具（Rust 实现，逐步替代 scripts/*.py 门禁/证据工具）"
+
+[[bin]]
+name = "factseal-xtask"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
