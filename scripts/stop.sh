@@ -8,7 +8,8 @@ PID_FILE="${FACTSEAL_PID_FILE:-.factseal.pid}"
 stopped=0
 if [ -f "$PID_FILE" ]; then
   PID="$(cat "$PID_FILE" 2>/dev/null)"
-  if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  case "$PID" in ''|*[!0-9]*) PID="" ;; esac   # 仅接受纯数字，拒绝 -1/非数字，防误杀
+  if [ -n "$PID" ] && [ "$PID" -gt 1 ] 2>/dev/null && kill -0 "$PID" 2>/dev/null; then
     kill "$PID" 2>/dev/null
     stopped=1
     for _ in $(seq 1 20); do

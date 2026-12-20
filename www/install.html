@@ -33,9 +33,9 @@
     function render(){
       var st = val("storage"), addr = val("addr"), db = val("db"), url = val("url");
       var env = "FACTSEAL_STORAGE=" + st;
-      if (st === "sqlite") { env += " FACTSEAL_DB=" + db; }
-      else { env += " DATABASE_URL=" + (url || "<DATABASE_URL>"); }
-      env += " FACTSEAL_ADDR=" + addr;
+      if (st === "sqlite") { env += " FACTSEAL_DB=" + shq(db); }
+      else { env += " DATABASE_URL=" + (url ? shq(url) : "'<DATABASE_URL>'"); }
+      env += " FACTSEAL_ADDR=" + shq(addr);
       document.getElementById("out").textContent =
         "# 安装与启动（native，需先构建：cargo build --release -p factseal-service --features pg --bin factseal-server）\n" +
         env + " ./target/release/factseal-server";

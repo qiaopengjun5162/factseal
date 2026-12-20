@@ -10,7 +10,9 @@ if [ -z "$LAST" ]; then
   exit 1
 fi
 bash scripts/stop.sh || true
-cp "$LAST" "$BIN"
+if ! cp "$LAST" "$BIN"; then
+  echo "[rollback][FAIL] 复制备份失败，保持停机（不启动）"; exit 1
+fi
 echo "[rollback] 已恢复 $LAST -> $BIN"
 bash scripts/start.sh
 echo "[rollback] 完成。"
