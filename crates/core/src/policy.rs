@@ -48,9 +48,13 @@ impl Policy {
             let v = v.trim();
             match k {
                 "refund_cap_cents" => {
-                    p.refund_cap_cents = v
+                    let cap = v
                         .parse::<i64>()
                         .map_err(|_| format!("refund_cap_cents 不是整数: {v}"))?;
+                    if cap < 0 {
+                        return Err(format!("refund_cap_cents 不能为负: {cap}"));
+                    }
+                    p.refund_cap_cents = cap;
                 }
                 "allowed_ops" => {
                     p.allowed_ops = v

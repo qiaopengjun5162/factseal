@@ -101,7 +101,9 @@ impl AuditStore {
         if let Some(r) = rows.next()? {
             let seq: i64 = r.get(0)?;
             let seal: String = r.get(1)?;
-            Ok((seq as u32, seal))
+            let seq32 = u32::try_from(seq)
+                .map_err(|_| StoreError::Internal(format!("audit seq 越界: {seq}")))?;
+            Ok((seq32, seal))
         } else {
             Ok((0, chain::GENESIS.to_string()))
         }
@@ -113,16 +115,24 @@ impl AuditStore {
             "SELECT seq,prev_seal,action,seal FROM audit WHERE tenant=?1 ORDER BY seq ASC",
         )?;
         let it = st.query_map(params![tenant], |r| {
-            Ok(AuditEntry {
-                seq: r.get::<_, i64>(0)? as u32,
-                prev_seal: r.get(1)?,
-                action: r.get(2)?,
-                seal: r.get(3)?,
-            })
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
         })?;
         let mut v = Vec::new();
-        for e in it {
-            v.push(e?);
+        for row in it {
+            let (seq_i, prev_seal, action, seal) = row?;
+            let seq = u32::try_from(seq_i)
+                .map_err(|_| StoreError::Internal(format!("audit seq 越界: {seq_i}")))?;
+            v.push(AuditEntry {
+                seq,
+                prev_seal,
+                action,
+                seal,
+            });
         }
         Ok(v)
     }
