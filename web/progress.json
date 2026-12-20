@@ -1,9 +1,76 @@
 {
-  "done": 156,
-  "total": 156,
-  "pct": 100.0,
-  "commit": "1763703",
-  "updated_at": "2026-12-20 09:17",
+  "tasks": {
+    "done": 156,
+    "total": 156,
+    "pct": 100.0
+  },
+  "release": {
+    "done": 4,
+    "total": 14,
+    "pct": 28.6,
+    "items": [
+      {
+        "name": "安全审查 HIGH/MEDIUM 全部修复（`docs/SECURITY_REVIEW_FINAL.pdf`）+ curve25519 CVE 修复",
+        "done": true
+      },
+      {
+        "name": "PostgreSQL 实例集成实测通过（`pg_it` 3/3 + server `readyz backend=postgres`）",
+        "done": true
+      },
+      {
+        "name": "一键验收 `scripts/acceptance.sh` PASS + 真实性能入 `docs/PERFORMANCE.md`（P50/P99）",
+        "done": true
+      },
+      {
+        "name": "双语 README / 部署规格 / 等保预评估报告 / 管理制度文档",
+        "done": true
+      },
+      {
+        "name": "工具体 Python→Rust 全量（`xtask` 现 11/20；剩 proof/evidence/运维 9 个）",
+        "done": false
+      },
+      {
+        "name": "docker compose up + `nginx -t` + TLS 端到端实测（当前仅 `compose config` 语法通过，未真起）",
+        "done": false
+      },
+      {
+        "name": "并发/QPS 压测 + 百万级审计链性能（实测入 `docs/PERFORMANCE.md`）",
+        "done": false
+      },
+      {
+        "name": "libsqlite3 CVE 依赖治理（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）",
+        "done": false
+      },
+      {
+        "name": "Capability 细粒度授权（主体/对象范围/动作/约束交集，读·建议·改分权）",
+        "done": false
+      },
+      {
+        "name": "workflow `run_id` 绑定 steps 指纹（防同租户缓存复用绕过）",
+        "done": false
+      },
+      {
+        "name": "Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）",
+        "done": false
+      },
+      {
+        "name": "部署方加固：HIDS/WAF/强口令/集中日志（移交部署方，需在部署验收单确认）",
+        "done": false
+      },
+      {
+        "name": "文档收尾：`SECURITY.md`(披露) / `ARCHITECTURE.md` / `VERSIONING` / `COMPETITIVE` 客观基准数据",
+        "done": false
+      },
+      {
+        "name": "第三方等保测评（授权范围）复测通过",
+        "done": false
+      }
+    ]
+  },
+  "branch": "main",
+  "commit": "1f497f4",
+  "released": false,
+  "updated_at": "2026-12-20 13:33",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",

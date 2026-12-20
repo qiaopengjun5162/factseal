@@ -1,0 +1,27 @@
+# 发布就绪清单（Release Readiness）
+
+> **用途**：区分「任务清单完成度（tasks.md）」与「生产/发布就绪度」。**tasks.md 100% ≠ 可发布**。
+> 本清单勾选 = 该项已完成并有实测证据；未勾 = 发布前必须解决（或以「移交部署方」明确）。
+> 进度看板 `web/progress.html` 以**本清单 + 主分支**为「生产就绪」口径。
+
+## 已完成（有实测证据）
+- [x] 安全审查 HIGH/MEDIUM 全部修复（`docs/SECURITY_REVIEW_FINAL.pdf`）+ curve25519 CVE 修复
+- [x] PostgreSQL 实例集成实测通过（`pg_it` 3/3 + server `readyz backend=postgres`）
+- [x] 一键验收 `scripts/acceptance.sh` PASS + 真实性能入 `docs/PERFORMANCE.md`（P50/P99）
+- [x] 双语 README / 部署规格 / 等保预评估报告 / 管理制度文档
+
+## 未完成（发布前必须处理；按优先级）
+- [ ] **工具体 Python→Rust 全量**（`xtask` 现 11/20；剩 proof/evidence/运维 9 个）
+- [ ] **docker compose up + `nginx -t` + TLS 端到端实测**（当前仅 `compose config` 语法通过，未真起）
+- [ ] **并发/QPS 压测 + 百万级审计链性能**（实测入 `docs/PERFORMANCE.md`）
+- [ ] **libsqlite3 CVE 依赖治理**（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）
+- [ ] Capability 细粒度授权（主体/对象范围/动作/约束交集，读·建议·改分权）
+- [ ] workflow `run_id` 绑定 steps 指纹（防同租户缓存复用绕过）
+- [ ] Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）
+- [ ] 部署方加固：HIDS/WAF/强口令/集中日志（**移交部署方**，需在部署验收单确认）
+- [ ] 文档收尾：`SECURITY.md`(披露) / `ARCHITECTURE.md` / `VERSIONING` / `COMPETITIVE` 客观基准数据
+- [ ] 第三方等保测评（授权范围）复测通过
+
+## 出口标准（何时 `released = true`）
+- 上「未完成」全部勾选（或明确标注「移交部署方并签字」）；
+- 主分支 `origin/main` 的 CI 全绿 + 本清单全勾 + 有版本号/`CHANGELOG` 发布条目。
