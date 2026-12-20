@@ -42,7 +42,9 @@
   .autobtn{width:100%;padding:10px;margin-bottom:10px;border:1px solid rgba(34,197,94,.45);border-radius:12px;background:linear-gradient(135deg,rgba(34,197,94,.16),rgba(99,102,241,.16));color:#eafee9;font-weight:700;cursor:pointer}
   #result{margin-top:16px;padding:24px;border-radius:14px;font-size:28px;font-weight:800;text-align:center;letter-spacing:-.02em;border:1px solid var(--line);background:var(--panel2);min-height:34px;transition:all .2s}
   #result.idle{color:var(--mut);border-style:dashed}
+  #result .verdict-icon{display:inline-block;margin-right:8px;font-size:24px}
   #result .why{display:block;font-size:13px;font-weight:500;color:var(--mut);margin-top:8px;letter-spacing:0}
+  #result .rule{display:block;font-size:12px;font-weight:500;color:var(--mut);margin-top:5px;letter-spacing:0}
   #result.allow{color:#c7f9d8;border-color:rgba(34,197,94,.5);background:linear-gradient(180deg,rgba(34,197,94,.12),rgba(34,197,94,.04));box-shadow:0 0 40px rgba(34,197,94,.22)}
   #result.block{color:#ffd0d0;border-color:rgba(239,68,68,.55);background:linear-gradient(180deg,rgba(239,68,68,.14),rgba(239,68,68,.05));box-shadow:0 0 44px rgba(239,68,68,.28);animation:strike .32s ease}
   #result.review{color:#ffe9b0;border-color:rgba(234,179,8,.5);background:linear-gradient(180deg,rgba(234,179,8,.12),rgba(234,179,8,.04));box-shadow:0 0 40px rgba(234,179,8,.22)}
@@ -55,6 +57,7 @@
   .inv-row{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12.5px}
   .inv-row span{flex:0 0 74px;font-weight:650} .inv-row em{color:var(--mut);font-style:normal}
   .inv-row.proven span{color:var(--ok)} .inv-row.assumed span{color:var(--warn)} .inv-row.notcov span{color:#9aa1ad}
+  .receipt-detail{margin-top:12px;color:var(--mut);font-size:12px}.receipt-detail summary{cursor:pointer;color:#dfe0ff}.receipt-detail pre{white-space:pre-wrap;overflow:auto;margin:8px 0 0;padding:10px;border-radius:9px;background:#07070a;color:#bfc3d0;font:11px/1.5 ui-monospace,Menlo,monospace}
   .inv-actions{padding-top:12px}
   .inv-actions button{font-size:12px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--fg);cursor:pointer}
   /* tabs */
@@ -219,10 +222,25 @@ async function boot() {
     const r = $("result"); r.className = "block"; r.textContent = "WASM 加载失败：安全闸门不可用，已禁止操作（fail-closed）";
   }
 }
+function verdictIcon(tag) { return tag === "ALLOW" ? "✓" : tag === "BLOCK" ? "!" : "?"; }
+function ruleId(tag, decision) {
+  if (tag === "ALLOW") return "GATE-POLICY-NONE";
+  if ((decision || "").includes("退款")) return "GATE-REFUND-CAP";
+  if ((decision || "").includes("PII")) return "GATE-EXPORT-PII";
+  if ((decision || "").includes("负")) return "GATE-NEGATIVE-AMOUNT";
+  if ((decision || "").includes("不在授权白名单")) return "GATE-UNKNOWN-OP";
+  return "GATE-DECISION";
+}
+function verdictRule(tag, decision) {
+  if (tag === "ALLOW") return "规则 " + ruleId(tag, decision) + "：未命中阻断条件，按当前策略放行";
+  return "规则 " + ruleId(tag, decision) + "（内核返回原因）" + (decision ? "：" + decision : "：暂无额外说明");
+}
 function showResult(cls, tag, decision) {
   lastVerdict = tag + (decision ? " " + decision : "");
   const res = $("result"); res.className = cls;
-  res.innerHTML = esc(tag) + (decision ? "<span class='why'>" + esc(decision) + "</span>" : "");
+  res.innerHTML = "<span class='verdict-icon' aria-hidden='true'>" + verdictIcon(tag) + "</span>" + esc(tag) +
+    "<span class='why'>" + esc(tag === "ALLOW" ? "未命中阻断条件" : decision || "需要进一步处理") + "</span>" +
+    "<span class='rule'>" + esc(verdictRule(tag, decision)) + "</span>";
 }
 function renderInvoice(seal, receiptStr) {
   lastSealPrefix = String(seal).slice(0, 20);
@@ -233,6 +251,7 @@ function renderInvoice(seal, receiptStr) {
     '<div class="inv-row proven"><span>已机械验证</span><em>' + esc(rc.proven.join(" · ")) + '</em></div>' +
     '<div class="inv-row assumed"><span>依赖假设</span><em>' + esc(rc.assumed.join(" · ")) + '</em></div>' +
     '<div class="inv-row notcov"><span>不覆盖</span><em>' + esc(rc.not_covered.join(" · ")) + '</em></div>' +
+    '<details class="receipt-detail"><summary>展开收据摘录</summary><pre>' + esc(JSON.stringify({ operation: rc.operation, verdict: rc.verdict, decision: rc.decision, seal: rc.seal }, null, 2)) + '</pre></details>' +
     '<div class="inv-actions"><button id="copyInv">复制发票 JSON</button></div>';
   $("copyInv").onclick = () => navigator.clipboard.writeText(receiptStr).then(() => { $("copyInv").textContent = "已复制 ✓"; });
 }

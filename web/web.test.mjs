@@ -26,4 +26,8 @@ test("前端纯壳：index.html 无业务算法、只 import WASM", () => {
   assert.ok(!html.includes("crypto.subtle"), "不得前端自算 SHA");
   assert.ok(!html.includes("factseal-gate/v1|op="), "不得前端拼 canonical");
   assert.ok(!html.includes("prevSeal"), "不得前端维护审计链");
+  assert.ok(html.includes("verdictIcon"), "三态图标应由页面渲染");
+  assert.ok(html.includes("展开收据摘录"), "应提供可展开的收据摘录");
+  assert.ok(html.includes("gate_decide"), "判定必须调用 WASM 导出");
+  assert.ok(!html.includes("fetch(\"https://"), "不得向外部地址发送数据");
 });
