@@ -70,7 +70,7 @@
   "branch": "main",
   "commit": "1f497f4",
   "released": false,
-  "updated_at": "2026-12-20 13:33",
+  "updated_at": "2026-12-20 13:49",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",

@@ -1618,6 +1618,146 @@ fn proof_receipt_cmd(sub: &[String]) -> ExitCode {
     }
 }
 
+fn pct(d: usize, t: usize) -> f64 {
+    if t == 0 {
+        0.0
+    } else {
+        ((d as f64 * 100.0 / t as f64) * 10.0).round() / 10.0
+    }
+}
+
+/// 进度看板计算（等价 scripts/progress.py）：tasks 与 release 双口径 -> web/progress.json。
+fn progress_cmd(_sub: &[String]) -> ExitCode {
+    let r = root();
+    let mut groups: Vec<Value> = Vec::new();
+    let mut cur: Option<(String, usize, usize)> = None;
+    let mut done = 0usize;
+    let mut total = 0usize;
+    for line in fs::read_to_string(r.join(".codeartsdoer/specs/compliance_gate/tasks.md"))
+        .unwrap_or_default()
+        .lines()
+    {
+        if let Some(name) = line.strip_prefix("## ") {
+            if let Some((n, d, t)) = cur.take() {
+                if t > 0 {
+                    groups.push(json!({"name":n,"done":d,"total":t,"pct":pct(d,t)}));
+                }
+            }
+            cur = Some((name.trim().to_string(), 0, 0));
+            continue;
+        }
+        let l = line.trim_start();
+        if let Some(rest) = l.strip_prefix("- [") {
+            let b = rest.as_bytes();
+            if b.len() >= 2 && b[1] == b']' && (b[0] == b'x' || b[0] == b'X' || b[0] == b' ') {
+                total += 1;
+                if let Some(c) = cur.as_mut() {
+                    c.2 += 1;
+                }
+                if b[0] != b' ' {
+                    done += 1;
+                    if let Some(c) = cur.as_mut() {
+                        c.1 += 1;
+                    }
+                }
+            }
+        }
+    }
+    if let Some((n, d, t)) = cur.take() {
+        if t > 0 {
+            groups.push(json!({"name":n,"done":d,"total":t,"pct":pct(d,t)}));
+        }
+    }
+    let mut rd = 0usize;
+    let mut rt = 0usize;
+    let mut ritems: Vec<Value> = Vec::new();
+    for line in fs::read_to_string(r.join("docs/RELEASE_READINESS.md"))
+        .unwrap_or_default()
+        .lines()
+    {
+        let l = line.trim_start();
+        if let Some(rest) = l.strip_prefix("- [") {
+            let b = rest.as_bytes();
+            if b.len() >= 2 && b[1] == b']' && (b[0] == b'x' || b[0] == b'X' || b[0] == b' ') {
+                rt += 1;
+                let d = b[0] != b' ';
+                if d {
+                    rd += 1;
+                }
+                let name = if rest.len() > 3 {
+                    rest[3..].trim().replace("**", "")
+                } else {
+                    String::new()
+                };
+                let name: String = name.chars().take(90).collect();
+                ritems.push(json!({"name":name,"done":d}));
+            }
+        }
+    }
+    let git_out = |args: &[&str]| -> String {
+        Command::new("git")
+            .args(args)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    let branch = {
+        let x = git_out(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        if x.is_empty() {
+            "?".to_string()
+        } else {
+            x
+        }
+    };
+    let commit = {
+        let x = git_out(&["rev-parse", "--short", "origin/main"]);
+        if x.is_empty() {
+            let y = git_out(&["rev-parse", "--short", "HEAD"]);
+            if y.is_empty() {
+                "?".to_string()
+            } else {
+                y
+            }
+        } else {
+            x
+        }
+    };
+    let released = rt > 0 && rd == rt;
+    let updated = Command::new("date")
+        .arg("+%Y-%m-%d %H:%M")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let data = json!({
+        "tasks": {"done": done, "total": total, "pct": pct(done, total)},
+        "release": {"done": rd, "total": rt, "pct": pct(rd, rt), "items": ritems},
+        "branch": branch, "commit": commit, "released": released,
+        "updated_at": updated,
+        "groups": groups,
+    });
+    let _ = fs::create_dir_all(r.join("web"));
+    let _ = fs::write(
+        r.join("web/progress.json"),
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&data).unwrap_or_default()
+        ),
+    );
+    println!(
+        "tasks {}/{}={:.1}% | release {}/{}={:.1}% released={} commit={}({}) -> web/progress.json",
+        done,
+        total,
+        pct(done, total),
+        rd,
+        rt,
+        pct(rd, rt),
+        if released { "True" } else { "False" },
+        commit,
+        branch
+    );
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1635,6 +1775,7 @@ fn main() -> ExitCode {
         Some("kani-reach") => kani_reach_cmd(&args[2..]),
         Some("proof-roadmap") => proof_roadmap_cmd(&args[2..]),
         Some("proof-receipt") => proof_receipt_cmd(&args[2..]),
+        Some("progress") => progress_cmd(&args[2..]),
         _ => {
             eprintln!(
                 "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"
