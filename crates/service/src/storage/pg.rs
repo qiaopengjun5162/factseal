@@ -6,8 +6,11 @@ use std::time::Duration;
 
 use factseal_core::redact::redact;
 use factseal_evidence::chain::{self, AuditEntry};
-use sqlx::postgres::PgPoolOptions;
-use sqlx::PgPool;
+use sqlx_core::migrate::Migrator;
+use sqlx_core::query::query;
+use sqlx_core::query_as::query_as;
+use sqlx_core::query_scalar::query_scalar;
+use sqlx_postgres::{PgPool, PgPoolOptions};
 
 use super::{Storage, StoreError, WorkflowRunRow};
 
@@ -24,7 +27,7 @@ impl PgStore {
             // 语句级超时（18.2 E2）：每条语句上限 3s，超时由 PG 中止 → sqlx 错误 → fail-closed。
             .after_connect(|conn, _meta| {
                 Box::pin(async move {
-                    sqlx::query("SET statement_timeout = 3000")
+                    query("SET statement_timeout = 3000")
                         .execute(conn)
                         .await?;
                     Ok(())
@@ -32,7 +35,10 @@ impl PgStore {
             })
             .connect(url)
             .await?;
-        sqlx::migrate!("./migrations")
+        let dir = migrations_dir();
+        Migrator::new(dir.as_path())
+            .await
+            .map_err(|e| StoreError::Internal(format!("migrate load ({}): {e}", dir.display())))?
             .run(&pool)
             .await
             .map_err(|e| StoreError::Internal(format!("migrate: {e}")))?;
@@ -41,7 +47,7 @@ impl PgStore {
 
     /// 轻量连通性探测（供 `/readyz` / factory 探活）。
     pub async fn ping(&self) -> Result<(), StoreError> {
-        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        query("SELECT 1").execute(&self.pool).await?;
         Ok(())
     }
 }
@@ -52,29 +58,43 @@ fn u32_of(v: i64) -> Result<u32, StoreError> {
         .map_err(|_| StoreError::Internal(format!("DB 列越界 i64->u32（疑似数据损坏）：{v}")))
 }
 
+/// 迁移目录：优先 `FACTSEAL_MIGRATIONS_DIR`（镜像内由 Dockerfile 指定），
+/// 否则依运行目录回退 `crates/service/migrations`（仓库根）或 `migrations`（crate 根/测试）。
+fn migrations_dir() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("FACTSEAL_MIGRATIONS_DIR") {
+        return std::path::PathBuf::from(p);
+    }
+    for cand in ["crates/service/migrations", "migrations"] {
+        let p = std::path::Path::new(cand);
+        if p.is_dir() {
+            return p.to_path_buf();
+        }
+    }
+    std::path::PathBuf::from("crates/service/migrations")
+}
+
 #[async_trait::async_trait]
 impl Storage for PgStore {
     async fn append(&self, tenant: &str, action: &str) -> Result<AuditEntry, StoreError> {
         let action = redact(action);
         let mut tx = self.pool.begin().await?;
         // 同租户链头串行：事务级 advisory lock（提交/回滚自动释放）。
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+        query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
             .bind(tenant)
             .execute(&mut *tx)
             .await?;
-        let row: Option<(i64, String)> = sqlx::query_as(
-            "SELECT seq, seal FROM audit WHERE tenant = $1 ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(tenant)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let row: Option<(i64, String)> =
+            query_as("SELECT seq, seal FROM audit WHERE tenant = $1 ORDER BY seq DESC LIMIT 1")
+                .bind(tenant)
+                .fetch_optional(&mut *tx)
+                .await?;
         let (last, prev) = match row {
             Some((s, se)) => (u32_of(s)?, se),
             None => (0, chain::GENESIS.to_string()),
         };
         let seq = last + 1;
         let seal = chain::entry_seal(seq, &prev, &action);
-        sqlx::query(
+        query(
             "INSERT INTO audit(tenant,seq,prev_seal,action,seal,created_at) VALUES($1,$2,$3,$4,$5,now()::text)",
         )
         .bind(tenant)
@@ -94,12 +114,11 @@ impl Storage for PgStore {
     }
 
     async fn head(&self, tenant: &str) -> Result<(u32, String), StoreError> {
-        let row: Option<(i64, String)> = sqlx::query_as(
-            "SELECT seq, seal FROM audit WHERE tenant = $1 ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(tenant)
-        .fetch_optional(&self.pool)
-        .await?;
+        let row: Option<(i64, String)> =
+            query_as("SELECT seq, seal FROM audit WHERE tenant = $1 ORDER BY seq DESC LIMIT 1")
+                .bind(tenant)
+                .fetch_optional(&self.pool)
+                .await?;
         Ok(match row {
             Some((s, se)) => (u32_of(s)?, se),
             None => (0, chain::GENESIS.to_string()),
@@ -107,7 +126,7 @@ impl Storage for PgStore {
     }
 
     async fn all_by_tenant(&self, tenant: &str) -> Result<Vec<AuditEntry>, StoreError> {
-        let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        let rows: Vec<(i64, String, String, String)> = query_as(
             "SELECT seq, prev_seal, action, seal FROM audit WHERE tenant = $1 ORDER BY seq ASC",
         )
         .bind(tenant)
@@ -137,11 +156,11 @@ impl Storage for PgStore {
         proof_ref: &str,
     ) -> Result<u32, StoreError> {
         let next: i64 =
-            sqlx::query_scalar("SELECT COALESCE(MAX(version),0)+1 FROM policy WHERE tenant = $1")
+            query_scalar("SELECT COALESCE(MAX(version),0)+1 FROM policy WHERE tenant = $1")
                 .bind(tenant)
                 .fetch_one(&self.pool)
                 .await?;
-        sqlx::query(
+        query(
             "INSERT INTO policy(tenant,version,toml,proof_ref,created_at) VALUES($1,$2,$3,$4,now()::text)",
         )
         .bind(tenant)
@@ -157,7 +176,7 @@ impl Storage for PgStore {
         &self,
         tenant: &str,
     ) -> Result<Option<(u32, String, String)>, StoreError> {
-        let row: Option<(i64, String, String)> = sqlx::query_as(
+        let row: Option<(i64, String, String)> = query_as(
             "SELECT version, toml, proof_ref FROM policy WHERE tenant = $1 ORDER BY version DESC LIMIT 1",
         )
         .bind(tenant)
@@ -173,7 +192,7 @@ impl Storage for PgStore {
         &self,
         tenant: &str,
     ) -> Result<Vec<(u32, String, String)>, StoreError> {
-        let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        let rows: Vec<(i64, String, String)> = query_as(
             "SELECT version, created_at, proof_ref FROM policy WHERE tenant = $1 ORDER BY version DESC",
         )
         .bind(tenant)
@@ -188,7 +207,7 @@ impl Storage for PgStore {
 
     async fn policy_toml(&self, tenant: &str, version: u32) -> Result<Option<String>, StoreError> {
         let row: Option<(String,)> =
-            sqlx::query_as("SELECT toml FROM policy WHERE tenant = $1 AND version = $2")
+            query_as("SELECT toml FROM policy WHERE tenant = $1 AND version = $2")
                 .bind(tenant)
                 .bind(version as i64)
                 .fetch_optional(&self.pool)
@@ -197,7 +216,7 @@ impl Storage for PgStore {
     }
 
     async fn put_workflow_run(&self, run: &WorkflowRunRow) -> Result<(), StoreError> {
-        sqlx::query(
+        query(
             "INSERT INTO workflow_run(tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,steps_fingerprint,anchor_len,anchor_head,created_at)
              VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()::text)
              ON CONFLICT (tenant, workflow_run_id) DO UPDATE SET
@@ -226,7 +245,7 @@ impl Storage for PgStore {
         tenant: &str,
         id: &str,
     ) -> Result<Option<WorkflowRunRow>, StoreError> {
-        let row: Option<(String, String, String, String, String, String, i64, String, String)> = sqlx::query_as(
+        let row: Option<(String, String, String, String, String, String, i64, String, String)> = query_as(
             "SELECT tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,steps_fingerprint,anchor_len,anchor_head,created_at
              FROM workflow_run WHERE tenant = $1 AND workflow_run_id = $2",
         )
@@ -267,14 +286,14 @@ impl Storage for PgStore {
         value: &str,
         updated_by: &str,
     ) -> Result<u32, StoreError> {
-        let next: i64 = sqlx::query_scalar(
+        let next: i64 = query_scalar(
             "SELECT COALESCE(MAX(version),0)+1 FROM config WHERE tenant=$1 AND key=$2",
         )
         .bind(tenant)
         .bind(key)
         .fetch_one(&self.pool)
         .await?;
-        sqlx::query(
+        query(
             "INSERT INTO config(tenant,key,version,value,updated_by,created_at) VALUES($1,$2,$3,$4,$5,now()::text)",
         )
         .bind(tenant)
@@ -292,7 +311,7 @@ impl Storage for PgStore {
         tenant: &str,
         key: &str,
     ) -> Result<Option<(u32, String)>, StoreError> {
-        let row: Option<(i64, String)> = sqlx::query_as(
+        let row: Option<(i64, String)> = query_as(
             "SELECT version,value FROM config WHERE tenant=$1 AND key=$2 ORDER BY version DESC LIMIT 1",
         )
         .bind(tenant)
@@ -310,7 +329,7 @@ impl Storage for PgStore {
         tenant: &str,
         key: &str,
     ) -> Result<Vec<(u32, String, String, String)>, StoreError> {
-        let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        let rows: Vec<(i64, String, String, String)> = query_as(
             "SELECT version,value,updated_by,created_at FROM config WHERE tenant=$1 AND key=$2 ORDER BY version DESC",
         )
         .bind(tenant)
@@ -331,7 +350,7 @@ impl Storage for PgStore {
         version: u32,
     ) -> Result<Option<String>, StoreError> {
         let row: Option<(String,)> =
-            sqlx::query_as("SELECT value FROM config WHERE tenant=$1 AND key=$2 AND version=$3")
+            query_as("SELECT value FROM config WHERE tenant=$1 AND key=$2 AND version=$3")
                 .bind(tenant)
                 .bind(key)
                 .bind(version as i64)

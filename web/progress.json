@@ -172,7 +172,7 @@
     }
   ],
   "release": {
-    "done": 13,
+    "done": 14,
     "items": [
       {
         "done": true,
@@ -219,8 +219,8 @@
         "name": "百万级审计链性能（100 万条单事务追加 3.21s、读回 0.28s、链校验 1.13s；SQLite；PG/HTTP 批量导入未做）"
       },
       {
-        "done": false,
-        "name": "libsqlite3 CVE 依赖治理（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）"
+        "done": true,
+        "name": "libsqlite3 CVE 依赖治理（拆 `sqlx-core+sqlx-postgres` 移除 sqlx-sqlite；`rusqlite 0.44`→libsqlite3-"
       },
       {
         "done": false,
@@ -247,7 +247,7 @@
         "name": "第三方等保测评（授权范围）复测通过"
       }
     ],
-    "pct": 72.2,
+    "pct": 77.8,
     "total": 18
   },
   "released": false,
@@ -256,5 +256,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 14:43"
+  "updated_at": "2026-12-20 14:50"
 }

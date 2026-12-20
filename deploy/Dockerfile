@@ -11,6 +11,8 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/target/release/factseal-server /usr/local/bin/factseal-server
+COPY --from=build /app/crates/service/migrations /opt/factseal/migrations
 ENV FACTSEAL_ADDR=0.0.0.0:8099
+ENV FACTSEAL_MIGRATIONS_DIR=/opt/factseal/migrations
 EXPOSE 8099
 ENTRYPOINT ["factseal-server"]

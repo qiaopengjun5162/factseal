@@ -18,7 +18,7 @@
 - [x] 容器端到端实测（compose + `nginx -t` + TLS：301/HSTS/HTTP2、探针免凭据、伪造头剥离、Bearer 判定；SQLite/PG 双后端）
 - [x] 并发/QPS 压测（release，c=1/8/32/64，约 2.0–2.4k RPS；10k 链读回校验 29–33ms；实测入 `docs/PERFORMANCE.md`）
 - [x] 百万级审计链性能（100 万条单事务追加 3.21s、读回 0.28s、链校验 1.13s；SQLite；PG/HTTP 批量导入未做）
-- [ ] **libsqlite3 CVE 依赖治理**（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）
+- [x] libsqlite3 CVE 依赖治理（拆 `sqlx-core+sqlx-postgres` 移除 sqlx-sqlite；`rusqlite 0.44`→libsqlite3-sys 0.41；`cargo audit` 0 项）
 - [ ] Capability 细粒度授权（主体/对象范围/动作/约束交集，读·建议·改分权）
 - [x] workflow `run_id` 绑定 steps 指纹（同 run_id 换 steps → 409，SQLite/PG 双后端；HTTP 实测）
 - [ ] Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）

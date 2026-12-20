@@ -18,6 +18,7 @@ scripts/init.sh            # 准备数据目录 + 打印配置摘要（幂等）
 | `FACTSEAL_BACKUP_DIR` | 升级/回滚备份目录 | `.backups` |
 | `FACTSEAL_PID_FILE` | PID 文件 | `.factseal.pid` |
 | `FACTSEAL_RATE_LIMIT_PER_SEC` | 进程内入口限流（每进程每秒；超限 429） | `1000` |
+| `FACTSEAL_MIGRATIONS_DIR` | PG 迁移目录（镜像内 `/opt/factseal/migrations`；本地回退 `crates/service/migrations`/`migrations`） | 自动探测 |
 
 生产默认走 PostgreSQL；连接串缺失/不可连且未开回退 → **进程非零退出、`/readyz` 不通过**（绝不降级放行）。
 
@@ -74,7 +75,7 @@ DATABASE_URL='postgres://factseal:factseal@postgres:5432/factseal' \
 docker compose -f deploy/docker-compose.yml --profile pg up -d
 ```
 
-- 构建：多阶段 Dockerfile；工具链与仓库对齐 `rust:1.100-slim`（传递依赖 `ar_archive_writer` 要求 edition2024 / Cargo ≥1.85，旧 1.83 镜像会直接构建失败）。
+- 构建：多阶段 Dockerfile；运行镜像内含 `/opt/factseal/migrations`（PG 运行时加载），工具链与仓库对齐 `rust:1.100-slim`（传递依赖 `ar_archive_writer` 要求 edition2024 / Cargo ≥1.85，旧 1.83 镜像会直接构建失败）。
 - `.dockerignore` 已把构建上下文从整仓（约 30G，含录屏/文档）收敛到源码级；**改动前请勿删除**。
 - 实测（2026-12-20，本机 OrbStack）：`nginx -t` 通过；80→443 301；HTTP/2 + TLS1.2/1.3 + HSTS；
   `/healthz`、`/readyz` 无凭据 200；`/metrics` 无凭据 401；`Authorization: Bearer alice.changeme` 下 `/decide` 正确 block/allow；

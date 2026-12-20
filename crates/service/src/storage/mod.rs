@@ -29,7 +29,7 @@ pub enum StoreError {
     /// 存储不可用（语句级超时 / 连接失败 / 熔断打开）：**一律 fail-closed**，不得降级放行。
     Unavailable(String),
     #[cfg(feature = "pg")]
-    Sqlx(sqlx::Error),
+    Sqlx(sqlx_core::error::Error),
 }
 
 impl std::fmt::Display for StoreError {
@@ -51,8 +51,8 @@ impl From<rusqlite::Error> for StoreError {
     }
 }
 #[cfg(feature = "pg")]
-impl From<sqlx::Error> for StoreError {
-    fn from(e: sqlx::Error) -> Self {
+impl From<sqlx_core::error::Error> for StoreError {
+    fn from(e: sqlx_core::error::Error) -> Self {
         StoreError::Sqlx(e)
     }
 }
