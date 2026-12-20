@@ -1,0 +1,10 @@
+# 示例策略（与真实判定同源；示例数据虚构，如 EXAM-0001）
+# 用法：factseal decide-policy examples/policy.toml refund 5001（>5000 元 → BLOCK）
+[gate]
+# 单笔退款上限（分）：500000 = 5000 元
+refund_cap_cents = 500000
+allowed_ops = refund,export,db_delete,device_cmd
+
+[cmdguard]
+cmd_enabled = true
+cmd_extra_deny = production-db, drop-all

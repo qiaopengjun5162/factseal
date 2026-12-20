@@ -40,7 +40,7 @@ AI 写规则或写实现，可能**前后不一致、漏判、自相矛盾**甚�
 cargo test --offline          # 单元/集成/对账（含参考模型差分与证据链属性测试）
 cd lean && lake build         # 规格与一般定理
 bash scripts/kani.sh          # 12 条 Kani harness 逐条隔离运行（结果落 proofs/kani_results.tsv）
-python3 scripts/proof_check.py  # 反注水门禁：承诺<->证据<->源码 三方核对（just proof-honesty）
+./target/debug/factseal-xtask proof-check  # 反注水门禁：承诺<->证据<->源码 三方核对（just proof-honesty）
 node scripts/e2e_parity.js    # 三端判定 + 封签一致
 ```
 

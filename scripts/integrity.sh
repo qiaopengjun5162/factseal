@@ -5,11 +5,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 WASM="web/pkg/factseal_web_wasm_bg.wasm"
 [ -f "$WASM" ] || { echo "缺 $WASM（先 wasm-pack build）"; exit 1; }
-python3 - "$WASM" <<'PY'
-import hashlib, json, sys
-p = sys.argv[1]
-h = hashlib.sha256(open(p, "rb").read()).hexdigest()
-out = {"path": p, "sha256": h, "note": "部署层用此哈希做 SRI/CSP 或加载前校验；前端不重算业务逻辑"}
-open("web/integrity.json", "w", encoding="utf-8").write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
-print("integrity:", h)
-PY
+if command -v sha256sum >/dev/null 2>&1; then H="$(sha256sum "$WASM" | awk '{print $1}')"; else H="$(shasum -a 256 "$WASM" | awk '{print $1}')"; fi
+[ -n "$H" ] || { echo "sha256 失败"; exit 1; }
+printf '{\n  "path": "%s",\n  "sha256": "%s",\n  "note": "构建层 SRI/CSP 锚点；前端不重算业务逻辑（纯壳）"\n}\n' "$WASM" "$H" > web/integrity.json
+echo "integrity: $H"

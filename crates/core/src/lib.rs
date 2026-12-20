@@ -144,6 +144,7 @@ pub trait AuditRule {
 }
 
 /// 从文本里抽取数字 token：支持小数点与千分位逗号（382、57.3、24,397）。
+#[allow(clippy::if_same_then_else)]
 fn extract_numbers(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();

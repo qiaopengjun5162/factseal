@@ -3,7 +3,7 @@ import GateSpec
 open FactSeal.Gate
 
 def opTypes : List OpType := [.refund, .export, .dbDelete, .deviceCmd, .other]
-def amounts : List Int := [0, 999999, 1000000, 1000001, 5000000]
+def amounts : List Int := [-5000001, -1000000, -1, 0, 999999, 1000000, 1000001, 5000000]
 def piis : List Bool := [false, true]
 
 def opTypeStr : OpType → String

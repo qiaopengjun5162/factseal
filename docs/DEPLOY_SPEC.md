@@ -59,19 +59,18 @@ cd web && python3 -m http.server 8765
 ## 5. 形态 B：Docker Compose 单机服务
 
 ```bash
-# 默认：server(sqlite 卷)
+# 生产默认：server + PostgreSQL
 docker compose -f deploy/docker-compose.yml up -d
 
-# + PostgreSQL
-docker compose -f deploy/docker-compose.yml --profile pg up -d \
-  ; DATABASE_URL=postgres://factseal:factseal@127.0.0.1:5432/factseal
-
-# + Nginx 反代 / 静态（8080）
+# + Nginx 反代 / 静态（8080/8443）
 docker compose -f deploy/docker-compose.yml --profile nginx up -d
+
+# 本地/离线 SQLite 演示（不进生产编排）
+FACTSEAL_STORAGE=sqlite FACTSEAL_DB=/tmp/factseal.db ./target/debug/factseal-server
 ```
-- 镜像：`deploy/Dockerfile`（多阶段，编译含 `pg` feature 同时支持 sqlite/postgres）。
+- 镜像：`deploy/Dockerfile`（多阶段，含 `pg` feature；生产默认 PostgreSQL，SQLite 仅本地/离线演示）。
 - **生产请钉死镜像 digest**，避免漂移。
-- 数据卷：`sqlite-data`（`/data/factseal.db`）、`pgdata`。
+- 数据卷：`pgdata`（生产默认）；`sqlite-data`（仅本地 SQLite 覆盖时使用）。
 
 ## 6. 形态 C：二进制直接部署
 

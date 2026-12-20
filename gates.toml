@@ -1,12 +1,12 @@
 # 单一门禁事实源（19.8 / E10）
-# 本地 pre-commit 钩子 / `just check` / CI 全部通过 `scripts/gates.py` 从此文件派生，消除命令集漂移。
+# 本地 pre-commit 钩子 / `just check` / CI 全部通过 `./target/debug/factseal-xtask gates` 从此文件派生，消除命令集漂移。
 # 字段：name, cmd, stage(pre-commit|ci|both), scope(staged|all-files), required, desc, slow?
 # 反模式治理：本地钩子只做快速反馈（--no-verify 可绕过）；CI 以 --all-files 无条件兜底，绕过者仍被拦。
 
 [[gate]]
 name = "hygiene"
 desc = "通用文件卫生：行尾空白/合并冲突/大文件/大小写冲突/配置解析/源码末尾换行"
-cmd = "python3 scripts/file_hygiene.py"
+cmd = "./target/debug/factseal-xtask file-hygiene"
 stage = "both"
 scope = "both-follow-stage"
 required = true
@@ -29,8 +29,8 @@ required = true
 
 [[gate]]
 name = "typos"
-desc = "拼写检查（未安装则 SKIP，不阻断）"
-cmd = "bash -c 'command -v typos >/dev/null 2>&1 && typos crates web scripts Justfile || echo \"[skip] typos 未安装\"'"
+desc = "拼写检查（未安装则 SKIP；已安装则发现拼写错误即失败，fail-closed）"
+cmd = "bash -c 'if ! command -v typos >/dev/null 2>&1; then echo \"[skip] typos 未安装\"; exit 0; fi; typos crates web scripts Justfile'"
 stage = "both"
 scope = "all-files"
 required = true
@@ -102,7 +102,7 @@ required = false
 [[gate]]
 name = "gitleaks"
 desc = "密钥扫描（未安装则 SKIP；CI 另有 action 兜底）"
-cmd = "bash -c 'command -v gitleaks >/dev/null 2>&1 && gitleaks git --config .gitleaks.toml --redact || echo \"[skip] gitleaks 未安装\"'"
+cmd = "bash -c 'if ! command -v gitleaks >/dev/null 2>&1; then echo \"[skip] gitleaks 未安装\"; exit 0; fi; gitleaks git --config .gitleaks.toml --redact'"
 stage = "ci"
 scope = "all-files"
 required = true
@@ -110,7 +110,7 @@ required = true
 [[gate]]
 name = "cargo-deny"
 desc = "依赖/许可/advisory 审计（未安装则 SKIP；CI 另有 action 兜底）"
-cmd = "bash -c 'command -v cargo-deny >/dev/null 2>&1 && cargo deny check || echo \"[skip] cargo-deny 未安装\"'"
+cmd = "bash -c 'if ! command -v cargo-deny >/dev/null 2>&1; then echo \"[skip] cargo-deny 未安装\"; exit 0; fi; cargo deny check'"
 stage = "ci"
 scope = "all-files"
 required = false
@@ -127,7 +127,7 @@ slow = true
 [[gate]]
 name = "lean-build"
 desc = "Lean 规格与定理编译（慢；未安装则 SKIP）"
-cmd = "bash -c 'command -v lake >/dev/null 2>&1 && (cd lean && lake build) || echo \"[skip] lake 未安装\"'"
+cmd = "bash -c 'if ! command -v lake >/dev/null 2>&1; then echo \"[skip] lake 未安装\"; exit 0; fi; cd lean && lake build'"
 stage = "ci"
 scope = "all-files"
 required = false
@@ -145,7 +145,7 @@ slow = true
 [[gate]]
 name = "registry"
 desc = "组件 registry 与包契约一致性（25.1/25.2）：字段/路径/依赖/id 唯一"
-cmd = "python3 scripts/registry_check.py"
+cmd = "./target/debug/factseal-xtask registry-check"
 stage = "both"
 scope = "all-files"
 required = true
@@ -153,7 +153,7 @@ required = true
 [[gate]]
 name = "provenance"
 desc = "构建来源 provenance：lock/toolchain/registry 摘要 + receipt 绑定，陈旧或来源不明 fail-closed（19.9）"
-cmd = "python3 scripts/provenance.py verify"
+cmd = "./target/debug/factseal-xtask provenance verify"
 stage = "both"
 scope = "all-files"
 required = true
@@ -161,7 +161,7 @@ required = true
 [[gate]]
 name = "promise-strength"
 desc = "承诺强度/方向标签齐全（12.11）：覆盖 promises 全 id，strength/direction 非空合法"
-cmd = "python3 scripts/promise_strength_check.py"
+cmd = "./target/debug/factseal-xtask promise-strength"
 stage = "both"
 scope = "all-files"
 required = true
@@ -169,7 +169,7 @@ required = true
 [[gate]]
 name = "blast-radius"
 desc = "组件 blast radius 权威边界齐全（12.12）：与 registry 一致、字段非空、链接可达"
-cmd = "python3 scripts/blast_radius_check.py"
+cmd = "./target/debug/factseal-xtask blast-radius"
 stage = "both"
 scope = "all-files"
 required = true
@@ -177,7 +177,7 @@ required = true
 [[gate]]
 name = "deploy-manifest"
 desc = "deploy manifest 单一事实源结构校验（17.4）：字段/存储枚举/health/rollback/commit 格式"
-cmd = "python3 scripts/deploy_manifest.py --check"
+cmd = "./target/debug/factseal-xtask deploy-manifest --check"
 stage = "both"
 scope = "all-files"
 required = true

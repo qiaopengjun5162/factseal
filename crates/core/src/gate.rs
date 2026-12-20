@@ -22,6 +22,7 @@ pub enum OpKind {
 
 impl OpKind {
     /// 把 refund/export/db_delete/device_cmd 解析为 `OpKind`；未知值归 `Other`。
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> OpKind {
         match s {
             "refund" => OpKind::Refund,
@@ -99,6 +100,7 @@ pub const DEFAULT_REFUND_CAP_CENTS: i64 = 1_000_000;
 /// 这是 Kani 有界模型检查的对象——任意输入都不 panic、结论必在 {0,1,2}。
 #[cfg_attr(kani, kani::requires(true))]
 #[cfg_attr(kani, kani::ensures(|r| *r <= 2))]
+#[allow(clippy::if_same_then_else)]
 pub fn decide_code(kind: OpKind, amount_cents: i64, contains_pii: bool, cap_cents: i64) -> u8 {
     if matches!(kind, OpKind::Refund) && amount_cents > cap_cents {
         1

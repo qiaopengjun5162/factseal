@@ -1,9 +1,9 @@
-# factseal 部署编排（17.2）：server + sqlite 卷；可选 postgres(profile=pg) + nginx(profile=nginx)。
+# factseal 部署编排（17.2）：**生产默认 PostgreSQL**（server + postgres）；nginx 可选。
 # 用法：
-#   docker compose -f deploy/docker-compose.yml up -d                      # server(sqlite)+卷
-#   docker compose -f deploy/docker-compose.yml --profile pg up -d         # + postgres
-#   docker compose -f deploy/docker-compose.yml --profile nginx up -d      # + nginx 反代/静态
-# 生产请钉死镜像 digest。
+#   docker compose -f deploy/docker-compose.yml up -d                      # server + postgres（生产默认）
+#   docker compose -f deploy/docker-compose.yml --profile nginx up -d      # + nginx TLS/静态前端
+# SQLite 仅用于本地/离线演示（用 scripts/start.sh 或本地二进制，SQLite 不进生产编排）。
+# 生产请钉死镜像 digest，并替换 POSTGRES_PASSWORD / 凭据 / 授权文件。
 services:
   factseal-server:
     build:
@@ -11,23 +11,35 @@ services:
       dockerfile: deploy/Dockerfile
     image: factseal-server:local
     environment:
-      FACTSEAL_STORAGE: ${FACTSEAL_STORAGE:-sqlite}
+      # 生产默认 PostgreSQL（与代码默认一致：FACTSEAL_STORAGE 缺省=postgres，fail-closed）。
+      FACTSEAL_STORAGE: ${FACTSEAL_STORAGE:-postgres}
       FACTSEAL_DB: /data/factseal.db
       FACTSEAL_ADDR: 0.0.0.0:8099
-      DATABASE_URL: ${DATABASE_URL:-}
+      # 改 PG 口令时，同时设置 POSTGRES_PASSWORD 与此处 DATABASE_URL（保持一致）。
+      DATABASE_URL: ${DATABASE_URL:-postgres://factseal:factseal@postgres:5432/factseal}
+      # 默认 credential（fail-closed，缺凭据即启动失败）；本地可 FACTSEAL_AUTH_MODE=header 覆盖。
+      FACTSEAL_AUTH_MODE: ${FACTSEAL_AUTH_MODE:-credential}
+      FACTSEAL_CREDENTIALS: /etc/factseal/credentials.json
+      # 细粒度授权（credential 模式必需；缺省即启动失败）
+      FACTSEAL_CAPABILITIES: /etc/factseal/capabilities.json
     volumes:
       - sqlite-data:/data
+      # 生产替换为真实凭据文件（只含 sha256 摘要，勿提交明文 secret）。
+      - ${FACTSEAL_CREDENTIALS_FILE:-./credentials.example.json}:/etc/factseal/credentials.json:ro
+      - ${FACTSEAL_CAPABILITIES_FILE:-./capabilities.example.json}:/etc/factseal/capabilities.json:ro
     ports:
       - "8099:8099"
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine
-    profiles: ["pg"]
     environment:
-      POSTGRES_USER: factseal
-      POSTGRES_PASSWORD: factseal
-      POSTGRES_DB: factseal
+      POSTGRES_USER: ${POSTGRES_USER:-factseal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-factseal}
+      POSTGRES_DB: ${POSTGRES_DB:-factseal}
     ports:
       - "5432:5432"
     volumes:

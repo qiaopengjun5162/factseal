@@ -336,7 +336,12 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
         "guard_cmd" => {
             let cmd = args.map(|a| arg_str(a, "command")).unwrap_or_default();
             let v = factseal_core::cmdguard::check(&cmd);
-            mk_result(id, &format!("CMD: {cmd}\n{}", cmd_text(&v)), v.is_block())
+            // fail-closed：非 Allow（含 Review）一律 isError=true，阻止 AI 继续执行。
+            mk_result(
+                id,
+                &format!("CMD: {cmd}\n{}", cmd_text(&v)),
+                !matches!(v, factseal_core::cmdguard::CmdVerdict::Allow),
+            )
         }
         "guard_flow" => {
             let steps: Vec<factseal_core::flowguard::Step> = args
@@ -349,7 +354,7 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
             mk_result(
                 id,
                 &flow_text(&v),
-                matches!(v, factseal_core::flowguard::FlowVerdict::Block(_)),
+                !matches!(v, factseal_core::flowguard::FlowVerdict::Allow),
             )
         }
         "gate_receipt" => {
@@ -381,7 +386,8 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
                 tag,
                 &d.to_string(),
             );
-            mk_result(id, &j, matches!(d, factseal_core::gate::Decision::Block(_)))
+            // fail-closed：非 Allow（含 Review）一律 isError=true。
+            mk_result(id, &j, !matches!(d, factseal_core::gate::Decision::Allow))
         }
         "guard_file" => {
             let action = args.map(|a| arg_str(a, "action")).unwrap_or_default();
@@ -390,7 +396,7 @@ fn handle_call(req: &J, id: &Option<J>) -> String {
             mk_result(
                 id,
                 &format!("FILE {action} {path}\n{}", cmd_text(&v)),
-                v.is_block(),
+                !matches!(v, factseal_core::cmdguard::CmdVerdict::Allow),
             )
         }
         _ => mk_result(id, &format!("未知工具: {name}"), true),

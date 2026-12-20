@@ -10,6 +10,13 @@
 | 给 AI 助手加“闸门” | `factseal integrate claude`（或 `cursor`/`codearts`）→ 客户端起 `factseal mcp` | 危险命令/敏感文件/外发在**执行前**被 block/review |
 | 要权威判定+审计+多租户 | 起 `factseal-server`（HTTP） | `/v1/decide` 判定+封签；`/v1/audit` 可回溯 |
 
+## 1.1 前置检查（30 秒，强烈建议）
+
+```bash
+just doctor
+```
+会检查 `cargo` / `node` / `web/pkg/*.wasm` / `web/integrity.json` 是否就绪；缺什么会直接给出修复命令。
+
 ## 2. 第一步：把项目跑起来（一次性）
 > 想先看端到端效果：`bash scripts/demo.sh`（CLI 判定 + 起服务 + `/v1/decide` + `/v1/audit`，自动收尾）。
 
@@ -46,11 +53,14 @@ curl -s -X POST localhost:8099/v1/decide -H 'content-type: application/json' \
   -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}'
 curl -s localhost:8099/v1/audit -H 'x-tenant: default'
 ```
-生产（PostgreSQL + 凭据认证，fail-closed）：
+生产（PostgreSQL + 凭据认证，fail-closed；默认编排即 PostgreSQL）：
 ```bash
-docker compose -f deploy/docker-compose.yml --profile pg up -d
+# 首次部署前：替换凭据/授权文件，并改 POSTGRES_PASSWORD 与 DATABASE_URL
+docker compose -f deploy/docker-compose.yml --profile nginx up -d
+# 仅本地二进制调试（不推荐生产）：
 FACTSEAL_STORAGE=postgres DATABASE_URL=postgres://USER:PASS@host:5432/db \
 FACTSEAL_AUTH_MODE=credential FACTSEAL_CREDENTIALS=deploy/credentials.json \
+FACTSEAL_CAPABILITIES=deploy/capabilities.json \
 cargo run -p factseal-service --features pg --bin factseal-server
 ```
 端点一览：`/v1/decide`、`/v1/audit`、`/v1/policy(+versions/rollback)`、`/v1/config(+versions/rollback)`、`/v1/workflow/check`、`/v1/credentials`、`/healthz`、`/readyz`、`/metrics`、`/alerts`。

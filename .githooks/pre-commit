@@ -2,4 +2,4 @@
 # 提交前快速门禁（19.8 / E10）：从单一事实源 gates.toml 派生（stage=pre-commit|both）。
 # 唯一安装方式：git config core.hooksPath .githooks（见 `just install-hooks`，可验证）。
 # 本地钩子仅作快速反馈（--no-verify 可绕过）；CI 以 --all-files 无条件兜底。
-exec python3 "$(dirname "$0")/../scripts/gates.py" pre-commit
+exec cargo run -q -p factseal-xtask -- gates pre-commit

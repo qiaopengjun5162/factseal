@@ -1,5 +1,5 @@
 # 组件 registry（25.1）：机读索引 —— 组件 → 入口/依赖方向/契约/证据/生产边界/退役。
-# 校验：scripts/registry_check.py（字段齐全、路径存在、依赖 id 有效、id 唯一）；门禁 gates.toml[registry]。
+# 校验：./target/debug/factseal-xtask registry-check（字段齐全、路径存在、依赖 id 有效、id 唯一）；门禁 gates.toml[registry]。
 # 包契约模板见 docs/PACKAGE_CONTRACT.md；变更路由见 docs/CHANGE_ROUTING.md。
 
 [[component]]

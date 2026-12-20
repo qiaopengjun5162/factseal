@@ -251,6 +251,7 @@ mod tests {
     }
 
     impl MockTransport {
+        #[allow(clippy::type_complexity)]
         fn new(code: u16, resp: &str) -> (Self, Arc<Mutex<Vec<(String, String, String)>>>) {
             let seen = Arc::new(Mutex::new(Vec::new()));
             (

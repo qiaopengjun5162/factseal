@@ -4,7 +4,7 @@
   "claims": {
     "no_sorry_admit": "lean/ **/*.lean 不得出现 sorry/admit",
     "no_unregistered_axiom": "lean/ 中的 axiom 声明必须 ⊆ allowed_axioms",
-    "evidence_anti_slop": "scripts/proof_check.py（证据台账/反注水/_--selftest_）",
+    "evidence_anti_slop": "factseal-xtask proof-check（证据台账/反注水/_--selftest_）",
     "kani_harnesses": "crates/core/kani-list.json",
     "lean_spec": "lean/GateSpec.lean、lean/Parity.lean",
     "proof_chain": "docs/PROOF_CHAIN.md"

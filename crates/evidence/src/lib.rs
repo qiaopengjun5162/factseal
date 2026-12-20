@@ -106,6 +106,7 @@ const K: [u32; 64] = [
 ];
 
 /// 计算 SHA-256 摘要（32 字节）。
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn sha256(bytes: &[u8]) -> [u8; 32] {
     // 填充：先补 0x80，再补 0 到 len % 64 == 56，末尾接 8 字节大端比特长度。
     let bit_len = (bytes.len() as u64).wrapping_mul(8);

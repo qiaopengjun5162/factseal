@@ -23,6 +23,7 @@ use tower_http::cors::CorsLayer;
 
 use crate::alerts::{evaluate, AlertConfig, MetricsSnapshot};
 use crate::auth::Auth;
+use crate::capability::{Action, CapabilityStore, CapsObject};
 use crate::credentials::{AuthMode, CredentialStore};
 use crate::observe::{Metrics, RateLimiter};
 use crate::resilience::{Admission, BreakerConfig, CircuitBreaker, CircuitState};
@@ -38,6 +39,8 @@ pub enum ApiError {
     Unauthorized,
     Forbidden,
     BadRequest,
+    /// run_id 复用但 steps 不同（幂等键冲突）：409，绝不返回旧结论。
+    Conflict,
     NotFound,
     TooManyRequests,
     Unavailable,
@@ -51,6 +54,7 @@ impl ApiError {
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
             ApiError::Forbidden => StatusCode::FORBIDDEN,
             ApiError::BadRequest => StatusCode::BAD_REQUEST,
+            ApiError::Conflict => StatusCode::CONFLICT,
             ApiError::NotFound => StatusCode::NOT_FOUND,
             ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -90,6 +94,8 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub limiter: Arc<RateLimiter>,
     pub creds: Arc<CredentialStore>,
+    /// Capability 细粒度授权（对象 × 读/建议/改 × 约束交集）。
+    pub caps: Arc<CapabilityStore>,
     pub auth_mode: AuthMode,
     /// 当前存储后端标识（`sqlite` / `postgres`），供健康/就绪端点标注。
     pub backend: String,
@@ -139,8 +145,10 @@ fn record_failure(st: &AppState) {
 
 /// 入口治理中间件（9.2）：限流(429) + 租户/鉴权(403) 下沉到中间件链，失败一律 fail-closed。
 async fn governance_mw(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
+    // 存活/就绪探针不参与凭据认证（探针无法携带凭据）；其余端点认证先于限流。
+    let is_probe = matches!(req.uri().path(), "/healthz" | "/readyz");
     // 认证先于限流（3.5）：credential 模式先校验 Authorization，身份取自凭据并覆盖写回头。
-    if st.auth_mode == AuthMode::Credential {
+    if st.auth_mode == AuthMode::Credential && !is_probe {
         let header = req
             .headers()
             .get("authorization")
@@ -260,6 +268,22 @@ pub struct WorkflowReq {
     pub steps: Vec<WorkflowStepReq>,
     #[serde(default)]
     pub run_id: Option<String>,
+}
+
+/// 细粒度能力校验：不足 → 403（fail-closed，绝不返回判定结果）。
+fn require_cap(
+    st: &AppState,
+    tenant: &str,
+    user: &str,
+    obj: CapsObject,
+    act: Action,
+    amount: Option<i64>,
+) -> Result<(), ApiError> {
+    if st.caps.check(tenant, user, obj, act, amount) {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
 }
 
 pub fn tenant_user(h: &HeaderMap) -> (String, String) {
@@ -404,6 +428,14 @@ pub async fn decide_handler(
         Ok(true) => {}
         Ok(false) | Err(_) => return Err(ApiError::Forbidden),
     }
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Decide,
+        Action::Suggest,
+        Some(req.amount_cents),
+    )?;
     breaker_gate(&st)?;
     let op = OperationRequest {
         kind: OpKind::from_str(&req.op_type),
@@ -453,7 +485,8 @@ pub async fn audit_handler(
     State(st): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Audit, Action::Read, None)?;
     let entries = st
         .storage
         .all_by_tenant(&tenant)
@@ -484,7 +517,8 @@ pub async fn get_policy(
     State(st): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<PolicyView>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Policy, Action::Read, None)?;
     let ver = st
         .storage
         .current_policy(&tenant)
@@ -501,7 +535,15 @@ pub async fn put_policy(
     headers: HeaderMap,
     Json(body): Json<PolicyPut>,
 ) -> Result<Json<PolicyView>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Policy,
+        Action::Modify,
+        None,
+    )?;
     let p = Policy::parse(&body.toml).map_err(|_| ApiError::BadRequest)?;
     if body.proof_ref.trim().is_empty() {
         return Err(ApiError::BadRequest);
@@ -519,7 +561,8 @@ pub async fn policy_versions(
     State(st): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Policy, Action::Read, None)?;
     let vs = st
         .storage
         .policy_versions(&tenant)
@@ -541,7 +584,15 @@ pub async fn rollback(
     headers: HeaderMap,
     Json(body): Json<RollbackReq>,
 ) -> Result<Json<PolicyView>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Policy,
+        Action::Modify,
+        None,
+    )?;
     let toml = st
         .storage
         .policy_toml(&tenant, body.version)
@@ -558,6 +609,21 @@ pub async fn rollback(
     Ok(Json(view_of(ver, &p)))
 }
 
+/// steps 指纹（sha256 hex）：幂等键 run_id 必须与 steps 绑定，防止「换 steps 复用旧 run_id」绕过。
+fn steps_fingerprint(steps: &[WorkflowStepReq]) -> String {
+    let joined = steps
+        .iter()
+        .map(|x| {
+            format!(
+                "{}|{}|{}|{}",
+                x.label, x.op_type, x.amount_cents, x.contains_pii
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("#");
+    seal(joined.as_bytes()).0
+}
+
 pub async fn workflow_check(
     State(st): State<AppState>,
     headers: HeaderMap,
@@ -572,6 +638,14 @@ pub async fn workflow_check(
         Ok(true) => {}
         Ok(false) | Err(_) => return Err(ApiError::Forbidden),
     }
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Workflow,
+        Action::Suggest,
+        None,
+    )?;
     breaker_gate(&st)?;
     let policy = st.policy.lock().map_err(|_| ApiError::Internal)?.clone();
     let wsteps: Vec<WorkflowStep> = body
@@ -584,23 +658,10 @@ pub async fn workflow_check(
             contains_pii: x.contains_pii,
         })
         .collect();
+    let fp = steps_fingerprint(&body.steps);
     let run_id = match body.run_id.clone() {
         Some(id) if !id.trim().is_empty() => id,
-        _ => {
-            let joined = body
-                .steps
-                .iter()
-                .map(|x| {
-                    format!(
-                        "{}|{}|{}|{}",
-                        x.label, x.op_type, x.amount_cents, x.contains_pii
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("#");
-            let h = seal(joined.as_bytes()).0;
-            format!("wf-{}", &h[..16])
-        }
+        _ => format!("wf-{}", &fp[..16]),
     };
     // 幂等（22.5）：同 (tenant, run_id) 已存结论则直接返回，不重复追加。
     if let Some(row) = st
@@ -609,6 +670,10 @@ pub async fn workflow_check(
         .await
         .map_err(ApiError::from)?
     {
+        // 幂等必须与 steps 绑定：同一 run_id 换 steps 一律 409（fail-closed）。
+        if row.steps_fingerprint != fp {
+            return Err(ApiError::Conflict);
+        }
         return Ok(Json(serde_json::json!({
             "run_id": run_id, "verdict": row.overall_verdict, "overall_seal": row.workflow_seal,
             "receipt": row.receipt_json, "stored": true,
@@ -649,6 +714,7 @@ pub async fn workflow_check(
         overall_verdict: res.verdict.tag().to_string(),
         receipt_json: res.receipt.clone(),
         workflow_seal: res.overall_seal.clone(),
+        steps_fingerprint: fp.clone(),
         anchor_len,
         anchor_head,
         created_at: String::new(),
@@ -675,7 +741,15 @@ pub async fn get_workflow(
     headers: HeaderMap,
     Path(run_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Workflow,
+        Action::Read,
+        None,
+    )?;
     match st
         .storage
         .get_workflow_run(&tenant, &run_id)
@@ -705,7 +779,8 @@ pub async fn get_config(
     headers: HeaderMap,
     Path(key): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Config, Action::Read, None)?;
     match st
         .storage
         .config_current(&tenant, &key)
@@ -726,7 +801,15 @@ pub async fn put_config(
     Path(key): Path<String>,
     Json(body): Json<ConfigPut>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Config,
+        Action::Modify,
+        None,
+    )?;
     let actor = actor_of(body.updated_by);
     let ver = st
         .storage
@@ -748,7 +831,8 @@ pub async fn config_versions(
     headers: HeaderMap,
     Path(key): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(&st, &tenant, &user, CapsObject::Config, Action::Read, None)?;
     let h = st
         .storage
         .config_history(&tenant, &key)
@@ -770,7 +854,15 @@ pub async fn config_rollback(
     Path(key): Path<String>,
     Json(body): Json<ConfigRollback>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (tenant, _) = tenant_user(&headers);
+    let (tenant, user) = tenant_user(&headers);
+    require_cap(
+        &st,
+        &tenant,
+        &user,
+        CapsObject::Config,
+        Action::Modify,
+        None,
+    )?;
     let value = st
         .storage
         .config_version_value(&tenant, &key, body.version)
@@ -814,6 +906,16 @@ pub fn build_with_storage(storage: Arc<dyn Storage>, backend: &str) -> Result<Ro
     )
 }
 
+/// 入口限流阈值（每进程每秒）：`FACTSEAL_RATE_LIMIT_PER_SEC` 可显式提升；非法/0 回落默认 1000。
+/// 超限一律 429（fail-closed，不做判定）；容量压测需显式提高，避免把 429 误读成吞吐。
+fn rate_limit_per_sec() -> u32 {
+    std::env::var("FACTSEAL_RATE_LIMIT_PER_SEC")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(1000)
+}
+
 /// 带认证模式构造 Router（credential/header）；credential 模式为凭据主体授予 member。
 pub fn build_with_storage_auth(
     storage: Arc<dyn Storage>,
@@ -829,14 +931,16 @@ pub fn build_with_storage_auth(
         let _ = auth.grant(&format!("tenant:{}#member@user:{}", c.tenant, c.id));
     }
     let policy = Policy::default();
+    let caps = Arc::new(CapabilityStore::load(auth_mode).map_err(|e| e.to_string())?);
     let state = AppState {
         storage,
         auth: Arc::new(auth),
         policy: Arc::new(Mutex::new(policy)),
         breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
         metrics: Arc::new(Metrics::new()),
-        limiter: Arc::new(RateLimiter::new(1000, 1)),
+        limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
         creds,
+        caps,
         auth_mode,
         backend: backend.to_string(),
     };
@@ -954,8 +1058,9 @@ mod tests {
             policy: Arc::new(Mutex::new(Policy::default())),
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
-            limiter: Arc::new(RateLimiter::new(1000, 1)),
+            limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
             creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            caps: Arc::new(CapabilityStore::permissive()),
             auth_mode: crate::credentials::AuthMode::Header,
             backend: "sqlite".into(),
         }
@@ -1097,6 +1202,100 @@ mod tests {
         assert_eq!(r.0["steps"][2]["verdict"], "SKIPPED");
         let store = AuditStore::open(&db).unwrap();
         assert_eq!(store.all_by_tenant("default").unwrap().len(), 2);
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[tokio::test]
+    async fn capability_read_only_cannot_decide_or_modify_policy() {
+        let db = temp_db();
+        let mut st = state(&db);
+        st.caps = Arc::new(
+            CapabilityStore::from_json(
+                r#"{"capabilities":[{"subject":"alice","tenant":"default","objects":["audit"],"action":"read"}]}"#,
+            )
+            .unwrap(),
+        );
+        let r = audit_handler(State(st.clone()), headers("alice"))
+            .await
+            .unwrap();
+        assert_eq!(
+            r.0["count"].as_u64(),
+            Some(0),
+            "只读可看审计（空链 count=0）"
+        );
+        let r = decide_handler(State(st.clone()), headers("alice"), Json(decide_req(100))).await;
+        assert!(
+            matches!(r, Err(ApiError::Forbidden)),
+            "无 decide 授权应 403"
+        );
+        let r = put_policy(
+            State(st),
+            headers("alice"),
+            Json(PolicyPut {
+                toml: "[gate]\nrefund_cap_cents = 1000000\n".into(),
+                proof_ref: "proof-x".into(),
+            }),
+        )
+        .await;
+        assert!(matches!(r, Err(ApiError::Forbidden)), "只读不得改策略");
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[tokio::test]
+    async fn capability_amount_ceiling_is_enforced() {
+        let db = temp_db();
+        let mut st = state(&db);
+        st.caps = Arc::new(
+            CapabilityStore::from_json(
+                r#"{"capabilities":[{"subject":"alice","tenant":"default","objects":["decide"],"action":"suggest","amount_ceiling_cents":100000}]}"#,
+            )
+            .unwrap(),
+        );
+        let ok = decide_handler(State(st.clone()), headers("alice"), Json(decide_req(1000))).await;
+        assert!(ok.is_ok(), "上限内应放行");
+        let bad = decide_handler(State(st), headers("alice"), Json(decide_req(5_000_000))).await;
+        assert!(matches!(bad, Err(ApiError::Forbidden)), "超额应 403");
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[tokio::test]
+    async fn workflow_run_id_reuse_with_different_steps_conflicts() {
+        let db = temp_db();
+        let st = state(&db);
+        let step = |amount: i64| WorkflowStepReq {
+            label: "退款".into(),
+            op_type: "refund".into(),
+            amount_cents: amount,
+            contains_pii: false,
+        };
+        let first = WorkflowReq {
+            run_id: Some("client-fixed".into()),
+            steps: vec![step(1000)],
+        };
+        let r = workflow_check(State(st.clone()), headers("alice"), Json(first))
+            .await
+            .unwrap();
+        assert_eq!(r.0["verdict"], "allow");
+
+        let second = WorkflowReq {
+            run_id: Some("client-fixed".into()),
+            steps: vec![step(5_000_000)],
+        };
+        let r = workflow_check(State(st.clone()), headers("alice"), Json(second)).await;
+        assert!(
+            matches!(r, Err(ApiError::Conflict)),
+            "换 steps 复用 run_id 必须 409"
+        );
+
+        let third = WorkflowReq {
+            run_id: Some("client-fixed".into()),
+            steps: vec![step(1000)],
+        };
+        let r = workflow_check(State(st), headers("alice"), Json(third))
+            .await
+            .unwrap();
+        assert_eq!(r.0["stored"], true, "同 steps 重放应幂等命中");
+        assert_eq!(r.0["verdict"], "allow");
         let _ = std::fs::remove_file(db);
     }
 
@@ -1323,8 +1522,9 @@ mod tests {
             policy: Arc::new(Mutex::new(Policy::default())),
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
-            limiter: Arc::new(RateLimiter::new(1000, 1)),
+            limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
             creds: Arc::new(crate::credentials::CredentialStore::empty()),
+            caps: Arc::new(CapabilityStore::permissive()),
             auth_mode: crate::credentials::AuthMode::Header,
             backend: "failing".into(),
         };

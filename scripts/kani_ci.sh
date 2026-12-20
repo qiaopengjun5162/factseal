@@ -2,12 +2,15 @@
 # CI Kani 真跑（12.3 防假绿）：一次跑全部 plain harness + function contracts（带 -Z function-contracts）。
 # 任一条未验证成功 → 非零退出。未安装 kani → 显式 SKIP（不阻断离线），已安装则必须全绿。
 set -u
-cd "$(dirname "$0")/../crates/core" || exit 2
+cd "$(dirname "$0")/.." || exit 2
+cargo build -q -p factseal-xtask 2>/dev/null || true
+XT=./target/debug/factseal-xtask
 if ! command -v cargo >/dev/null 2>&1 || ! cargo kani --version >/dev/null 2>&1; then
   echo "[kani][skip] cargo-kani 未安装"
   exit 0
 fi
-HARNESSES="$(python3 -c "import json;d=json.load(open('kani-list.json'));print(' '.join(n for f,ns in d['harnesses'].items() if not f.endswith('proofs_contracts.rs') for n in ns))")"
+HARNESSES="$($XT kani-harnesses --exclude-file proofs_contracts.rs | tr '\n' ' ')"
+cd crates/core || exit 2
 ARGS=""
 for h in $HARNESSES; do ARGS="$ARGS --harness $h"; done
 echo "[kani] plain: $HARNESSES"

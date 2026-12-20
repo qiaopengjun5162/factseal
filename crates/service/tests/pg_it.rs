@@ -85,6 +85,7 @@ async fn workflow_run_idempotent_and_tenant_isolated() {
         overall_verdict: "running".into(),
         receipt_json: "{}".into(),
         workflow_seal: "v1:abc".into(),
+        steps_fingerprint: "fp".into(),
         anchor_len: 0,
         anchor_head: "GENESIS".into(),
         created_at: String::new(),

@@ -27,6 +27,7 @@ async fn http_decide_matches_core_kernel_and_seal() {
         metrics: Arc::new(Metrics::new()),
         limiter: Arc::new(RateLimiter::new(1000, 1)),
         creds: Arc::new(CredentialStore::empty()),
+        caps: Arc::new(factseal_service::capability::CapabilityStore::permissive()),
         auth_mode: AuthMode::Header,
         backend: "sqlite".into(),
     };

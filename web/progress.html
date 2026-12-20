@@ -1,17 +1,24 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>鉴真·合规闸门 · 项目进度（实时）</title>
+<title>鉴真·合规闸门 · 生产就绪度（实时）</title>
 <style>
-:root{--bg:#050506;--fg:#EDEDEF;--mut:#8A8F98;--line:rgba(255,255,255,.08);--acc:#6366F1;--acc2:#A855F7;--ok:#22C55E;--panel:rgba(12,12,15,.66)}
+:root{--bg:#050506;--fg:#EDEDEF;--mut:#8A8F98;--line:rgba(255,255,255,.08);--acc:#6366F1;--acc2:#A855F7;--ok:#22C55E;--warn:#F59E0B;--panel:rgba(12,12,15,.66)}
 *{box-sizing:border-box}body{margin:0;color:var(--fg);font:14px/1.55 Inter,-apple-system,"PingFang SC",sans-serif;
  background:radial-gradient(900px 500px at 10% -10%,rgba(99,102,241,.15),transparent 60%),radial-gradient(800px 460px at 96% 0,rgba(168,85,247,.12),transparent 60%),var(--bg)}
 .wrap{max-width:1080px;margin:0 auto;padding:26px}
 h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bottom:18px}
 .top{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:center;padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
-.ring{--p:0;width:180px;height:180px;border-radius:50%;display:grid;place-items:center;margin:0 auto;
- background:conic-gradient(var(--acc) calc(var(--p)*1%),rgba(255,255,255,.06) 0);position:relative}
+.ring{--p:0;width:180px;height:180px;border-radius:50%;display:grid;place-items:center;margin:0 auto;background:conic-gradient(var(--warn) calc(var(--p)*1%),rgba(255,255,255,.06) 0);position:relative}
+.ring.ok{background:conic-gradient(var(--ok) calc(var(--p)*1%),rgba(255,255,255,.06) 0)}
 .ring::before{content:"";position:absolute;inset:14px;border-radius:50%;background:#0b0b12}
-.ring b{position:relative;font-size:40px;font-weight:800}.ring b small{font-size:14px;color:var(--mut)}
+.ring b{position:relative;font-size:38px;font-weight:800}.ring b small{font-size:13px;color:var(--mut)}
+.ring .lab{position:absolute;bottom:34px;font-size:11px;color:var(--mut)}
 .big{color:var(--mut);font-size:13px;line-height:1.9}.big .k{color:var(--acc)}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line)}
+.tag.no{color:var(--warn);border-color:rgba(245,158,11,.4)}.tag.yes{color:var(--ok);border-color:rgba(34,197,94,.4)}
+.panel{margin-top:16px;border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:14px 18px}
+.panel h2{font-size:14px;margin:0 0 10px}
+.ri{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.ri:last-child{border-bottom:0}.ri .b{color:var(--mut)}.ri.done .b{color:var(--ok)}.ri.todo .b{color:var(--warn)}
 .groups{margin-top:16px;border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:8px 16px}
 .g{display:grid;grid-template-columns:1fr 120px 54px;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .g:last-child{border-bottom:0}.g .n{color:var(--fg);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -19,48 +26,63 @@ h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bot
 .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
 .bar i.full{background:linear-gradient(90deg,#22C55E,#4ade80)}
 .g .p{text-align:right;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
-.note{margin-top:14px;color:var(--mut);font-size:12px}
 </style></head><body><div class="wrap">
-<h1>鉴真 · 合规闸门 — 项目进度（实时）</h1>
-<div class="sub" id="sub">加载 progress.json…（由 <code>just progress</code> 从 tasks.md 勾选自动生成）</div>
+<h1>鉴真 · 合规闸门 — 生产就绪度（实时）</h1>
+<div class="sub" id="sub">加载 progress.json…（数据源：docs/RELEASE_READINESS.md，以主分支/发布为准）</div>
 
 <div class="top">
-  <div class="ring" id="ring" style="--p:0"><b id="pct">—<small>%</small></b></div>
+  <div class="ring" id="ring" style="--p:0"><b id="rpct">—<small>%</small></b><span class="lab">生产就绪</span></div>
   <div class="big">
-    <div>完成：<span class="k" id="done">—</span> / <span class="k" id="total">—</span> 项（数据源：<code>tasks.md</code> 勾选）</div>
-    <div>commit：<span class="k" id="commit">—</span></div>
-    <div>更新时间：<span class="k" id="updated">—</span></div>
-    <div style="margin-top:6px">跑 <code>just progress</code> 重新统计；刷新本页即最新。</div>
+    <div>生产就绪：<span class="k" id="rdone">—</span> / <span class="k" id="rtotal">—</span> 项 · 状态：<span id="reltag" class="tag">—</span></div>
+    <div>任务清单（tasks.md，<b>仅供参考，不等于完成</b>）：<span class="k" id="tdone">—</span> / <span class="k" id="t-total">—</span>（<span class="k" id="tpct">—</span>%）</div>
+    <div>主分支 commit：<span class="k" id="commit">—</span>（<span class="k" id="branch">—</span>）</div>
+    <div>更新时间：<span class="k" id="updated">—</span> · 跑 <code>just progress</code> 重算</div>
   </div>
 </div>
 
+<div class="panel"><h2>发布就绪清单（未勾=发布前必须处理）</h2><div id="items"></div></div>
+
+<div class="panel"><h2>任务清单分组（tasks.md 勾选）</h2><div class="note" style="color:var(--mut);font-size:12px;margin-bottom:6px">说明：分项 100% 仅表示任务清单已勾，**不代表生产就绪**。</div></div>
 <div class="groups" id="groups"></div>
-<div class="note">进度 = tasks.md 里已勾选 `[x]` / 全部任务；勾一项、跑一次 <code>just progress</code>、刷新即可。</div>
 </div>
 <script>
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 async function load(){
   const el=id=>document.getElementById(id);
   try{
-    const r=await fetch("progress.json",{cache:"no-store"});
-    if(!r.ok) throw new Error("HTTP "+r.status);
+    const r=await fetch("progress.json",{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status);
     const d=await r.json();
-    el("pct").innerHTML=esc(d.pct)+"<small>%</small>";
-    el("ring").style.setProperty("--p",d.pct);
-    el("done").textContent=d.done; el("total").textContent=d.total;
-    el("commit").textContent=d.commit; el("updated").textContent=d.updated_at;
-    el("sub").textContent="进度看板 · 数据源 tasks.md 勾选 · 更新于 "+d.updated_at+" · commit "+d.commit;
-    const box=el("groups"); box.innerHTML="";
-    (d.groups||[]).forEach(g=>{
-      const row=document.createElement("div"); row.className="g";
+    const rel=d.release||{done:0,total:0,pct:0,items:[]}, tk=d.tasks||{done:0,total:0,pct:0};
+    const readiness=d.readiness||{status:"未核实",schema_version:""};
+    const readinessSupported=readiness.schema_version==="1";
+    const lists=d.task_lists||{};
+    el("rpct").innerHTML=esc(rel.pct)+"<small>%</small>"; el("ring").style.setProperty("--p",rel.pct);
+    if(rel.total>0 && rel.done===rel.total) el("ring").classList.add("ok");
+    el("rdone").textContent=rel.done; el("rtotal").textContent=rel.total;
+    const tag=el("reltag"); tag.textContent=readinessSupported?readiness.status:"未核实（评估快照缺失或版本不支持）"; tag.className="tag "+(readinessSupported&&readiness.status==="released"?"yes":"no");
+    el("tdone").textContent=tk.done; el("t-total").textContent=tk.total; el("tpct").textContent=tk.pct;
+    el("commit").textContent=d.commit; el("branch").textContent=d.branch; el("updated").textContent=d.updated_at;
+    el("sub").textContent="发布状态 "+(readinessSupported?readiness.status:"未核实")+" · 评估时间 "+(readiness.generated_at||"未知")+" · 任务清单分别统计 · 主分支 commit "+d.commit+" · 更新 "+d.updated_at;
+    const ib=el("items"); ib.innerHTML="";
+    (rel.items||[]).forEach(it=>{
+      const row=document.createElement("div"); row.className="ri "+(it.done?"done":"todo");
+      row.innerHTML='<div class="b">'+(it.done?"✓":"○")+'</div><div>'+esc(it.name)+'</div>'; ib.appendChild(row);
+    });
+     const box=el("groups"); box.innerHTML="";
+     const sources=[
+       ["compliance_gate", lists.compliance_gate||{groups:d.groups||[]}],
+       ["product_experience", lists.product_experience||{groups:[]}]
+     ];
+     sources.forEach(([source,list])=>{
+       const title=document.createElement("div"); title.className="g"; title.innerHTML='<div class="n"><b>'+esc(source)+'</b></div><div></div><div class="p">'+esc(list.done||0)+'/'+esc(list.total||0)+'</div>'; box.appendChild(title);
+       (list.groups||[]).forEach(g=>{
+       const row=document.createElement("div"); row.className="g";
       row.innerHTML='<div class="n" title="'+esc(g.name)+'">'+esc(g.name)+'</div>'+
         '<div class="bar"><i class="'+(g.pct>=100?"full":"")+'" style="width:'+esc(g.pct)+'%"></i></div>'+
-        '<div class="p">'+esc(g.done)+'/'+esc(g.total)+'</div>';
-      box.appendChild(row);
-    });
-  }catch(e){
-    el("sub").textContent="加载 progress.json 失败："+e+"（先运行 just progress）";
-  }
+        '<div class="p">'+esc(g.done)+'/'+esc(g.total)+'</div>'; box.appendChild(row);
+       });
+     });
+  }catch(e){ el("sub").textContent="加载 progress.json 失败："+e+"（先运行 just progress）"; }
 }
 load();
 </script></body></html>

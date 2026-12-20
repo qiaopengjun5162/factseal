@@ -1,0 +1,35 @@
+# Docker 构建上下文白名单化（原来无此文件，会把 30G 仓库全量传给 daemon）
+target/
+.git/
+.github/
+.githooks/
+.cargo/
+.codeartsdoer/
+.vscode/
+node_modules/
+
+# 大体积非运行时资产
+docs/
+www/
+*.mov
+*.mp4
+*.zip
+*.pdf
+*.docx
+*.png
+*.jpg
+
+# 前端构建产物（server 镜像不需要）
+web/pkg/
+web/pkg-node/
+web/node_modules/
+
+# 证明资产与本地数据（镜像只需源码）
+lean/.lake/
+proofs/*.tsv
+*.db
+*.sqlite
+*.sqlite3
+deploy/certs/
+.tmp/
+tmp/

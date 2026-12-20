@@ -1,5 +1,7 @@
 # FactSeal Guard
 
+> Guide: [Quickstart](QUICKSTART.md) · [Product & roles](docs/PRODUCT.md) · [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md) · [Experiences](docs/EXPERIENCE.md)
+
 > Languages: **English** · [简体中文](README.zh-CN.md)
 
 A **formally-verified compliance / safety gate** placed in front of every sensitive AI action — violations are blocked on the spot, compliant actions pass, and the whole process is auditable and reproducible. The **decision core has zero dependencies**; the service layer carries authentication, persistent audit, HTTP and ops.
@@ -7,7 +9,7 @@ A **formally-verified compliance / safety gate** placed in front of every sensit
 ## Architecture (zero-dep core · service may use deps · pure-shell frontend)
 ```
 core (core/evidence, zero-dep): decision gate + guard(cmd/flow/file) + policy + canonical seal + audit chain + anchoring
-service: auth (ReBAC / simple-zanzibar) · audit store (SQLite) · HTTP server (axum) · one-click install · Ed25519 signing · observability
+service: auth (ReBAC / simple-zanzibar + Capability) · audit store (PostgreSQL; SQLite optional local) · HTTP server (axum) · one-click install · Ed25519 signing · observability
 interfaces: CLI · MCP (5 tools) · Web (Rust→WASM, pure-shell frontend that only calls)
 ```
 `just check-arch` enforces the boundaries: zero-dep core / web-wasm only depends on wasm-bindgen / core never depends on the service layer.
@@ -16,30 +18,30 @@ interfaces: CLI · MCP (5 tools) · Web (Rust→WASM, pure-shell frontend that o
 - **P0 decision**: `decide` / `receipt [--json]` (mechanically-verified / assumptions / out-of-scope + seal) / `guard-cmd` (semantic parse, command chains) / `guard-flow` (data-exfiltration flow) / `guard-file` (sensitive paths) / `decide-policy` (policy.toml) / `seal` / `verify` / `demo`
 - **MCP**: `factseal mcp` with 5 tools (gate_decide / guard_cmd / flow / file / gate_receipt); `integrate` prints client config
 - **Web**: `web/` three screens + local Rust→WASM decision + receipt card (copy JSON) + evidence badge (pure shell; all logic in Rust/WASM)
-- **P1 service**: multi-tenant auth (ReBAC) · persistent audit (SQLite) · policy/config/observability skeleton
+- **P1 service**: multi-tenant auth (ReBAC + Capability) · persistent audit (PostgreSQL; SQLite optional local) · policy/config/observability skeleton
 - **P2 integration**: axum HTTP/OpenAPI server (authoritative decision) · one-click install · SDK
 - **P4 security**: audit-chain **anchoring** · Ed25519 **evidence signing** · command **anti-bypass** (base64/xxd/eval) · WASM integrity hash
 - **P5 deploy**: `factseal-server` binary · Dockerfile · health checks
 - **P3 CI**: `.github/workflows/ci.yml` runs the gates on every push/PR; `just ci` mirrors it locally
 
 ## Three-layer verification net
-Tests (`nextest`, incl. reference-model differential and evidence-chain property tests) · Kani (`scripts/kani.sh`, 12 isolated harnesses archived in `proofs/kani_results.tsv`) · Lean (`lean/GateSpec` general theorems + `Parity` 50-combination exhaustive parity; `lake build` / `lake exe parity`).
+Tests (`nextest`, incl. reference-model differential and evidence-chain property tests) · Kani (`scripts/kani.sh`, 12 isolated harnesses archived in `proofs/kani_results.tsv`) · Lean (`lean/GateSpec` general theorems + `Parity` 80-combination exhaustive parity (incl. negative amounts); `lake build` / `lake exe parity`).
 Plus an **anti-honesty-gap gate** `just proof-honesty`: promise ↔ evidence ↔ source three-way cross-check (`proofs/promises.tsv` + `proofs/ledger.tsv`); a "proven" claim without real evidence fails the gate.
 
-<!-- proofs:begin (generated from proofs/promises.tsv + proofs/ledger.tsv by scripts/proof_check.py --write-readme; do not edit by hand) -->
+<!-- proofs:begin (generated from proofs/promises.tsv + proofs/ledger.tsv by factseal-xtask proof-check --write-readme; do not edit by hand) -->
 ## 用户承诺与证明台账（自动生成 · `just proof-honesty` 机器核对）
 
 | ID | 用户承诺 | 层级 | 状态 | 证据 |
 |---|---|---|---|---|
 | P1 | 退款金额超过单笔上限必被拦截（任意上限值；Kani 有界 + Lean 全称 + 参考模型差分） | kernel | PROVED | K02, L01, L08, T01, T05, T12 |
 | P2 | 退款金额不超过上限（非负）必放行（Kani + Lean + 参考模型） | kernel | PROVED | K03, L02, L09, T01 |
-| P3 | 导出目标含 PII 必被拦截（与金额/上限无关） | kernel | PROVED | K04, L03, L10, T01 |
-| P4 | 导出目标不含 PII 必放行（任意金额） | kernel | PROVED | K05, L04, T01 |
+| P3 | 导出目标含 PII 必被拦截（非负金额；负金额由 P6 覆盖） | kernel | PROVED | K04, L03, L10, T01 |
+| P4 | 导出目标不含 PII 必放行（非负金额） | kernel | PROVED | K05, L04, T01 |
 | P5 | 未授权操作类型必转人工复核（fail-closed，绝不默认放行） | kernel | PROVED | K06, L05, L11, T01, T03 |
-| P6 | 负金额（畸形输入）绝不默认放行，一律转人工复核 | kernel | PROVED | K10, T01, T04 |
-| P7 | 授权白名单内 db_delete / device_cmd 判定为放行 | kernel | PROVED | K07, K08, L06, L07, T01 |
+| P6 | 负金额（畸形输入）绝不默认放行，一律转人工复核 | kernel | PROVED | K10, L18, T01, T04 |
+| P7 | 授权白名单内 db_delete / device_cmd 判定为放行（非负金额） | kernel | PROVED | K07, K08, L06, L07, T01 |
 | P8 | 基础/带符号判定内核 total：任意输入不 panic，结论必属 0/1/2 | kernel | PROVED | K01, K09, K11, T01 |
-| P9 | Lean 独立规格（不引用 Rust）与 Rust 实现 50 组合穷举对账一致 + 参考模型差分一致 | spec | TESTED | P01, T01, T02, G08 |
+| P9 | Lean 独立规格（不引用 Rust）与 Rust 实现 80 组合穷举对账一致 + 参考模型差分一致 | spec | TESTED | P01, T01, T02, G08 |
 | P10 | 操作类型字符串解析/序列化往返稳定，未知值归 other | kernel | PROVED | K12, T11 |
 | P11 | 判定与封签在 CLI 路径 golden 零退步 | system | TESTED | G01 |
 | P12 | CLI / MCP / Web(WASM) 三端同判定、同封签（逐字节一致） | system | TESTED | G02 |
@@ -58,12 +60,13 @@ Plus an **anti-honesty-gap gate** `just proof-honesty`: promise ↔ evidence ↔
 | P25 | 策略激活三层门禁：无 proof_ref/未绑定 receipt 不得 active（Kani 安全性质） | kernel | PROVED | K15, K16, K17 |
 | P26 | 三态合并：Block 支配、其次 Review、否则 Allow（Kani） | kernel | PROVED | K18 |
 | P27 | base64/hex 输出长度 checked 计算不溢出（Kani） | kernel | PROVED | K19, K20 |
+| P28 | Capability 细粒度授权：主体×对象×读·建议·改分权、约束交集（多授权不并集提权）；credential 模式缺配置拒启 | system | TESTED | T18 |
 
-- 账本合计：承诺 27 条（PROVED 13 / TESTED 13 / HEURISTIC 1 / ASSUMED 0）；证据 57 条（Kani 20 / Lean 11 / parity 1 / test 17 / gate 8）。
+- 账本合计：承诺 28 条（PROVED 13 / TESTED 14 / HEURISTIC 1 / ASSUMED 0）；证据 59 条（Kani 20 / Lean 12 / parity 1 / test 18 / gate 8）。
 - 诚实边界：`PROVED` 只表示「规则定好后实现忠实、执行无漏、代码健壮」（Kani 有界模型检查 + Lean 独立规格 + 穷举对账），**不证规则本身合法**；`HEURISTIC` 为规则/模式匹配层，不构成形式化保证。详见 `docs/PROMISES.md`。
 <!-- proofs:end -->
 
-> The ledger above is auto-generated by `scripts/proof_check.py --write-readme` from `proofs/promises.tsv` + `proofs/ledger.tsv` (kept in Chinese by the generator; see `docs/PROMISES.md` for details).
+> The ledger above is auto-generated by `./target/debug/factseal-xtask proof-check --write-readme` from `proofs/promises.tsv` + `proofs/ledger.tsv` (kept in Chinese by the generator; see `docs/PROMISES.md` for details).
 
 ## Differentiation
 Peers (cc-safety-net / avakill / laya-guard / invariant) are "rule / ML interception"; factseal = rule interception **+ formal proof + reproducible receipt + three-interface identical seal + evidence gate + authoritative server + signing / anchoring**.

@@ -55,6 +55,7 @@ impl AuditStore {
                 overall_verdict TEXT NOT NULL,
                 receipt_json TEXT NOT NULL,
                 workflow_seal TEXT NOT NULL,
+                steps_fingerprint TEXT NOT NULL DEFAULT '',
                 anchor_len INTEGER NOT NULL,
                 anchor_head TEXT NOT NULL,
                 created_at TEXT NOT NULL,
@@ -71,7 +72,25 @@ impl AuditStore {
             );
             CREATE INDEX IF NOT EXISTS idx_audit_tenant_created ON audit(tenant, created_at);",
         )?;
+        // 旧库补列（SQLite 不支持 ADD COLUMN IF NOT EXISTS）：指纹缺失时按空值落盘，读取端会判 409。
+        if !self.has_column("workflow_run", "steps_fingerprint")? {
+            self.conn.execute_batch(
+                "ALTER TABLE workflow_run ADD COLUMN steps_fingerprint TEXT NOT NULL DEFAULT ''",
+            )?;
+        }
         Ok(())
+    }
+
+    fn has_column(&self, table: &str, col: &str) -> Result<bool, StoreError> {
+        let mut st = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let name: String = r.get(1)?;
+            if name == col {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// 追加一条操作留痕，自动接该租户链上一条封签（每租户独立 seq）。
@@ -90,6 +109,41 @@ impl AuditStore {
             action: action.to_string(),
             seal,
         })
+    }
+
+    /// 批量追加（单事务）：按顺序接链、一次提交；语义与逐条 `append` 等价。
+    /// 用于回填/迁移/规模压测（避免逐条 fsync 把吞吐压到个位数）。
+    pub fn append_many(
+        &self,
+        actions: &[String],
+        tenant: &str,
+    ) -> Result<Vec<AuditEntry>, StoreError> {
+        let (mut seq, mut prev) = self.head_of(tenant)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let mut out = Vec::with_capacity(actions.len());
+        {
+            let mut st = tx.prepare(
+                "INSERT INTO audit(tenant,seq,prev_seal,action,seal,created_at)
+                 VALUES(?1,?2,?3,?4,?5,datetime('now'))",
+            )?;
+            for action in actions {
+                let action = redact(action);
+                seq = seq
+                    .checked_add(1)
+                    .ok_or_else(|| StoreError::Internal("audit seq 溢出".into()))?;
+                let seal = chain::entry_seal(seq, &prev, &action);
+                st.execute(params![tenant, seq as i64, &prev, &action, &seal])?;
+                out.push(AuditEntry {
+                    seq,
+                    prev_seal: prev,
+                    action: action.to_string(),
+                    seal: seal.clone(),
+                });
+                prev = seal;
+            }
+        }
+        tx.commit()?;
+        Ok(out)
     }
 
     /// 某租户链头（seq + seal）；空链返回 (0, GENESIS)。
@@ -212,12 +266,13 @@ impl AuditStore {
     /// **不重算 `workflow_seal`**（由业务层算好只落盘）；首次终态不被幂等重放改写由 handler 层 `get` 命中保障。
     pub fn put_workflow_run(&self, run: &WorkflowRunRow) -> Result<(), StoreError> {
         self.conn.execute(
-            "INSERT INTO workflow_run(tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,anchor_len,anchor_head,created_at)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,datetime('now'))
+            "INSERT INTO workflow_run(tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,steps_fingerprint,anchor_len,anchor_head,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,datetime('now'))
              ON CONFLICT(tenant,workflow_run_id) DO UPDATE SET
                 overall_verdict=excluded.overall_verdict,
                 receipt_json=excluded.receipt_json,
                 workflow_seal=excluded.workflow_seal,
+                steps_fingerprint=excluded.steps_fingerprint,
                 anchor_len=excluded.anchor_len,
                 anchor_head=excluded.anchor_head",
             params![
@@ -226,6 +281,7 @@ impl AuditStore {
                 run.overall_verdict,
                 run.receipt_json,
                 run.workflow_seal,
+                run.steps_fingerprint,
                 run.anchor_len as i64,
                 run.anchor_head
             ],
@@ -239,7 +295,7 @@ impl AuditStore {
         id: &str,
     ) -> Result<Option<WorkflowRunRow>, StoreError> {
         let mut st = self.conn.prepare(
-            "SELECT tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,anchor_len,anchor_head,created_at
+            "SELECT tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,steps_fingerprint,anchor_len,anchor_head,created_at
              FROM workflow_run WHERE tenant=?1 AND workflow_run_id=?2",
         )?;
         let mut rows = st.query(params![tenant, id])?;
@@ -250,9 +306,10 @@ impl AuditStore {
                 overall_verdict: r.get(2)?,
                 receipt_json: r.get(3)?,
                 workflow_seal: r.get(4)?,
-                anchor_len: r.get::<_, i64>(5)? as u32,
-                anchor_head: r.get(6)?,
-                created_at: r.get(7)?,
+                steps_fingerprint: r.get(5)?,
+                anchor_len: r.get::<_, i64>(6)? as u32,
+                anchor_head: r.get(7)?,
+                created_at: r.get(8)?,
             }))
         } else {
             Ok(None)
@@ -379,6 +436,20 @@ mod tests {
     }
 
     #[test]
+    fn append_many_matches_sequential_semantics() {
+        let s = AuditStore::open_in_memory().unwrap();
+        let actions: Vec<String> = (1..=5).map(|i| format!("op {i}")).collect();
+        let batch = s.append_many(&actions, "t").unwrap();
+        assert_eq!(batch.len(), 5);
+        assert_eq!(batch[4].seq, 5);
+        assert!(s.verify("t").is_ok());
+        let one = s.append("op 6", "t").unwrap();
+        assert_eq!(one.seq, 6);
+        assert_eq!(one.prev_seal, batch[4].seal);
+        assert_eq!(s.all_by_tenant("t").unwrap().len(), 6);
+    }
+
+    #[test]
     fn tenants_have_independent_chains() {
         let s = AuditStore::open_in_memory().unwrap();
         s.append("a1", "t1").unwrap();
@@ -400,6 +471,7 @@ mod tests {
             overall_verdict: "running".into(),
             receipt_json: "{}".into(),
             workflow_seal: "v1:abc".into(),
+            steps_fingerprint: "fp".into(),
             anchor_len: 0,
             anchor_head: "GENESIS".into(),
             created_at: String::new(),

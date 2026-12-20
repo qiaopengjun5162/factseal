@@ -5,7 +5,7 @@
 [[coverage]]
 gate = "hygiene"
 negative = "在暂存文件加入行尾空白或删末尾换行 → hygiene 应报错"
-enforced_by = "scripts/file_hygiene.py"
+enforced_by = "./target/debug/factseal-xtask file-hygiene"
 
 [[coverage]]
 gate = "fmt"
@@ -80,7 +80,7 @@ enforced_by = "scripts/kani.sh"
 [[coverage]]
 gate = "lean-build"
 negative = "在 Lean 写入 sorry 或错误定理 → lake build / proof_check 应失败"
-enforced_by = "lean + scripts/proof_check.py"
+enforced_by = "lean + ./target/debug/factseal-xtask proof-check"
 
 [[coverage]]
 gate = "proof"
@@ -90,24 +90,24 @@ enforced_by = "scripts/proof_honesty.sh"
 [[coverage]]
 gate = "registry"
 negative = "删除某组件 manifest 字段或指向不存在路径/未知依赖 → registry_check 失败"
-enforced_by = "scripts/registry_check.py"
+enforced_by = "./target/debug/factseal-xtask registry-check"
 
 [[coverage]]
 gate = "provenance"
 negative = "篡改 provenance 的 cargo_lock/toolchain/registry 或 receipt source_hash → verify 失败"
-enforced_by = "scripts/provenance.py"
+enforced_by = "./target/debug/factseal-xtask provenance verify"
 
 [[coverage]]
 gate = "promise-strength"
 negative = "删除某承诺的 strength/direction 或写非法值/漏标 id → promise_strength_check 失败"
-enforced_by = "scripts/promise_strength_check.py"
+enforced_by = "./target/debug/factseal-xtask promise-strength"
 
 [[coverage]]
 gate = "blast-radius"
 negative = "某组件 can_break/cannot_break/boundary 置空或 link 不存在或与 registry 不一致 → blast_radius_check 失败"
-enforced_by = "scripts/blast_radius_check.py"
+enforced_by = "./target/debug/factseal-xtask blast-radius"
 
 [[coverage]]
 gate = "deploy-manifest"
 negative = "删除 manifest 必填字段/存储非法/health 非/开头/rollback 不存在/commit 非40hex → deploy_manifest 失败"
-enforced_by = "scripts/deploy_manifest.py"
+enforced_by = "./target/debug/factseal-xtask deploy-manifest"

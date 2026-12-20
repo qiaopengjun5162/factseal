@@ -19,6 +19,14 @@
   .chip{font-size:12px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);color:var(--mut);background:rgba(255,255,255,.02)}
   .chip.ok{color:#c7f9d8;border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.1)}
   .chip.acc{color:#dfe0ff;border-color:rgba(99,102,241,.4);background:rgba(99,102,241,.12)}
+  :is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid #c9caff;outline-offset:3px}
+  .guide{margin-top:16px;padding:16px 18px;border:1px solid rgba(99,102,241,.28);border-radius:16px;background:linear-gradient(110deg,rgba(99,102,241,.13),rgba(168,85,247,.07));display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
+  .guide h2{font-size:16px;margin:0 0 4px}.guide p{margin:0;color:var(--mut)}
+  .guide-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.guide-step{padding:5px 9px;border-radius:999px;background:rgba(255,255,255,.06);color:#dfe0ff;font-size:12px}
+  .guide-close{border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.04);color:var(--fg);padding:8px 11px;cursor:pointer;font:inherit}
+  .statusboard{grid-column:span 12;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+  .statusitem{padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:flex;gap:11px;align-items:flex-start}
+  .statusicon{font-size:17px;line-height:1.2;width:22px;text-align:center}.statusitem h3{font-size:12px;margin:0 0 2px}.statusitem p{font-size:12px;color:var(--mut);margin:0}.statusitem.good{border-color:rgba(34,197,94,.35)}.statusitem.bad{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.08)}.statusitem.warn{border-color:rgba(234,179,8,.4);background:rgba(234,179,8,.06)}
   .hero{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;margin-top:16px}
   .card{position:relative;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;backdrop-filter:blur(16px);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 30px 60px -30px rgba(0,0,0,.9)}
   .scroll{grid-column:span 7} .invoice{grid-column:span 5} .tabs{grid-column:span 12}
@@ -35,19 +43,23 @@
   .autobtn{width:100%;padding:10px;margin-bottom:10px;border:1px solid rgba(34,197,94,.45);border-radius:12px;background:linear-gradient(135deg,rgba(34,197,94,.16),rgba(99,102,241,.16));color:#eafee9;font-weight:700;cursor:pointer}
   #result{margin-top:16px;padding:24px;border-radius:14px;font-size:28px;font-weight:800;text-align:center;letter-spacing:-.02em;border:1px solid var(--line);background:var(--panel2);min-height:34px;transition:all .2s}
   #result.idle{color:var(--mut);border-style:dashed}
+  #result .verdict-icon{display:inline-block;margin-right:8px;font-size:24px}
   #result .why{display:block;font-size:13px;font-weight:500;color:var(--mut);margin-top:8px;letter-spacing:0}
+  #result .rule{display:block;font-size:12px;font-weight:500;color:var(--mut);margin-top:5px;letter-spacing:0}
   #result.allow{color:#c7f9d8;border-color:rgba(34,197,94,.5);background:linear-gradient(180deg,rgba(34,197,94,.12),rgba(34,197,94,.04));box-shadow:0 0 40px rgba(34,197,94,.22)}
   #result.block{color:#ffd0d0;border-color:rgba(239,68,68,.55);background:linear-gradient(180deg,rgba(239,68,68,.14),rgba(239,68,68,.05));box-shadow:0 0 44px rgba(239,68,68,.28);animation:strike .32s ease}
   #result.review{color:#ffe9b0;border-color:rgba(234,179,8,.5);background:linear-gradient(180deg,rgba(234,179,8,.12),rgba(234,179,8,.04));box-shadow:0 0 40px rgba(234,179,8,.22)}
   @keyframes strike{0%{transform:translateX(0)}30%{transform:translateX(-5px)}60%{transform:translateX(5px)}100%{transform:translateX(0)}}
   /* invoice */
   #invoice{border:1px dashed rgba(255,255,255,.18);border-radius:14px;background:linear-gradient(180deg,rgba(99,102,241,.06),transparent);padding:16px;min-height:120px}
+  @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.001ms!important;animation-iteration-count:1!important;transition-duration:0.001ms!important;scroll-behavior:auto!important}}
   .inv-head{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px dashed rgba(255,255,255,.16);font-weight:700}
   .inv-head span{font-family:ui-monospace,Menlo,monospace;color:#c9caff;font-size:11px;font-weight:500}
   .inv-stamp{margin-left:auto;color:var(--ok);border:1px solid rgba(34,197,94,.5);border-radius:6px;padding:2px 8px;font-size:11px;transform:rotate(-3deg)}
   .inv-row{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12.5px}
   .inv-row span{flex:0 0 74px;font-weight:650} .inv-row em{color:var(--mut);font-style:normal}
   .inv-row.proven span{color:var(--ok)} .inv-row.assumed span{color:var(--warn)} .inv-row.notcov span{color:#9aa1ad}
+  .receipt-detail{margin-top:12px;color:var(--mut);font-size:12px}.receipt-detail summary{cursor:pointer;color:#dfe0ff}.receipt-detail pre{white-space:pre-wrap;overflow:auto;margin:8px 0 0;padding:10px;border-radius:9px;background:#07070a;color:#bfc3d0;font:11px/1.5 ui-monospace,Menlo,monospace}
   .inv-actions{padding-top:12px}
   .inv-actions button{font-size:12px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--fg);cursor:pointer}
   /* tabs */
@@ -72,24 +84,35 @@
   .proofgrid .pg span{color:var(--mut);font-size:12px}
   .cmdline{margin-top:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--mut);border-top:1px dashed var(--line);padding-top:10px}
   .cmdline b{color:#c9caff}
-  @media(max-width:900px){.proofgrid{grid-template-columns:1fr 1fr}}{.scroll,.invoice{grid-column:span 12}.cols3{grid-template-columns:1fr}}
+  @media(max-width:900px){.proofgrid{grid-template-columns:1fr 1fr}.statusboard{grid-template-columns:1fr 1fr}.scroll,.invoice{grid-column:span 12}}
+  @media(max-width:620px){.wrap{padding:12px}.hero{gap:12px}.guide{grid-template-columns:1fr}.statusboard{grid-template-columns:1fr}.scenarios,.cols3{grid-template-columns:1fr}.tabbar{overflow-x:auto}.tabbar button{white-space:nowrap}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div class="brand"><div class="mark">鉴</div><div><h1>鉴真 · 合规闸门</h1><div class="s">AI 动手前先过闸门 · 违规当场拦 · 每次开一张能自己验的发票</div></div></div>
-    <div class="chips"><a class="chip acc" style="text-decoration:none" href="./timeline.html">活动时间线</a><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip" id="srvChip" style="cursor:pointer">服务端模式: 关</span><span class="chip">CLI = MCP = Web 同源</span></div>
+    <div class="chips"><a class="chip acc" style="text-decoration:none" href="./timeline.html" aria-label="打开活动时间线">活动时间线</a><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><button class="chip" id="srvChip" style="cursor:pointer" aria-label="切换服务端模式">服务端模式: 关</button><span class="chip">CLI = MCP = Web 同源</span><button class="chip" id="diagBtn" style="cursor:pointer" aria-label="复制本地诊断信息">复制诊断</button></div>
   </header>
+  <section class="guide" id="guide" aria-label="快速上手引导">
+    <div><h2>先看一眼：鉴真会在 AI 动手前拦住高风险操作 / FactSeal stops high-risk AI actions before execution</h2><p>选一个场景，点击「过闸门」，你会看到三态结论、命中原因和可复核发票。 / Choose a scenario and click “Run gate” to see the verdict, reason, and receipt.</p><div class="guide-steps"><span class="guide-step">1 · 选场景 / Choose</span><span class="guide-step">2 · 过闸门 / Run gate</span><span class="guide-step">3 · 看结论与发票 / Review</span></div></div>
+    <button class="guide-close" id="guideClose" type="button">知道了，收起</button>
+  </section>
+  <pre id="diagOut" class="gout" hidden style="margin:0 0 12px;white-space:pre-wrap;font-size:12px"></pre>
 
   <main class="hero">
+    <section class="statusboard" aria-label="运行状态">
+      <div class="statusitem warn" id="wasmStatus"><div class="statusicon" aria-hidden="true">◌</div><div><h3>WASM 判定内核</h3><p>正在加载，加载完成前禁止操作</p></div></div>
+      <div class="statusitem good" id="serverStatus"><div class="statusicon" aria-hidden="true">○</div><div><h3>服务端连接</h3><p id="serverStatusText">本地 WASM 模式；可按顶部按钮切换</p></div></div>
+      <div class="statusitem good" id="feedbackStatus"><div class="statusicon" aria-hidden="true">↗</div><div><h3>反馈入口</h3><p>复制诊断按钮始终可用，不上传数据</p></div></div>
+    </section>
     <section class="card scroll">
       <p class="eyebrow">① AI 想干什么？</p>
       <div class="scenarios" id="scenarios"></div>
       <div class="narr" id="narr">选择一个场景，看闸门怎么判。</div>
-      <button class="autobtn" id="demoBtn">▶ 自动演示（一拦一放 + 发票）</button>
-      <button class="go" id="run" disabled>过闸门（WASM 加载中…）</button>
-      <div id="result" class="idle">等待判定…</div>
+      <button class="autobtn" id="demoBtn" type="button" aria-label="运行自动演示">▶ 自动演示 / Auto demo（一拦一放 + 发票 / block, allow + receipt）</button>
+      <button class="go" id="run" type="button" disabled aria-label="运行当前场景判定">过闸门（WASM 加载中…）</button>
+      <div id="result" class="idle" role="status" aria-live="polite">等待判定…</div>
     </section>
 
     <section class="card invoice">
@@ -98,16 +121,16 @@
     </section>
 
     <section class="card tabs">
-      <div class="tabbar">
-        <button class="on" data-tab="policy">策略</button>
-        <button data-tab="guard">守卫台</button>
-        <button data-tab="audit">审计链</button>
+      <div class="tabbar" role="tablist" aria-label="功能面板">
+        <button class="on" data-tab="policy" type="button" role="tab" aria-selected="true">策略</button>
+        <button data-tab="guard" type="button" role="tab" aria-selected="false">守卫台</button>
+        <button data-tab="audit" type="button" role="tab" aria-selected="false">审计链</button>
       </div>
       <div class="pane on" id="pane-policy">
         <div class="cols3">
           <div style="grid-column:span 2"><label class="f">policy.toml</label>
             <textarea id="policyIn" rows="6">[gate]
-refund_cap_cents = 1000000
+refund_cap_cents = 500000
 allowed_ops = refund,export,db_delete,device_cmd
 
 [cmdguard]
@@ -153,10 +176,11 @@ cmd_extra_deny = production-db, drop-all</textarea>
 <div class="foot">判定 / 封签 / 收据 / 审计链全部由同一份 Rust 编成的 WASM 计算；前端仅调用与渲染，无业务算法。</div>
 
 <script type="module">
-import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file, policy_parse } from "./pkg/factseal_web_wasm.js";
+import init, { gate_decide_cap, canonical_and_seal, gate_receipt_json_cap, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file, policy_parse } from "./pkg/factseal_web_wasm.js";
 const SRV = "http://127.0.0.1:8099";
 const $ = id => document.getElementById(id);
 let ready = false, serverMode = false, cur = 0, cnt = { allow: 0, block: 0, review: 0 };
+let lastVerdict = "", lastSealPrefix = "", lastError = "";
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tagOf = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
 const clsOf = c => c === 0 ? "allow" : c === 2 ? "review" : "block";
@@ -173,27 +197,59 @@ function renderScenarios() {
   SCEN.forEach((s, i) => {
     const b = document.createElement("button");
     b.className = "scn" + (i === cur ? " sel" : "");
+    b.type = "button";
+    b.setAttribute("aria-label", "选择场景：" + s.nl);
+    b.setAttribute("aria-pressed", String(i === cur));
     b.innerHTML = "<b>场景</b>" + esc(s.k);
     b.onclick = () => { cur = i; renderScenarios(); $("narr").textContent = s.nl; };
     box.appendChild(b);
   });
   $("narr").textContent = SCEN[cur].nl;
 }
+function setWasmStatus(kind, text, icon) {
+  const el = $("wasmStatus"); el.className = "statusitem " + kind;
+  el.querySelector(".statusicon").textContent = icon; el.querySelector("p").textContent = text;
+}
+function setServerStatus(on) {
+  const el = $("serverStatus"); el.className = "statusitem " + (on ? "warn" : "good");
+  el.querySelector(".statusicon").textContent = on ? "↔" : "○";
+  $("serverStatusText").textContent = on ? "服务端模式已开启；不可达时保持复核态" : "本地 WASM 模式；可按顶部按钮切换";
+}
 async function boot() {
   try {
     await init(); ready = true; audit_reset();
+    setWasmStatus("good", "已就绪，判定由 Rust/WASM 执行", "✓");
     $("wasmChip").textContent = "WASM · 就绪";
     $("run").disabled = false; $("run").textContent = "过闸门";
   } catch (e) {
+    lastError = "WASM 加载失败";
+    setWasmStatus("bad", "加载失败，已禁止操作（fail-closed）", "!");
     $("wasmChip").textContent = "WASM · 加载失败（fail-closed）";
     const r = $("result"); r.className = "block"; r.textContent = "WASM 加载失败：安全闸门不可用，已禁止操作（fail-closed）";
   }
 }
+function verdictIcon(tag) { return tag === "ALLOW" ? "✓" : tag === "BLOCK" ? "!" : "?"; }
+function ruleId(tag, decision) {
+  if (tag === "ALLOW") return "GATE-POLICY-NONE";
+  if ((decision || "").includes("退款")) return "GATE-REFUND-CAP";
+  if ((decision || "").includes("PII")) return "GATE-EXPORT-PII";
+  if ((decision || "").includes("负")) return "GATE-NEGATIVE-AMOUNT";
+  if ((decision || "").includes("不在授权白名单")) return "GATE-UNKNOWN-OP";
+  return "GATE-DECISION";
+}
+function verdictRule(tag, decision) {
+  if (tag === "ALLOW") return "规则 " + ruleId(tag, decision) + "：未命中阻断条件，按当前策略放行";
+  return "规则 " + ruleId(tag, decision) + "（内核返回原因）" + (decision ? "：" + decision : "：暂无额外说明");
+}
 function showResult(cls, tag, decision) {
+  lastVerdict = tag + (decision ? " " + decision : "");
   const res = $("result"); res.className = cls;
-  res.innerHTML = esc(tag) + (decision ? "<span class='why'>" + esc(decision) + "</span>" : "");
+  res.innerHTML = "<span class='verdict-icon' aria-hidden='true'>" + verdictIcon(tag) + "</span>" + esc(tag) +
+    "<span class='why'>" + esc(tag === "ALLOW" ? "未命中阻断条件" : decision || "需要进一步处理") + "</span>" +
+    "<span class='rule'>" + esc(verdictRule(tag, decision)) + "</span>";
 }
 function renderInvoice(seal, receiptStr) {
+  lastSealPrefix = String(seal).slice(0, 20);
   const rc = JSON.parse(receiptStr);
   const inv = $("invoice");
   inv.innerHTML =
@@ -201,10 +257,18 @@ function renderInvoice(seal, receiptStr) {
     '<div class="inv-row proven"><span>已机械验证</span><em>' + esc(rc.proven.join(" · ")) + '</em></div>' +
     '<div class="inv-row assumed"><span>依赖假设</span><em>' + esc(rc.assumed.join(" · ")) + '</em></div>' +
     '<div class="inv-row notcov"><span>不覆盖</span><em>' + esc(rc.not_covered.join(" · ")) + '</em></div>' +
+    '<details class="receipt-detail"><summary>展开收据摘录</summary><pre>' + esc(JSON.stringify({ operation: rc.operation, verdict: rc.verdict, decision: rc.decision, seal: rc.seal }, null, 2)) + '</pre></details>' +
     '<div class="inv-actions"><button id="copyInv">复制发票 JSON</button></div>';
   $("copyInv").onclick = () => navigator.clipboard.writeText(receiptStr).then(() => { $("copyInv").textContent = "已复制 ✓"; });
 }
 function bump(cls) { cnt[cls]++; $("nAllow").textContent = cnt.allow; $("nBlock").textContent = cnt.block; $("nReview").textContent = cnt.review; }
+function policyCapCents() {
+  try {
+    const parsed = JSON.parse(policy_parse($("policyIn").value));
+    if (Number.isSafeInteger(parsed.refund_cap_cents) && parsed.refund_cap_cents >= 0) return BigInt(parsed.refund_cap_cents);
+  } catch { /* 保持 fail-closed 的默认示例策略 */ }
+  return 500000n;
+}
 
 async function runScenario(i) {
   const s = SCEN[i];
@@ -217,9 +281,10 @@ async function runScenario(i) {
         body: JSON.stringify({ op_type: s.op, amount_cents: s.amt * 100, contains_pii: s.pii }),
       });
       if (r.status === 403) { showResult("block", "403 — 服务端鉴权拒绝（fail-closed）", "未授权：用户不是该租户成员"); return "BLOCK"; }
-      if (!r.ok) { showResult("review", "REVIEW — 服务端错误 " + r.status); return "REVIEW"; }
+      if (!r.ok) { lastError = "服务端错误 " + r.status; showResult("review", "REVIEW — 服务端错误 " + r.status); return "REVIEW"; }
       j = await r.json();
     } catch (e) {
+      lastError = "服务端不可用: " + e;
       showResult("review", "REVIEW — 服务端不可用", String(e)); return "REVIEW";
     }
     const tag = (j.verdict || "review").toUpperCase();
@@ -231,10 +296,11 @@ async function runScenario(i) {
   }
   // 本地 WASM 模式
   const cents = BigInt(s.amt) * 100n;
-  const code = gate_decide(s.op, cents, s.pii);
+  const cap = policyCapCents();
+  const code = gate_decide_cap(s.op, cents, s.pii, cap);
   const tag = tagOf(code);
   const seal = canonical_and_seal(s.op, cents, s.pii);
-  const receiptStr = gate_receipt_json(s.op, cents, s.pii);
+  const receiptStr = gate_receipt_json_cap(s.op, cents, s.pii, cap);
   const decision = JSON.parse(receiptStr).decision;
   showResult(clsOf(code), tag, decision);
   renderInvoice(seal, receiptStr);
@@ -265,6 +331,7 @@ async function refreshAudit() {
 
 $("srvChip").onclick = () => {
   serverMode = !serverMode;
+  setServerStatus(serverMode);
   $("srvChip").textContent = "服务端模式: " + (serverMode ? "开" : "关");
   $("srvChip").className = "chip" + (serverMode ? " acc" : "");
   if (serverMode) refreshAudit();
@@ -277,7 +344,9 @@ $("demoBtn").addEventListener("click", async () => {
 });
 document.querySelectorAll(".tabbar button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabbar button").forEach(x => x.classList.remove("on"));
+  document.querySelectorAll(".tabbar button").forEach(x => x.setAttribute("aria-selected", "false"));
   b.classList.add("on");
+  b.setAttribute("aria-selected", "true");
   document.querySelectorAll(".pane").forEach(p => p.classList.remove("on"));
   $("pane-" + b.dataset.tab).classList.add("on");
 });
@@ -328,6 +397,33 @@ $("gFileBtn").onclick=()=>{ if(!ready)return; gOut("gFileOut",guard_file($("gAct
 async function loadEvidence(){ const el=$("evChip"); try{ const r=await fetch("evidence.json",{cache:"no-store"}); if(!r.ok)throw 0; const ev=await r.json();
   if(ev.required_all_pass){ el.className="chip ok"; el.textContent="✓ 已验证 · "+ev.gates.map(g=>g.name).join(" · "); } else { el.className="chip"; el.textContent="证据 · 门禁未全过"; }
 } catch { el.className="chip"; el.textContent="证据 · 未生成（just evidence）"; } }
+function diagText() {
+  return ["factseal web diagnostics",
+    "page=web/index.html",
+    "channel=" + (serverMode ? "server" : "local-wasm"),
+    "wasm_state=" + $("wasmChip").textContent,
+    "evidence_state=" + $("evChip").textContent,
+    "server_state=" + $("srvChip").textContent,
+    "last_verdict=" + (lastVerdict || "-"),
+    "last_seal_prefix=" + (lastSealPrefix || "-"),
+    "last_error=" + (lastError || "-"),
+    "email_feedback=TBD (暂以 GitHub Issues 为准)",
+    "generated_at=" + new Date().toISOString(),
+    "note=no credentials/PII/request body included"].join("\n");
+}
+$("diagBtn").onclick = async () => {
+  const t = diagText(); const out = $("diagOut"); out.hidden = false; out.textContent = t;
+  try { await navigator.clipboard.writeText(t); $("diagBtn").textContent = "已复制诊断 ✓"; }
+  catch { $("diagBtn").textContent = "复制失败，请手动选择"; }
+};
+
+try {
+  if (localStorage.getItem("factseal-guide-dismissed") === "1") $("guide").hidden = true;
+} catch { /* 隐私模式或存储禁用时保持引导可见 */ }
+$("guideClose").onclick = () => {
+  $("guide").hidden = true;
+  try { localStorage.setItem("factseal-guide-dismissed", "1"); } catch { /* 无存储时仅本次收起 */ }
+};
 renderScenarios(); loadEvidence(); boot();
 </script>
 </body></html>

@@ -1,6 +1,6 @@
 # 组件 blast radius（权威边界 · BLAST_RADIUS）
 
-逐组件「能破坏什么 / 不能破坏什么 / 证明边界」（12.12 / R-LEAN-2，源自 percolator-lean 的 blast radius 纪律）。机读：`proofs/blast_radius.json`；校验：`scripts/blast_radius_check.py`；组件清单：`registry/components.toml`。
+逐组件「能破坏什么 / 不能破坏什么 / 证明边界」（12.12 / R-LEAN-2，源自 percolator-lean 的 blast radius 纪律）。机读：`proofs/blast_radius.json`；校验：`./target/debug/factseal-xtask blast-radius`；组件清单：`registry/components.toml`。
 
 | 组件 | 能破坏什么 | 不能破坏什么 | 证明边界 |
 |---|---|---|---|

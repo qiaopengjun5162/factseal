@@ -22,7 +22,7 @@ L08	lean	demo_50k_blocks	lean/GateSpec.lean	-	非空洞见证：5 万元退款�
 L09	lean	demo_5k_allows	lean/GateSpec.lean	-	非空洞见证：5 千元退款确判 allow
 L10	lean	demo_pii_export_blocks	lean/GateSpec.lean	-	非空洞见证：含 PII 导出确判 block
 L11	lean	demo_unknown_reviews	lean/GateSpec.lean	-	非空洞见证：未知类型确判 review
-P01	parity	lean-parity	lean/parity_table.csv	50	Lean 独立规格 ↔ Rust 实现穷举对账 50 组合逐行一致
+P01	parity	lean-parity	lean/parity_table.csv	80	Lean 独立规格 ↔ Rust 实现穷举对账 80 组合逐行一致（含负金额）
 T01	test	exhaustive_boundary_grid_matches_model	crates/core/tests/reference_model.rs	-	边界域穷举：参考模型与实现 400 组合一致
 T02	test	deterministic_fuzz_matches_model	crates/core/tests/reference_model.rs	-	固定种子 fuzz 30000 次：参考模型与实现一致
 T03	test	policy_whitelist_all_2_pow_5_subsets_match_model	crates/core/tests/reference_model.rs	-	策略白名单 2^5 全子集穷举与参考模型一致
@@ -56,3 +56,5 @@ K17	kani	proof_draft_prove_requires_proof	crates/core/tests/proofs_gate.rs	-	dra
 K18	kani	proof_merge_block_dominates	crates/core/tests/proofs_gate.rs	-	三态合并 block 支配（Kani）
 K19	kani	proof_b64_len_no_overflow	crates/core/tests/proofs_gate.rs	-	base64 输出长度 checked 不溢出（Kani）
 K20	kani	proof_hex_len_no_overflow	crates/core/tests/proofs_gate.rs	-	hex 输出长度 checked 不溢出（Kani）
+T18	test	overlapping_grants_intersect_not_union	crates/service/src/capability.rs	-	同对象多授权按交集（最严）生效，不能并集提权
+L18	lean	negative_amount_reviews	lean/GateSpec.lean	-	负金额（任意操作类型）一律 review（Lean 全称定理，对齐 Rust decide_with_cap_code）

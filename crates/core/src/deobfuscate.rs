@@ -1,3 +1,4 @@
+#![allow(clippy::items_after_test_module)]
 //! 有界去混淆解码（15.4）：对 base64 / hex 逐层解码；**超深度或疑似编码但坏数据 → fail-closed**。
 //! 纯函数、零依赖；不改变 P0 判定内核（作为独立解码器供上层 guard 使用）。
 
@@ -22,7 +23,7 @@ fn b64_val(c: u8) -> Option<u8> {
 /// 解 base64（标准字母表，支持 '=' 填充）；非合法 base64 或非 UTF-8 结果返回 None（视为非编码）。
 fn decode_base64(s: &str) -> Option<String> {
     let bytes: Vec<u8> = s.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if bytes.is_empty() || bytes.len() % 4 != 0 {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
@@ -59,7 +60,7 @@ fn decode_base64(s: &str) -> Option<String> {
 
 fn decode_hex(s: &str) -> Option<String> {
     let t = s.trim();
-    if t.len() < 2 || t.len() % 2 != 0 {
+    if t.len() < 2 || !t.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(t.len() / 2);
@@ -160,7 +161,7 @@ mod tests {
 
 /// base64 输出长度（checked，不溢出）：输入长度须为 4 的倍数。
 pub fn b64_output_len_checked(n: usize) -> Option<usize> {
-    if n % 4 != 0 {
+    if !n.is_multiple_of(4) {
         return None;
     }
     n.checked_div(4)?.checked_mul(3)
@@ -168,7 +169,7 @@ pub fn b64_output_len_checked(n: usize) -> Option<usize> {
 
 /// hex 输出长度（checked，不溢出）：输入长度须为偶数。
 pub fn hex_output_len_checked(n: usize) -> Option<usize> {
-    if n % 2 != 0 {
+    if !n.is_multiple_of(2) {
         return None;
     }
     n.checked_div(2)

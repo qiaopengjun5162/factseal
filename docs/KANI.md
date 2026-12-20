@@ -8,7 +8,7 @@
 >
 > 本项目吸收两者的**组织方式与门禁机制**，不搬业务代码。落地清单：
 > `crates/core/tests/proofs_gate.rs` · `crates/core/kani-list.json` · `scripts/kani.sh` ·
-> `proofs/kani_results.tsv` · `proofs/promises.tsv` · `proofs/ledger.tsv` · `scripts/proof_check.py`。
+> `proofs/kani_results.tsv` · `proofs/promises.tsv` · `proofs/ledger.tsv` · `./target/debug/factseal-xtask proof-check`。
 
 ## 1. 配置（`[workspace.metadata.kani]`）
 
@@ -47,7 +47,7 @@ unwind = 2
 ## 2. 清单（`crates/core/kani-list.json`）
 
 按 percolator 的做法登记「证明资产」：`kani-version` + 按文件列出的 harness 名。
-`scripts/proof_check.py` 强制**源码 ↔ 清单 ↔ 台账**三方一致：
+`./target/debug/factseal-xtask proof-check` 强制**源码 ↔ 清单 ↔ 台账**三方一致：
 源码里多一条/少一条 harness、清单写幽灵项，门禁直接红。
 
 ## 3. 逐条隔离 runner（`scripts/kani.sh`）
@@ -71,7 +71,7 @@ percolator 不做一个巨型「证明整个引擎」，而是分解为函数契
 
 - **Kani 证（PROVED · kernel）**：纯判定内核的全称性质（上表 12 条）。
 - **Lean 证（PROVED · spec/kernel）**：`lean/GateSpec.lean` 独立规格（不引 Rust）+ 7 条一般定理
-  （`refund_over_cap_blocks` 等全称命题）+ 4 条非空洞见证（`demo_*`），并由 `Parity` 穷举 50 组合
+  （`refund_over_cap_blocks` 等全称命题）+ 4 条非空洞见证（`demo_*`），并由 `Parity` 穷举 80 组合
   与 Rust 逐行对账（`rule_parity.rs`）。
 - **参考模型差分（TESTED）**：`crates/core/tests/reference_model.rs` 用第二实现照规格重写，
   边界域穷举（400 组合）+ 固定种子 fuzz 30,000 次 + 策略白名单 2^5 全子集，兜住「没上 Kani 的语义漂移」。
@@ -85,7 +85,7 @@ percolator 不做一个巨型「证明整个引擎」，而是分解为函数契
 - `proofs/promises.tsv`：每条承诺（P1–P23）有 `level`（kernel/spec/system/rule）、
   `status`（PROVED/TESTED/HEURISTIC/ASSUMED）与证据 ID 列表；
 - `proofs/ledger.tsv`：每条证据指向真实源码符号（Kani harness / Lean theorem / 测试函数 / 门禁 / parity 表）；
-- `scripts/proof_check.py`（`just proof-honesty`）强制：
+- `./target/debug/factseal-xtask proof-check`（`just proof-honesty`）强制：
   1. 每条证据在源码真实存在（Kani harness 名、Lean 定理名、测试 `fn` 名、门禁名、parity 行数）；
   2. `PROVED` 必须至少挂一条 Kani 或 Lean 证据（只有测试/gate 证据不算）；
   3. 源码里每个 `#[kani::proof]` 必须在清单与台账登记，且有 `proofs/kani_results.tsv` 的 PASS 记录；

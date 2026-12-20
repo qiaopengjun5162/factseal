@@ -1,6 +1,21 @@
 {
   "scans": [
     {
+      "scanId": "scan_both_962d8792-5b0",
+      "timestamp": 1797753023976,
+      "summary": {
+        "total": 465,
+        "critical": 114,
+        "high": 10,
+        "medium": 95,
+        "low": 194,
+        "info": 52,
+        "scanDuration": "7min 47s"
+      },
+      "status": "completed",
+      "findingCount": 465
+    },
+    {
       "scanId": "scan_3eafce48-ee0",
       "timestamp": 1797702038744,
       "summary": {

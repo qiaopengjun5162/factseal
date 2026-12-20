@@ -26,15 +26,18 @@ kani-force:
 
 # 反注水门禁：承诺 <-> 证据 <-> 源码 三方核对（借鉴 percolator-antt slop_check）
 proof-honesty:
-	python3 scripts/proof_check.py
+	cargo run -q -p factseal-xtask -- proof-check
 
 # 反注水门禁自测：7 个变异体必须全部被拦住
 proof-selftest:
-	python3 scripts/proof_check.py --selftest
+	cargo run -q -p factseal-xtask -- proof-check --selftest
 
 # 由台账重新生成 README 证明状态块
 proof-status:
-	python3 scripts/proof_check.py --write-readme
+	cargo run -q -p factseal-xtask -- proof-check --write-readme
+
+experience-index:
+	cargo run -q -p factseal-xtask -- experience-index --write
 
 # Lean：编译独立规格 + 生成穷举对账表
 lean-build:
@@ -88,7 +91,7 @@ ci: build test-cargo check-arch guard-e2e pure-shell web-test proof-honesty
 
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
-	cd web && python3 -m http.server 8765
+	node scripts/serve.mjs 8765 web
 
 # CLI 演示：一拦一放 + 审计链
 demo:
@@ -111,7 +114,7 @@ typos:
 
 # 一键本地门禁（push 前）——从单一事实源 gates.toml 派生（stage=ci，19.8）
 check:
-	python3 scripts/gates.py ci
+	cargo run -q -p factseal-xtask -- gates ci
 
 # 完整：构建 + 测试 + 形式化对账 + 三端一致 + golden
 full: build test parity e2e golden web-test guard-e2e pure-shell check-arch proof-honesty
@@ -126,11 +129,15 @@ bench:
 
 # 从 tasks.md 勾选重新计算进度 -> web/progress.json（刷新看板即最新）
 progress:
-	python3 scripts/progress.py
+	cargo run -q -p factseal-xtask -- progress
 
 # 交付验收（一键 PASS/FAIL）
 accept:
 	bash scripts/acceptance.sh
+
+# UX 半自动验收（独立运行，不属于 gates.toml 必过门禁）
+ux-accept:
+	bash scripts/ux_accept.sh
 
 # 启用 git 钩子（19.8：唯一安装路径 core.hooksPath=.githooks，可验证；不再 cp 到 .git/hooks）
 install-hooks:
@@ -141,4 +148,8 @@ install-hooks:
 # 门禁自检：钩子安装状态 + gates.toml 清单同源（19.8）
 doctor:
 	@echo "core.hooksPath=$(git config --get core.hooksPath || echo '<未设置>')"
-	@python3 scripts/gates.py --list
+	@command -v cargo >/dev/null && echo "cargo: $(cargo --version)" || echo "cargo: 缺失（安装 Rust 工具链）"
+	@command -v node >/dev/null && echo "node: $(node --version)" || echo "node: 缺失（安装 Node 18+；Web 测试需要）"
+	@test -f web/pkg/factseal_web_wasm_bg.wasm && echo "wasm: web/pkg 就绪" || echo "wasm: 缺失（运行 just wasm）"
+	@test -f web/integrity.json && echo "integrity: 就绪" || echo "integrity: 缺失（运行 bash scripts/gen_integrity.sh）"
+	@cargo run -q -p factseal-xtask -- gates --list

@@ -1,0 +1,1072 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+const SCHEMA_VERSION: &str = "1";
+const RULE_VERSION: &str = "release-readiness-v2";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResultState {
+    Pass,
+    Fail,
+    Unknown,
+    Stale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadinessStatus {
+    NotReady,
+    LocalDemoAvailable,
+    LimitedTrial,
+    ProductionReview,
+    Released,
+}
+
+fn readiness_status(status: ReadinessStatus) -> &'static str {
+    match status {
+        ReadinessStatus::NotReady => "未就绪",
+        ReadinessStatus::LocalDemoAvailable => "本地演示可用",
+        ReadinessStatus::LimitedTrial => "限范围用户试用",
+        ReadinessStatus::ProductionReview => "生产发布复核中",
+        ReadinessStatus::Released => "released",
+    }
+}
+
+fn all_pass(states: &[ResultState]) -> ResultState {
+    if states.iter().any(|state| *state == ResultState::Fail) {
+        ResultState::Fail
+    } else if states.iter().all(|state| *state == ResultState::Pass) {
+        ResultState::Pass
+    } else {
+        ResultState::Unknown
+    }
+}
+
+fn decide_status(
+    consistent: bool,
+    local_demo_ready: bool,
+    production_p0_ready: bool,
+    limited_trial_ready: bool,
+    production_project_ready: bool,
+    external_ready: bool,
+) -> ReadinessStatus {
+    if !consistent || !local_demo_ready {
+        ReadinessStatus::NotReady
+    } else if production_project_ready && production_p0_ready && external_ready {
+        ReadinessStatus::Released
+    } else if production_project_ready && production_p0_ready {
+        ReadinessStatus::ProductionReview
+    } else if limited_trial_ready {
+        ReadinessStatus::LimitedTrial
+    } else {
+        ReadinessStatus::LocalDemoAvailable
+    }
+}
+
+impl ResultState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Unknown => "unknown",
+            Self::Stale => "stale",
+        }
+    }
+}
+
+#[derive(Clone)]
+struct TaskProgress {
+    source: String,
+    done: usize,
+    total: usize,
+    groups: Vec<Value>,
+    state: ResultState,
+    reason: Option<String>,
+}
+
+fn root() -> PathBuf {
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn pct(done: usize, total: usize) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        ((done as f64 * 100.0 / total as f64) * 10.0).round() / 10.0
+    }
+}
+
+fn count_task_checkboxes(text: &str) -> (usize, usize, usize) {
+    let mut done = 0;
+    let mut total = 0;
+    let mut malformed = 0;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("- [") {
+            let bytes = rest.as_bytes();
+            if bytes.len() >= 2 && bytes[1] == b']' {
+                match bytes[0] {
+                    b'x' | b'X' => {
+                        done += 1;
+                        total += 1;
+                    }
+                    b' ' => total += 1,
+                    _ => malformed += 1,
+                }
+            }
+        }
+    }
+    (done, total, malformed)
+}
+
+fn task_group_counts(text: &str) -> Vec<Value> {
+    let mut groups = Vec::new();
+    let mut current: Option<(String, usize, usize)> = None;
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("## ") {
+            if let Some((name, done, total)) = current.take() {
+                if total > 0 {
+                    groups
+                        .push(json!({"name":name,"done":done,"total":total,"pct":pct(done,total)}));
+                }
+            }
+            current = Some((name.trim().into(), 0, 0));
+        } else if let Some(rest) = line.trim_start().strip_prefix("- [") {
+            let bytes = rest.as_bytes();
+            if bytes.len() >= 2 && bytes[1] == b']' && matches!(bytes[0], b'x' | b'X' | b' ') {
+                if let Some(group) = current.as_mut() {
+                    group.2 += 1;
+                    if matches!(bytes[0], b'x' | b'X') {
+                        group.1 += 1;
+                    }
+                }
+            }
+        }
+    }
+    if let Some((name, done, total)) = current {
+        if total > 0 {
+            groups.push(json!({"name":name,"done":done,"total":total,"pct":pct(done,total)}));
+        }
+    }
+    groups
+}
+
+fn git(args: &[&str]) -> String {
+    Command::new("git")
+        .args(args)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn now() -> String {
+    Command::new("date")
+        .arg("-u")
+        .arg("+%Y-%m-%dT%H:%M:%SZ")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn file_hash(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    Some(
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
+}
+
+fn worktree_dirty() -> bool {
+    !git(&["status", "--porcelain"]).is_empty()
+}
+
+fn origin_repo() -> Option<String> {
+    let remote = git(&["remote", "get-url", "origin"]);
+    let path = remote
+        .strip_prefix("https://github.com/")
+        .or_else(|| remote.strip_prefix("http://github.com/"))
+        .or_else(|| remote.strip_prefix("git@github.com:"))
+        .or_else(|| remote.strip_prefix("ssh://git@github.com/"))?;
+    Some(
+        path.trim_end_matches(".git")
+            .trim_end_matches('/')
+            .to_string(),
+    )
+}
+
+fn gh_json(args: &[String]) -> Option<Value> {
+    let output = Command::new("gh").args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+fn remote_check(head: &str, branch: &str, offline: bool) -> (ResultState, Value, String) {
+    if offline {
+        return (
+            ResultState::Unknown,
+            json!({"mode":"offline"}),
+            "offline 模式未查询 CI 与分支保护".into(),
+        );
+    }
+    let Some(repo) = origin_repo() else {
+        return (
+            ResultState::Unknown,
+            json!({"mode":"remote-unavailable"}),
+            "无法从 origin 识别 GitHub 仓库".into(),
+        );
+    };
+    let protection_args = vec![
+        "api".into(),
+        format!("repos/{repo}/branches/{branch}/protection"),
+    ];
+    let runs_args = vec![
+        "run".into(),
+        "list".into(),
+        "--branch".into(),
+        branch.into(),
+        "--limit".into(),
+        "100".into(),
+        "--json".into(),
+        "databaseId,headSha,status,conclusion,workflowName,createdAt,headBranch".into(),
+    ];
+    let Some(protection) = gh_json(&protection_args) else {
+        return (
+            ResultState::Unknown,
+            json!({"repository":repo,"branch":branch,"mode":"protection-api-unavailable"}),
+            "分支保护 API 不可访问或权限不足".into(),
+        );
+    };
+    let runs = gh_json(&runs_args);
+    let recent_runs = runs
+        .as_ref()
+        .and_then(Value::as_array)
+        .map(|runs| {
+            runs.iter()
+                .take(5)
+                .map(|run| {
+                    json!({
+                        "id": run.get("databaseId"),
+                        "head_sha": run.get("headSha"),
+                        "status": run.get("status"),
+                        "conclusion": run.get("conclusion"),
+                        "workflow": run.get("workflowName"),
+                        "created_at": run.get("createdAt"),
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let required = protection
+        .pointer("/required_status_checks/checks")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.get("context").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let contexts = if required.is_empty() {
+        protection
+            .pointer("/required_status_checks/contexts")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+            .unwrap_or_default()
+    } else {
+        required
+    };
+    let strict = protection
+        .pointer("/required_status_checks/strict")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let enforce_admins = protection
+        .pointer("/enforce_admins/enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let matching_run = runs.as_ref().and_then(Value::as_array).and_then(|runs| {
+        runs.iter().find(|run| {
+            run.get("headSha").and_then(Value::as_str) == Some(head)
+                && run.get("headBranch").and_then(Value::as_str) == Some(branch)
+        })
+    });
+    let run_id = matching_run.and_then(|run| run.get("databaseId")).cloned();
+    let run_summary = matching_run.map(|run| {
+        json!({
+            "id": run.get("databaseId"),
+            "head_sha": run.get("headSha"),
+            "status": run.get("status"),
+            "conclusion": run.get("conclusion"),
+            "workflow": run.get("workflowName"),
+            "created_at": run.get("createdAt"),
+        })
+    });
+    let check_runs = run_id.as_ref().and_then(|id| {
+        let args = vec!["api".into(), format!("repos/{repo}/actions/runs/{id}/jobs")];
+        gh_json(&args)
+    });
+    let jobs = check_runs
+        .as_ref()
+        .and_then(|value| value.get("jobs"))
+        .and_then(Value::as_array);
+    let required_pass = !contexts.is_empty()
+        && jobs.is_some_and(|jobs| {
+            contexts.iter().all(|context| {
+                jobs.iter().any(|job| {
+                    job.get("name").and_then(Value::as_str) == Some(context)
+                        && job.get("conclusion").and_then(Value::as_str) == Some("success")
+                })
+            })
+        });
+    let result = if contexts.is_empty() || jobs.is_none() {
+        ResultState::Unknown
+    } else if strict && enforce_admins && required_pass {
+        ResultState::Pass
+    } else {
+        ResultState::Fail
+    };
+    let details = json!({
+        "repository": repo,
+        "branch": branch,
+        "head": head,
+        "required_checks": contexts,
+        "strict": strict,
+        "enforce_admins": enforce_admins,
+        "recent_runs": recent_runs,
+        "run": run_summary,
+        "run_id": run_id,
+        "check_runs": check_runs,
+        "source": "GitHub REST API via gh",
+    });
+    let reason = match result {
+        ResultState::Pass => "required checks 对应当前 HEAD 且成功，strict 与管理员强制均开启",
+        ResultState::Fail => "分支保护或当前 HEAD 的 required check 未满足",
+        ResultState::Unknown => "当前 HEAD 的 required check 无法核实",
+        ResultState::Stale => "CI 证据与当前候选不一致",
+    }
+    .to_string();
+    (result, details, reason)
+}
+
+fn input_fingerprints(root: &Path) -> Value {
+    let paths = [
+        "evidence.json",
+        "deploy/manifest.local.json",
+        "proofs/provenance.json",
+        "docs/RELEASE_READINESS.md",
+        "Cargo.toml",
+        "CHANGELOG.md",
+        ".codeartsdoer/specs/compliance_gate/tasks.md",
+        ".codeartsdoer/specs/product_experience/tasks.md",
+    ];
+    let mut fingerprints = serde_json::Map::new();
+    for relative in paths {
+        fingerprints.insert(
+            relative.to_string(),
+            file_hash(&root.join(relative))
+                .map(Value::String)
+                .unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(fingerprints)
+}
+
+fn task_progress(root: &Path, relative: &str) -> TaskProgress {
+    let path = root.join(relative);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) => {
+            return TaskProgress {
+                source: relative.into(),
+                done: 0,
+                total: 0,
+                groups: Vec::new(),
+                state: ResultState::Unknown,
+                reason: Some(format!("读取失败: {error}")),
+            }
+        }
+    };
+    let (done, total, malformed) = count_task_checkboxes(&text);
+    let groups = task_group_counts(&text);
+    let (state, reason) = if malformed > 0 {
+        (
+            ResultState::Unknown,
+            Some(format!("存在 {malformed} 个无法识别的 checkbox")),
+        )
+    } else if total == 0 {
+        (ResultState::Unknown, Some("没有可统计的 checkbox".into()))
+    } else {
+        (ResultState::Pass, None)
+    };
+    TaskProgress {
+        source: relative.into(),
+        done,
+        total,
+        groups,
+        state,
+        reason,
+    }
+}
+
+fn task_json(progress: &TaskProgress) -> Value {
+    let mut value = json!({"source": progress.source, "done": progress.done, "total": progress.total, "pct": pct(progress.done, progress.total), "groups": progress.groups, "state": progress.state.as_str()});
+    if let Some(reason) = &progress.reason {
+        value["reason"] = json!(reason);
+    }
+    value
+}
+
+fn check(id: &str, state: ResultState, locator: &str, owner: &str, reason: &str) -> Value {
+    json!({"check_id": id, "result": state.as_str(), "evidence": [{"source": "repository", "locator": locator}], "owner": owner, "reason": reason})
+}
+
+fn json_file(path: &Path) -> Option<Value> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+}
+
+fn safe_output(root: &Path, requested: &Path) -> Option<PathBuf> {
+    let absolute = if requested.is_absolute() {
+        requested.to_path_buf()
+    } else {
+        root.join(requested)
+    };
+    let root = root.canonicalize().ok()?;
+    let parent = absolute.parent()?.canonicalize().ok()?;
+    if parent == root || parent.starts_with(&root) {
+        Some(parent.join(absolute.file_name()?))
+    } else {
+        None
+    }
+}
+
+fn atomic_write(path: &Path, content: &str) -> std::io::Result<()> {
+    let temp = path.with_extension(format!("tmp-{}", std::process::id()));
+    fs::write(&temp, content)?;
+    fs::rename(temp, path)
+}
+
+fn usage_error(message: &str) -> ExitCode {
+    eprintln!("[release-assess][参数错误] {message}");
+    ExitCode::from(2)
+}
+
+pub fn run(args: &[String]) -> ExitCode {
+    let root = root();
+    let started_at = now();
+    let start_head = git(&["rev-parse", "HEAD"]);
+    let start_dirty = worktree_dirty();
+    let mut start_inputs = input_fingerprints(&root);
+    if let Some(inputs) = start_inputs.as_object_mut() {
+        inputs.remove("web/release-assessment.json");
+    }
+    let mut scope = None;
+    let mut output = PathBuf::from("web/release-assessment.json");
+    let mut offline = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--scope" => {
+                i += 1;
+                if i >= args.len() {
+                    return usage_error("--scope 缺少值");
+                }
+                scope = Some(args[i].clone());
+            }
+            "--json" => {
+                i += 1;
+                if i >= args.len() {
+                    return usage_error("--json 缺少路径");
+                }
+                output = PathBuf::from(&args[i]);
+            }
+            "--offline" => offline = true,
+            value => return usage_error(&format!("未知参数 {value}")),
+        }
+        i += 1;
+    }
+    if let Some(value) = &scope {
+        if !["local-demo", "limited-trial", "production"].contains(&value.as_str()) {
+            return usage_error("scope 必须是 local-demo、limited-trial 或 production");
+        }
+    }
+    let Some(output) = safe_output(&root, &output) else {
+        return usage_error("输出路径必须位于仓库目录内");
+    };
+    let compliance = task_progress(&root, ".codeartsdoer/specs/compliance_gate/tasks.md");
+    let experience = task_progress(&root, ".codeartsdoer/specs/product_experience/tasks.md");
+    let release_path = root.join("docs/RELEASE_READINESS.md");
+    let release_text = fs::read_to_string(&release_path).unwrap_or_default();
+    let release_items: Vec<Value> = release_text.lines().filter_map(|line| {
+        let rest = line.trim_start().strip_prefix("- [")?;
+        let bytes = rest.as_bytes();
+        if bytes.len() < 2 || bytes[1] != b']' || !matches!(bytes[0], b'x' | b'X' | b' ') { return None; }
+        Some(json!({"name": rest.get(3..).unwrap_or_default().trim().replace("**", ""), "done": bytes[0] != b' '}))
+    }).collect();
+    let release_done = release_items
+        .iter()
+        .filter(|item| item["done"] == true)
+        .count();
+    let version = fs::read_to_string(root.join("Cargo.toml"))
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find(|line| line.trim_start().starts_with("version = \""))
+                .and_then(|line| line.split('"').nth(1))
+                .map(str::to_string)
+        });
+    let changelog = fs::read_to_string(root.join("CHANGELOG.md")).unwrap_or_default();
+    let changelog_entry = version.as_ref().is_some_and(|version| {
+        changelog
+            .lines()
+            .any(|line| line.starts_with(&format!("## [{version}]")))
+    });
+    let release_state = if release_items.is_empty() {
+        ResultState::Unknown
+    } else if release_done != release_items.len() {
+        ResultState::Fail
+    } else {
+        ResultState::Pass
+    };
+    let evidence_path = root.join("evidence.json");
+    let evidence_text = fs::read_to_string(&evidence_path);
+    let evidence = evidence_text
+        .as_ref()
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok());
+    let evidence_pass = evidence
+        .as_ref()
+        .and_then(|value| value.get("required_all_pass"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let evidence_gates = evidence
+        .as_ref()
+        .and_then(|value| value.get("gates"))
+        .and_then(Value::as_array);
+    let head = git(&["rev-parse", "HEAD"]);
+    let evidence_commit = evidence
+        .as_ref()
+        .and_then(|value| value.get("commit"))
+        .and_then(Value::as_str);
+    let local_state = if evidence_text.is_err() {
+        ResultState::Unknown
+    } else if evidence.is_none() {
+        ResultState::Fail
+    } else if evidence_commit.is_none_or(|commit| !head.starts_with(commit)) {
+        ResultState::Stale
+    } else if evidence_pass {
+        ResultState::Pass
+    } else {
+        ResultState::Fail
+    };
+    let manifest = json_file(&root.join("deploy/manifest.local.json"));
+    let provenance = json_file(&root.join("proofs/provenance.json"));
+    let manifest_commit = manifest
+        .as_ref()
+        .and_then(|value| value.get("commit"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let provenance_commit = provenance
+        .as_ref()
+        .and_then(|value| value.get("commit"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let artifact_digest_match = manifest
+        .as_ref()
+        .and_then(|value| value.get("artifact_sha256"))
+        .and_then(Value::as_str)
+        .zip(
+            provenance
+                .as_ref()
+                .and_then(|value| value.get("artifact_sha256"))
+                .and_then(Value::as_str),
+        )
+        .is_some_and(|(left, right)| !left.is_empty() && left == right);
+    let binding_state = if manifest.is_none() || provenance.is_none() {
+        ResultState::Unknown
+    } else if manifest_commit != provenance_commit
+        || manifest_commit.is_empty()
+        || provenance_commit.is_empty()
+        || !head.starts_with(manifest_commit)
+        || !head.starts_with(provenance_commit)
+        || !artifact_digest_match
+    {
+        ResultState::Stale
+    } else {
+        ResultState::Pass
+    };
+    let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+    let (ci_state, ci_details, ci_reason) = remote_check(&head, &branch, offline);
+    let gate_state = |name: &str| {
+        evidence_gates
+            .and_then(|gates| gates.iter().find(|gate| gate["name"] == name))
+            .and_then(|gate| gate["status"].as_str())
+            .map(|status| match status {
+                "pass" => ResultState::Pass,
+                "fail" => ResultState::Fail,
+                _ => ResultState::Unknown,
+            })
+            .unwrap_or(ResultState::Unknown)
+    };
+    let local_demo_gates_state = all_pass(
+        &[
+            "tests",
+            "golden",
+            "three-way-e2e",
+            "guard-e2e",
+            "web-test",
+            "pure-shell",
+            "proof-honesty",
+        ]
+        .iter()
+        .map(|name| gate_state(name))
+        .collect::<Vec<_>>(),
+    );
+    let local_demo_state = if local_state != ResultState::Pass || binding_state != ResultState::Pass
+    {
+        if local_state == ResultState::Fail || binding_state == ResultState::Stale {
+            if binding_state == ResultState::Stale {
+                ResultState::Stale
+            } else {
+                local_state
+            }
+        } else {
+            ResultState::Unknown
+        }
+    } else {
+        local_demo_gates_state
+    };
+    let trial_evidence_state = all_pass(
+        &[
+            "privacy-review",
+            "feedback-flow",
+            "failure-fallback",
+            "user-acceptance",
+        ]
+        .iter()
+        .map(|name| gate_state(name))
+        .collect::<Vec<_>>(),
+    );
+    let checks = vec![
+        check(
+            "local-demo-reproduction",
+            local_demo_state,
+            "evidence.json:gates[tests,golden,three-way-e2e,guard-e2e,web-test,pure-shell,proof-honesty]",
+            "项目方",
+            if local_demo_state == ResultState::Pass {
+                "CLI/Web/WASM 相关 E2E 与纯壳门禁均通过"
+            } else {
+                "缺少完整且通过的本地演示复现门禁证据"
+            },
+        ),
+        check(
+            "limited-trial-closure",
+            trial_evidence_state,
+            "evidence.json:gates[privacy-review,feedback-flow,failure-fallback,user-acceptance]",
+            "项目方",
+            if trial_evidence_state == ResultState::Pass {
+                "隐私、反馈、失败降级和独立用户验收证据均通过"
+            } else {
+                "隐私、反馈、失败降级或独立用户验收证据缺失/未通过"
+            },
+        ),
+        check(
+            "local-evidence",
+            local_state,
+            "evidence.json",
+            "项目方",
+            match local_state {
+                ResultState::Pass => "evidence.json required_all_pass=true 且绑定当前提交",
+                ResultState::Stale => "evidence.json 绑定提交与当前 HEAD 不一致",
+                ResultState::Fail => "evidence.json 格式无效或 required_all_pass 不为 true",
+                ResultState::Unknown => "缺少可读取的 evidence.json",
+            },
+        ),
+        check(
+            "release-checklist",
+            release_state,
+            "docs/RELEASE_READINESS.md",
+            "项目方",
+            if release_items.is_empty() {
+                "发布清单缺失或无条目"
+            } else if release_state == ResultState::Fail {
+                "发布清单仍有未完成项"
+            } else {
+                "发布清单全部完成"
+            },
+        ),
+        check(
+            "ci-branch-protection",
+            ci_state,
+            "GitHub REST API via gh",
+            "项目方",
+            &ci_reason,
+        ),
+        check(
+            "deployer-signoff",
+            ResultState::Unknown,
+            "docs/DEPLOYER_HARDENING.md",
+            "部署方",
+            "未发现可核验的部署方签字材料",
+        ),
+        check(
+            "third-party-assessment",
+            ResultState::Unknown,
+            "third-party assessment record",
+            "第三方",
+            "未提供授权范围内的第三方复测结论",
+        ),
+        check(
+            "artifact-binding",
+            binding_state,
+            "deploy/manifest.local.json + proofs/provenance.json",
+            "项目方",
+            if binding_state == ResultState::Pass {
+                "manifest/provenance 与当前 HEAD 绑定一致"
+            } else {
+                "manifest、provenance 与当前 HEAD 的提交绑定不一致"
+            },
+        ),
+        check(
+            "candidate-worktree",
+            if start_dirty {
+                ResultState::Fail
+            } else {
+                ResultState::Pass
+            },
+            "git status --porcelain",
+            "项目方",
+            if start_dirty {
+                "候选工作树存在未提交变更，不可作为正式发布候选"
+            } else {
+                "候选工作树干净"
+            },
+        ),
+        check(
+            "version-changelog",
+            if changelog_entry {
+                ResultState::Pass
+            } else {
+                ResultState::Unknown
+            },
+            "Cargo.toml + CHANGELOG.md",
+            "项目方",
+            if changelog_entry {
+                "存在匹配当前版本的 CHANGELOG 发布条目"
+            } else {
+                "当前版本或对应 CHANGELOG 发布条目缺失"
+            },
+        ),
+        check(
+            "product-experience-tasks",
+            experience.state,
+            &experience.source,
+            "项目方",
+            if experience.done == experience.total && experience.total > 0 {
+                "产品体验任务清单已全部勾选；仍需独立用户验收证据支持试用状态"
+            } else {
+                "产品体验任务清单仍有未完成项"
+            },
+        ),
+        check(
+            "production-runtime-readiness",
+            ResultState::Unknown,
+            "docs/DEPLOY_SPEC.md + docs/DEPLOYER_HARDENING.md + runtime records",
+            "联合责任",
+            "未提供目标环境的 PostgreSQL fail-closed、credential、TLS/反代、租户隔离、探针、审计、回滚和备份恢复实测记录",
+        ),
+    ];
+    let mut risks = Vec::new();
+    if binding_state != ResultState::Pass {
+        risks.push(json!({"risk_id":"RR-P0-BIND-001","level":"P0 阻断","impact_scope":["生产服务","发布产物"],"owner":"项目方","close_condition":"使用同一候选提交重新生成 evidence、manifest 与 provenance，并核验产物 SHA-256 三方一致","evidence":[{"source":"repository","locator":"evidence.json + deploy/manifest.local.json + proofs/provenance.json"}]}));
+    }
+    if start_dirty {
+        risks.push(json!({"risk_id":"RR-P0-WORKTREE-001","level":"P0 阻断","impact_scope":["发布产物"],"owner":"项目方","close_condition":"在干净工作树和确定的候选提交上重新生成评估快照","evidence":[{"source":"repository","locator":"git status --porcelain"}]}));
+    }
+    if local_demo_state != ResultState::Pass {
+        risks.push(json!({"risk_id":"RR-P0-LOCAL-DEMO-001","level":"P0 阻断","impact_scope":["本地演示","个人试用"],"owner":"项目方","close_condition":"在 evidence.json 中提供当前候选提交绑定的 tests、golden、three-way-e2e、guard-e2e、web-test、pure-shell、proof-honesty 全部通过记录","evidence":[{"source":"repository","locator":"evidence.json:gates"}]}));
+    }
+    if trial_evidence_state != ResultState::Pass {
+        risks.push(json!({"risk_id":"RR-P0-TRIAL-CLOSURE-001","level":"P0 阻断","impact_scope":["个人试用"],"owner":"项目方","close_condition":"登记当前候选绑定的隐私审查、反馈路径、失败降级态和独立用户验收证据","evidence":[{"source":"repository","locator":"evidence.json:gates[privacy-review,feedback-flow,failure-fallback,user-acceptance]"}]}));
+    }
+    let release_please_failed = ci_details
+        .get("recent_runs")
+        .and_then(Value::as_array)
+        .is_some_and(|runs| {
+            runs.iter().any(|run| {
+                run.get("workflow").and_then(Value::as_str) == Some("release-please")
+                    && run.get("conclusion").and_then(Value::as_str) == Some("failure")
+            })
+        });
+    if release_please_failed {
+        risks.push(json!({"risk_id":"RR-P1-RELEASE-AUTOMATION-001","level":"P1 高","impact_scope":["发布材料"],"owner":"项目方","close_condition":"修复 release-please workflow 最近失败并确认新运行成功，或记录经审查的人工发布替代流程","evidence":[{"source":"GitHub Actions API","locator":"recent release-please workflow run"}]}));
+    }
+    risks.push(json!({"risk_id":"RR-P0-CI-001","level":"P0 阻断","impact_scope":["生产服务"],"owner":"项目方","close_condition":"通过只读 API 核验 required checks、真实 job、strict 和管理员强制状态","evidence":[{"source":"repository","locator":"GitHub API"}]}));
+    risks.push(json!({"risk_id":"RR-P0-DEPLOY-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"部署方","close_condition":"部署方完成 HIDS/WAF/强口令/集中日志加固并提交适用环境签字记录","evidence":[{"source":"repository","locator":"docs/DEPLOYER_HARDENING.md"}]}));
+    risks.push(json!({"risk_id":"RR-P0-AUDIT-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"第三方","close_condition":"取得授权范围内第三方等保复测通过结论并绑定候选版本","evidence":[{"source":"repository","locator":"third-party assessment record"}]}));
+    let end_head = git(&["rev-parse", "HEAD"]);
+    let end_dirty = worktree_dirty();
+    let mut end_inputs = input_fingerprints(&root);
+    if let Some(inputs) = end_inputs.as_object_mut() {
+        inputs.remove("web/release-assessment.json");
+    }
+    let consistent =
+        start_head == end_head && start_dirty == end_dirty && start_inputs == end_inputs;
+    let consistency_state = if consistent {
+        ResultState::Pass
+    } else {
+        ResultState::Stale
+    };
+    let dirty = end_dirty;
+    let mut checks = checks;
+    let local_demo_ready = local_state == ResultState::Pass
+        && binding_state == ResultState::Pass
+        && local_demo_state == ResultState::Pass
+        && !start_dirty;
+    let limited_trial_ready = local_demo_ready
+        && experience.state == ResultState::Pass
+        && experience.total > 0
+        && experience.done == experience.total
+        && trial_evidence_state == ResultState::Pass;
+    let production_project_ready = local_demo_ready
+        && release_state == ResultState::Pass
+        && ci_state == ResultState::Pass
+        && artifact_digest_match
+        && changelog_entry
+        && checks.iter().any(|item| {
+            item["check_id"] == "production-runtime-readiness" && item["result"] == "pass"
+        });
+    let production_p0_ready = all_pass(
+        &[
+            "local-evidence",
+            "artifact-binding",
+            "candidate-worktree",
+            "ci-branch-protection",
+            "deployer-signoff",
+            "third-party-assessment",
+            "production-runtime-readiness",
+        ]
+        .iter()
+        .map(|id| {
+            checks
+                .iter()
+                .find(|item| item["check_id"] == *id)
+                .and_then(|item| item["result"].as_str())
+                .map(|result| match result {
+                    "pass" => ResultState::Pass,
+                    "fail" => ResultState::Fail,
+                    "stale" => ResultState::Stale,
+                    _ => ResultState::Unknown,
+                })
+                .unwrap_or(ResultState::Unknown)
+        })
+        .collect::<Vec<_>>(),
+    ) == ResultState::Pass;
+    let external_ready = checks
+        .iter()
+        .any(|item| item["check_id"] == "deployer-signoff" && item["result"] == "pass")
+        && checks
+            .iter()
+            .any(|item| item["check_id"] == "third-party-assessment" && item["result"] == "pass");
+    let status = readiness_status(decide_status(
+        consistent,
+        local_demo_ready,
+        production_p0_ready,
+        limited_trial_ready,
+        production_project_ready,
+        external_ready,
+    ));
+    checks.push(check(
+        "snapshot-consistency",
+        consistency_state,
+        "git HEAD/worktree + assessment input fingerprints",
+        "项目方",
+        if consistent {
+            "评估开始与结束的 HEAD、工作树和输入文件指纹一致"
+        } else {
+            "评估期间 HEAD、工作树状态或输入文件发生变化"
+        },
+    ));
+    if !consistent {
+        checks.push(check(
+            "assessment-inputs-stable",
+            ResultState::Stale,
+            "assessment input fingerprints",
+            "项目方",
+            "评估过程中输入发生变化，快照不可用于提升发布状态",
+        ));
+    }
+    let snapshot = json!({
+        "schema_version": SCHEMA_VERSION, "assessment_rule_version": RULE_VERSION,
+        "generated_at": now(), "started_at": started_at,
+        "repository": {"head": end_head, "start_head": start_head, "branch": branch, "dirty": dirty, "start_dirty": start_dirty, "version": version, "changelog_entry": changelog_entry},
+        "input_fingerprints": end_inputs,
+        "snapshot_consistent": consistent,
+        "scope": scope.unwrap_or_else(|| "overview".into()),
+        "status": status,
+        "ci": ci_details,
+        "tasks": [task_json(&compliance), task_json(&experience)],
+        "release": {"done": release_done, "total": release_items.len(), "pct": pct(release_done, release_items.len()), "items": release_items},
+        "checks": checks, "risks": risks,
+        "limitations": ["CI/分支保护、部署方签字和第三方测评未被本地文件自动证明", "limited-trial 需要 privacy-review、feedback-flow、failure-fallback、user-acceptance 独立门禁；缺项保持 unknown"],
+    });
+    let serialized = match serde_json::to_string_pretty(&snapshot) {
+        Ok(text) => text + "\n",
+        Err(error) => {
+            eprintln!("[release-assess][失败] JSON 序列化失败: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(parent) = output.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            eprintln!("[release-assess][失败] 创建输出目录: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
+    if let Err(error) = atomic_write(&output, &serialized) {
+        eprintln!("[release-assess][失败] 写入快照: {error}");
+        return ExitCode::FAILURE;
+    }
+    let final_status = status;
+    println!("状态: {final_status}");
+    println!(
+        "任务进度: compliance_gate {}/{} ({:.1}%), product_experience {}/{} ({:.1}%)",
+        compliance.done,
+        compliance.total,
+        pct(compliance.done, compliance.total),
+        experience.done,
+        experience.total,
+        pct(experience.done, experience.total)
+    );
+    println!(
+        "发布清单: {release_done}/{} ({:.1}%)",
+        release_items.len(),
+        pct(release_done, release_items.len())
+    );
+    println!("重大问题: CI/分支保护、部署方签字、第三方测评均未核实");
+    println!("快照: {}", output.display());
+    if final_status == "released" {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        all_pass, count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus,
+        ResultState,
+    };
+
+    #[test]
+    fn checkbox_count_is_deterministic_and_accepts_uppercase_x() {
+        let markdown = "## Core\n- [x] done\n- [X] also done\n- [ ] pending\n";
+        assert_eq!(count_task_checkboxes(markdown), (2, 3, 0));
+        assert_eq!(
+            count_task_checkboxes(markdown),
+            count_task_checkboxes(markdown)
+        );
+        assert_eq!(
+            count_task_checkboxes("## Core\n- [x] done\n- [ ] pending\n"),
+            (1, 2, 0)
+        );
+    }
+
+    #[test]
+    fn malformed_checkbox_makes_progress_unverifiable() {
+        assert_eq!(count_task_checkboxes("## Core\n- [?] unknown\n"), (0, 0, 1));
+    }
+
+    #[test]
+    fn groups_count_only_tasks_under_each_heading() {
+        let groups =
+            task_group_counts("## First\n- [x] done\n- [ ] pending\n## Second\n- [X] done\n");
+        assert_eq!(groups[0]["done"], 1);
+        assert_eq!(groups[0]["total"], 2);
+        assert_eq!(groups[1]["done"], 1);
+        assert_eq!(groups[1]["total"], 1);
+    }
+
+    #[test]
+    fn status_matrix_selects_each_readiness_level() {
+        assert_eq!(
+            decide_status(true, true, true, false, false, false),
+            ReadinessStatus::LocalDemoAvailable
+        );
+        assert_eq!(
+            decide_status(true, true, true, true, false, false),
+            ReadinessStatus::LimitedTrial
+        );
+        assert_eq!(
+            decide_status(true, true, true, true, true, false),
+            ReadinessStatus::ProductionReview
+        );
+        assert_eq!(
+            decide_status(true, true, true, true, true, true),
+            ReadinessStatus::Released
+        );
+    }
+
+    #[test]
+    fn missing_local_prerequisite_or_inconsistent_snapshot_blocks_all_levels() {
+        assert_eq!(
+            decide_status(false, true, true, true, true, true),
+            ReadinessStatus::NotReady
+        );
+        assert_eq!(
+            decide_status(true, false, true, true, true, true),
+            ReadinessStatus::NotReady
+        );
+    }
+
+    #[test]
+    fn incomplete_trial_evidence_cannot_promote_local_demo() {
+        assert_eq!(
+            decide_status(true, true, true, false, false, false),
+            ReadinessStatus::LocalDemoAvailable
+        );
+    }
+
+    #[test]
+    fn external_signoff_is_required_for_released() {
+        assert_eq!(
+            decide_status(true, true, true, true, true, false),
+            ReadinessStatus::ProductionReview
+        );
+    }
+
+    #[test]
+    fn any_non_pass_p0_gate_blocks_production_promotion() {
+        for state in [ResultState::Fail, ResultState::Unknown, ResultState::Stale] {
+            let production_p0_ready = state == ResultState::Pass;
+            let status = decide_status(true, true, production_p0_ready, true, true, true);
+            assert_ne!(status, ReadinessStatus::Released);
+            assert_ne!(status, ReadinessStatus::ProductionReview);
+            assert_eq!(status, ReadinessStatus::LimitedTrial);
+        }
+    }
+
+    #[test]
+    fn unknown_or_failed_trial_gate_does_not_pass() {
+        assert_eq!(
+            all_pass(&[ResultState::Pass, ResultState::Unknown]),
+            ResultState::Unknown
+        );
+        assert_eq!(
+            all_pass(&[ResultState::Pass, ResultState::Fail]),
+            ResultState::Fail
+        );
+        assert_eq!(
+            all_pass(&[ResultState::Pass, ResultState::Stale]),
+            ResultState::Unknown
+        );
+    }
+}

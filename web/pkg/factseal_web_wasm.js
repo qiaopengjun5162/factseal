@@ -149,6 +149,32 @@ export function gate_receipt_json(op_type, amount_cents, contains_pii) {
 }
 
 /**
+ * 结构化判定收据 JSON（使用调用方提供的退款上限，和 `gate_decide_cap` 同源）。
+ * @param {string} op_type
+ * @param {bigint} amount_cents
+ * @param {boolean} contains_pii
+ * @param {bigint} cap_cents
+ * @returns {string}
+ */
+export function gate_receipt_json_cap(op_type, amount_cents, contains_pii, cap_cents) {
+    let deferred5_0;
+    let deferred5_1;
+    try {
+        const val2 = BigInt.asIntN(64, amount_cents);
+        const val3 = +contains_pii;
+        const val4 = BigInt.asIntN(64, cap_cents);
+        const ptr0 = passStringToWasm0(op_type, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.gate_receipt_json_cap(ptr0, len0, val2, val3, val4);
+        deferred5_0 = ret[0];
+        deferred5_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+    }
+}
+
+/**
  * 危险命令：0 allow / 1 block / 2 review。
  * @param {string} command
  * @returns {number}

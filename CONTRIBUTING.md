@@ -33,3 +33,14 @@
 ## 5. 红线
 - 合并前 `evidence` 门禁必须全绿；TCB 面（判定内核/封签/Lean 规格/Kani/门禁脚本）改动需显式人工确认。
 - 核心 crate 零依赖、三端一致、封签唯一权威、前端纯壳、生产代码零 panic/unwrap（见 DEV_PRINCIPLES）。
+
+## 8. 反馈渠道与处理流程
+
+- **主渠道**：GitHub Issues（`bug` / `feature` / `question` 三类模板；见 `.github/ISSUE_TEMPLATE/`）。
+- **邮件**：`mailto` 占位（地址 TBD；暂以 Issues 为准）。
+- **应用内**：Web 首页「复制诊断信息」——本地生成、**不含敏感数据**、不上传（见 `docs/PRIVACY.md`）。
+
+处理流程：受理 → 分类（bug/feature/question）→ 回复或转「经验库 / FAQ / 已知限制」→ 关闭并记录结论。
+**不承诺硬 SLA**，仅公开上述流程。提交前请脱敏（勿贴密钥/凭据/PII）。
+
+归属规则：技术排障 → `docs/TROUBLESHOOTING.md`；理解/流程/隐私 → `docs/FAQ.md`；工程取舍/踩坑 → `docs/EXPERIENCE.md`。

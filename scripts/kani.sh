@@ -5,7 +5,7 @@
 #   1. 逐 harness 隔离运行 + 单独超时预算（一个超时/爆内存不拖垮整批）；
 #   2. 每条前后清理孤儿 cbmc 进程（逃出 timeout 进程组的孤儿会污染下一条的测量）；
 #   3. 先做一次不计时的 codegen 预热，冷编译不算进单条预算；
-#   4. 结果落 proofs/kani_results.tsv（证明资产留档，scripts/proof_check.py 会校验清单完整性）；
+#   4. 结果落 proofs/kani_results.tsv（证明资产留档，factseal-xtask proof-check 会校验清单完整性）；
 #   5. 已 PASS 的自动跳过（--force 重跑）。
 #
 # 用法：
@@ -40,14 +40,10 @@ KANI_VER="${KANI_VER:-unknown}"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)"
 
 # 从清单抽 harness（每行一条）；macOS 自带 bash 3.2 没有 mapfile，用临时文件逐行读。
+# 解析走 Rust factseal-xtask（kani-harnesses），不依赖 Python。
 TMP_LIST="${LOGDIR}/harnesses.txt"
-python3 - "$LIST" > "$TMP_LIST" <<'PY'
-import json, sys
-manifest = json.load(open(sys.argv[1], encoding="utf-8"))
-for names in manifest["harnesses"].values():
-    for name in names:
-        print(name)
-PY
+( unset CARGO_TARGET_DIR; cargo build -q -p factseal-xtask ) || { echo "[kani][FAIL] 无法构建 factseal-xtask"; exit 2; }
+./target/debug/factseal-xtask kani-harnesses > "$TMP_LIST" || { echo "[kani][FAIL] 解析 kani-list.json 失败"; exit 2; }
 
 cleanup_kani() {
   pkill -9 -x cbmc 2>/dev/null || true

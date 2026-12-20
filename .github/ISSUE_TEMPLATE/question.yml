@@ -1,0 +1,36 @@
+name: 使用问题
+description: 使用/理解上的疑问
+title: "[question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 先看 [FAQ](../../docs/FAQ.md)、[USER_GUIDE](../../docs/USER_GUIDE.md)、[PRODUCT](../../docs/PRODUCT.md)。
+  - type: input
+    id: summary
+    attributes:
+      label: 问题摘要
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: 分类
+      options: [上手/安装, 判定结论, 部署运维, 隐私, 其他]
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: 详情
+      description: 你已尝试过什么、卡在哪
+    validations:
+      required: true
+  - type: checkboxes
+    id: redact
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已确认内容不含密钥/凭据/PII
+          required: true
