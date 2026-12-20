@@ -48,15 +48,33 @@ fn main() -> ExitCode {
             }
         }
         Some("sign") => {
-            let (Some(seed_hex), Some(path)) = (args.get(1), args.get(2)) else {
-                eprintln!("sign <seed-hex64> <file>");
-                return ExitCode::from(2);
+            // 种子优先从环境变量 FACTSEAL_SIGN_SEED 读取（避免出现在 ps/history）；
+            // 兼容旧用法 sign <seed-hex64> <file>，但会打印告警。
+            let env_seed = std::env::var("FACTSEAL_SIGN_SEED").ok();
+            let (seed_hex, path) = match env_seed {
+                Some(s) => match args.get(1) {
+                    Some(p) => (s, p.clone()),
+                    None => {
+                        eprintln!("缺少 <file>（FACTSEAL_SIGN_SEED=<64hex> sign <file>）");
+                        return ExitCode::from(2);
+                    }
+                },
+                None => match (args.get(1), args.get(2)) {
+                    (Some(s), Some(p)) => {
+                        eprintln!("警告：种子经命令行参数易泄露（ps/history）；建议改用环境变量 FACTSEAL_SIGN_SEED <file>");
+                        (s.clone(), p.clone())
+                    }
+                    _ => {
+                        eprintln!("sign <file>（从 FACTSEAL_SIGN_SEED 读种子）或 sign <seed-hex64> <file>（不推荐）");
+                        return ExitCode::from(2);
+                    }
+                },
             };
-            let Some(seed) = parse_seed(seed_hex) else {
+            let Some(seed) = parse_seed(&seed_hex) else {
                 eprintln!("seed 需 64 位 hex（32 字节）");
                 return ExitCode::from(2);
             };
-            let data = match fs::read(path) {
+            let data = match fs::read(&path) {
                 Ok(d) => d,
                 Err(e) => {
                     eprintln!("读文件失败: {e}");
