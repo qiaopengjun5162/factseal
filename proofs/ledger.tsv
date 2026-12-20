@@ -53,3 +53,6 @@ K14	kani	decide_with_cap_code_contract	crates/core/tests/proofs_contracts.rs	-	d
 K15	kani	proof_gate_active_requires_all_three_layers	crates/core/tests/proofs_gate.rs	-	gate_active 成功⇒proven∧proofRef∧receipt 三层齐备（Kani）
 K16	kani	proof_no_activate_without_proof	crates/core/tests/proofs_gate.rs	-	无 proof 不得 activate（Kani）
 K17	kani	proof_draft_prove_requires_proof	crates/core/tests/proofs_gate.rs	-	draft→prove 需 proof（Kani）
+K18	kani	proof_merge_block_dominates	crates/core/tests/proofs_gate.rs	-	三态合并 block 支配（Kani）
+K19	kani	proof_b64_len_no_overflow	crates/core/tests/proofs_gate.rs	-	base64 输出长度 checked 不溢出（Kani）
+K20	kani	proof_hex_len_no_overflow	crates/core/tests/proofs_gate.rs	-	hex 输出长度 checked 不溢出（Kani）

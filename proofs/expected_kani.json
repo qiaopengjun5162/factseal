@@ -69,6 +69,18 @@
     {
       "name": "proof_draft_prove_requires_proof",
       "expected": "PASS"
+    },
+    {
+      "name": "proof_merge_block_dominates",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_b64_len_no_overflow",
+      "expected": "PASS"
+    },
+    {
+      "name": "proof_hex_len_no_overflow",
+      "expected": "PASS"
     }
   ]
 }

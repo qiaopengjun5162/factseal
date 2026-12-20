@@ -157,3 +157,19 @@ mod tests {
         assert_eq!(deobfuscate_bounded("68656c6c6f").unwrap(), "hello");
     }
 }
+
+/// base64 输出长度（checked，不溢出）：输入长度须为 4 的倍数。
+pub fn b64_output_len_checked(n: usize) -> Option<usize> {
+    if n % 4 != 0 {
+        return None;
+    }
+    n.checked_div(4)?.checked_mul(3)
+}
+
+/// hex 输出长度（checked，不溢出）：输入长度须为偶数。
+pub fn hex_output_len_checked(n: usize) -> Option<usize> {
+    if n % 2 != 0 {
+        return None;
+    }
+    n.checked_div(2)
+}

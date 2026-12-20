@@ -190,3 +190,35 @@ fn proof_draft_prove_requires_proof() {
         Err(TransitionError::MissingProof)
     );
 }
+
+use factseal_core::deobfuscate::{b64_output_len_checked, hex_output_len_checked};
+use factseal_core::merge::{merge_code, ALLOW, BLOCK, REVIEW};
+
+#[kani::proof]
+fn proof_merge_block_dominates() {
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    kani::assume(a <= 2);
+    kani::assume(b <= 2);
+    let r = merge_code(a, b);
+    assert!(r <= 2);
+    assert!((r == BLOCK) == (a == BLOCK || b == BLOCK));
+    if a == ALLOW && b == ALLOW {
+        assert_eq!(r, ALLOW);
+    }
+    if (a == REVIEW || b == REVIEW) && a != BLOCK && b != BLOCK {
+        assert_eq!(r, REVIEW);
+    }
+}
+
+#[kani::proof]
+fn proof_b64_len_no_overflow() {
+    let n: usize = kani::any();
+    let _ = b64_output_len_checked(n);
+}
+
+#[kani::proof]
+fn proof_hex_len_no_overflow() {
+    let n: usize = kani::any();
+    let _ = hex_output_len_checked(n);
+}

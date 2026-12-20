@@ -16,3 +16,6 @@ decide_with_cap_code_contract	PASS	1	9641594	0.68.0
 proof_gate_active_requires_all_three_layers	PASS	1	f1fc3eb	0.68.0
 proof_no_activate_without_proof	PASS	1	f1fc3eb	0.68.0
 proof_draft_prove_requires_proof	PASS	1	f1fc3eb	0.68.0
+proof_merge_block_dominates	PASS	1	1fc0641	0.68.0
+proof_b64_len_no_overflow	PASS	1	1fc0641	0.68.0
+proof_hex_len_no_overflow	PASS	1	1fc0641	0.68.0

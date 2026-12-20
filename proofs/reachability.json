@@ -1,8 +1,9 @@
 {
-  "public_fns": 32,
+  "public_fns": 35,
   "referenced": 10,
-  "unreferenced_count": 22,
+  "unreferenced_count": 25,
   "unreferenced": [
+    "b64_output_len_checked",
     "can_only_tighten",
     "check_file",
     "check_from",
@@ -14,9 +15,11 @@
     "deobfuscate_bounded",
     "embedded",
     "has_metadata",
+    "hex_output_len_checked",
     "is_allow",
     "is_block",
     "is_review",
+    "merge_code",
     "parse",
     "parse_rules",
     "receipt_json",

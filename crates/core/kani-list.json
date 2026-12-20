@@ -18,7 +18,10 @@
       "proof_opkind_roundtrip",
       "proof_gate_active_requires_all_three_layers",
       "proof_no_activate_without_proof",
-      "proof_draft_prove_requires_proof"
+      "proof_draft_prove_requires_proof",
+      "proof_merge_block_dominates",
+      "proof_b64_len_no_overflow",
+      "proof_hex_len_no_overflow"
     ],
     "tests/proofs_contracts.rs": [
       "decide_code_contract",
