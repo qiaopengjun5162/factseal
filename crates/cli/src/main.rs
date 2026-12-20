@@ -298,10 +298,8 @@ fn cmd_proof(args: &[String]) -> ExitCode {
     }
 }
 
-/// 判定收据（借鉴 google/anneal 的 receipt：把"已证明 / 依赖假设 / 不覆盖"分栏摊开）。
-fn cmd_receipt(args: &[String]) -> ExitCode {
-    use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
-
+/// 解析 receipt 参数：`<op> <金额元> [--pii] [--channel X]`。
+fn parse_receipt_args(args: &[String]) -> Result<(String, i64, bool, String), ExitCode> {
     let mut op_type: Option<String> = None;
     let mut amount_yuan: i64 = 0;
     let mut pii = false;
@@ -328,45 +326,28 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
                         }
                         Err(_) => {
                             eprintln!("金额必须为整数：{other}");
-                            return ExitCode::from(2);
+                            return Err(ExitCode::from(2));
                         }
                     }
                 }
             }
         }
     }
-    let Some(op_type) = op_type else {
-        eprintln!("receipt 需要 <op_type> <金额元> [--pii]");
-        return ExitCode::from(2);
-    };
-    let op = OperationRequest {
-        kind: OpKind::from_str(&op_type),
-        amount_cents: amount_yuan.saturating_mul(100),
-        contains_pii: pii,
-        channel,
-    };
-    let canon = canonical_op(&op);
-    let seal = factseal_evidence::seal(canon.as_bytes()).0;
-    let d = decide(&op);
-    if args.iter().any(|a| a == "--json") {
-        let tag = match &d {
-            factseal_core::gate::Decision::Allow => "allow",
-            factseal_core::gate::Decision::Block(_) => "block",
-            factseal_core::gate::Decision::Review(_) => "review",
-        };
-        println!(
-            "{}",
-            factseal_core::receipt::receipt_json(
-                &op,
-                factseal_evidence::SEAL_ALGO_V1,
-                &seal,
-                tag,
-                &d.to_string()
-            )
-        );
-        return ExitCode::SUCCESS;
+    match op_type {
+        Some(o) => Ok((o, amount_yuan, pii, channel)),
+        None => {
+            eprintln!("receipt 需要 <op_type> <金额元> [--pii]");
+            Err(ExitCode::from(2))
+        }
     }
+}
 
+/// 人类可读收据：已机械验证 / 依赖假设 / 不覆盖 三栏（与 --json 收据同源信息）。
+fn print_receipt_human(
+    op: &factseal_core::gate::OperationRequest,
+    d: &factseal_core::gate::Decision,
+    seal: &str,
+) {
     println!("================ 判定收据 (Receipt) ================");
     println!(
         "操作: {}  {} 分  PII={}  渠道 {}",
@@ -395,6 +376,38 @@ fn cmd_receipt(args: &[String]) -> ExitCode {
     println!("[不覆盖 · Not covered]");
     println!("  - 规则是否符合现实业务/法律（形式化不证，归人）");
     println!("  - 工具链(rustc / lean / kani / CBMC)自身缺陷");
+}
+
+/// 判定收据（借鉴 google/anneal 的 receipt：把"已证明 / 依赖假设 / 不覆盖"分栏摊开）。
+fn cmd_receipt(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
+    let (op_type, amount_yuan, pii, channel) = match parse_receipt_args(args) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: amount_yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel,
+    };
+    let canon = canonical_op(&op);
+    let seal = factseal_evidence::seal(canon.as_bytes()).0;
+    let d = decide(&op);
+    if args.iter().any(|a| a == "--json") {
+        println!(
+            "{}",
+            factseal_core::receipt::receipt_json(
+                &op,
+                factseal_evidence::SEAL_ALGO_V1,
+                &seal,
+                factseal_core::receipt::decision_tag(&d),
+                &d.to_string()
+            )
+        );
+        return ExitCode::SUCCESS;
+    }
+    print_receipt_human(&op, &d, &seal);
     ExitCode::SUCCESS
 }
 
