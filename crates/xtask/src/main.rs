@@ -1469,6 +1469,155 @@ fn proof_roadmap_cmd(sub: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+const SIMPLIFICATIONS: &[&str] = &[
+    "单指令事务模型（one instruction per transaction）",
+    "PDA 派生(SHA-256) 未建模（PDA 以 CPI 签名列表代替）",
+    "runtime 事后 rent/lamport-sum/compute-budget/executable 检查未建模",
+    "SPL delegates 未建模",
+    "Kani 为有界模型检查（bounded），非全称",
+    "L4/L5 为 golden/样例级验证，非穷举全称",
+    "SHA-256 实现与 DB 引擎语义作为 trusted base",
+];
+
+fn sha_files_paths(r: &Path, paths: &[PathBuf]) -> String {
+    let mut pairs: Vec<(String, PathBuf)> = paths
+        .iter()
+        .map(|p| {
+            (
+                p.strip_prefix(r)
+                    .map(|x| x.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                p.clone(),
+            )
+        })
+        .collect();
+    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut h = Sha256::new();
+    for (rel, p) in pairs {
+        h.update(rel.as_bytes());
+        h.update([0u8]);
+        h.update(fs::read(&p).unwrap_or_default());
+        h.update([0u8]);
+    }
+    h.finalize().iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn rust_sources(r: &Path) -> Vec<PathBuf> {
+    let mut v = walk_rs(&r.join("crates/core/src"));
+    v.extend(walk_rs(&r.join("crates/evidence/src")));
+    v
+}
+
+fn rule_sources(r: &Path) -> Vec<PathBuf> {
+    [
+        "crates/core/src/cmdguard.rs",
+        "crates/core/src/gate.rs",
+        "crates/core/src/flowguard.rs",
+    ]
+    .iter()
+    .map(|x| r.join(x))
+    .filter(|p| p.exists())
+    .collect()
+}
+
+fn proof_tool_version(r: &Path) -> Value {
+    let lean = fs::read_to_string(r.join("lean/lean-toolchain"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "unknown".into());
+    let kani = read_json_rel(r, "crates/core/kani-list.json")
+        .get("kani-version")
+        .and_then(Value::as_str)
+        .map(String::from)
+        .unwrap_or_else(|| "unknown".into());
+    json!({ "lean": lean, "kani": kani })
+}
+
+fn promise_strength_list(r: &Path) -> Vec<Value> {
+    let p = r.join("proofs/promise_strength.tsv");
+    if !p.exists() {
+        return vec![];
+    }
+    fs::read_to_string(&p)
+        .unwrap_or_default()
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let c: Vec<&str> = line.split('\t').collect();
+            if c.len() >= 3 && !c[0].trim().is_empty() {
+                Some(
+                    json!({ "id": c[0].trim(), "strength": c[1].trim(), "direction": c[2].trim() }),
+                )
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn proof_receipt_build(r: &Path) -> Value {
+    json!({
+        "policy_version": "1",
+        "source_hash": sha_files_paths(r, &rust_sources(r)),
+        "rule_set_hash": sha_files_paths(r, &rule_sources(r)),
+        "manifest_hash": sha_file(&r.join("proof-manifest.json")),
+        "proof_tool_version": proof_tool_version(r),
+        "proof_chain": extract_proof_chain(r),
+        "simplifications": SIMPLIFICATIONS,
+        "promise_strength": promise_strength_list(r),
+        "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale",
+    })
+}
+
+fn proof_receipt_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let receipt = r.join("proofs/proof-receipt.json");
+    match sub.first().map(String::as_str).unwrap_or("verify") {
+        "write" => {
+            let d = proof_receipt_build(&r);
+            let _ = fs::create_dir_all(r.join("proofs"));
+            let _ = fs::write(
+                &receipt,
+                format!("{}\n", serde_json::to_string_pretty(&d).unwrap_or_default()),
+            );
+            println!("[receipt] wrote proofs/proof-receipt.json");
+            ExitCode::SUCCESS
+        }
+        "--json" => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&proof_receipt_build(&r)).unwrap_or_default()
+            );
+            ExitCode::SUCCESS
+        }
+        _ => {
+            if !receipt.exists() {
+                println!("[receipt][FAIL] 缺 proofs/proof-receipt.json");
+                return ExitCode::FAILURE;
+            }
+            let old = read_json_rel(&r, "proofs/proof-receipt.json");
+            let new = proof_receipt_build(&r);
+            let keys = [
+                "policy_version",
+                "source_hash",
+                "rule_set_hash",
+                "manifest_hash",
+                "proof_tool_version",
+            ];
+            let stale: Vec<&str> = keys
+                .iter()
+                .copied()
+                .filter(|k| old.get(*k) != new.get(*k))
+                .collect();
+            if !stale.is_empty() {
+                println!("[receipt][FAIL] stale（绑定已变化，需重生成）：{stale:?}");
+                return ExitCode::FAILURE;
+            }
+            println!("[receipt][ok] 证明↔版本绑定一致（source/rule/manifest/tool）");
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1485,6 +1634,7 @@ fn main() -> ExitCode {
         Some("gaps-check") => gaps_check(),
         Some("kani-reach") => kani_reach_cmd(&args[2..]),
         Some("proof-roadmap") => proof_roadmap_cmd(&args[2..]),
+        Some("proof-receipt") => proof_receipt_cmd(&args[2..]),
         _ => {
             eprintln!(
                 "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"
