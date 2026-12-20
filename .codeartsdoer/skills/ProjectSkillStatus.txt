@@ -2,3 +2,4 @@ rust-verified-gate=true
 single-source-gate=true
 ops-change-safety=true
 proof-honesty=true
+pure-shell-frontend=true
