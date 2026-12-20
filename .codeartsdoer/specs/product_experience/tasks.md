@@ -154,9 +154,9 @@ P2
 
 ### 组 11 · UX 验收与收尾（依赖全部前序）
 
-- [ ] **PE-11.1 新增 `scripts/ux_accept.sh`（汇总可自动化/半自动验收，独立可跑·不进必过门禁）**（贯穿）｜需求：G 贯穿（R-PE-P0-05/06/07/08、P1-06/07 等）｜验收：M-03/04/06/07/11/12/13｜文件：`scripts/ux_accept.sh`｜依赖：PE-1.1、PE-2.2、PE-3.1、PE-9.2/9.3｜预估：M：只做可自动化/半自动项（`just demo` 含 BLOCK、`ls ISSUE_TEMPLATE/*.yml≥3`、`experience-index --check`、`grep` 无 www 入口、`PRIVACY.md` 含「不采集」、诊断静态扫描无敏感/无外发），输出 PASS/FAIL，非零退出即失败；**不做判定/封签，复用 demo/xtask 输出**。Done：全绿退出 0；人为破坏任一 → 非零。
-- [ ] **PE-11.2 `Justfile` 增 `ux-accept` 目标（`bash scripts/ux_accept.sh`）**（贯穿）｜需求：G｜验收：可执行｜文件：`Justfile`｜依赖：PE-11.1｜预估：S：新增 `ux-accept:` 目标；**不并入 `gates.toml` 必过门禁（Q4=A）**。Done：`just ux-accept` 可跑；`just check`/CI 不因其变更。
-- [ ] **PE-11.3 文档收尾（CHANGELOG + 验收说明 + M-01/M-02 计时模板）**（贯穿）｜需求：G（M-01/02/14 人工项）｜验收：M-01/M-02/M-14｜文件：`CHANGELOG.md`、`docs/EXPERIENCE.md`（或验收说明）｜依赖：PE-11.1｜预估：S：CHANGELOG 记录本主题新增/变更；给「5 分钟上手计时记录表」（前置单列）与 M-14 抽样评审清单（引 HONESTY_MATRIX）；标注「本主题不新增后端/零遥测/纯壳不退化」。Done：CHANGELOG 有条目；计时模板与抽样清单可用。
+- [x] **PE-11.1 新增 `scripts/ux_accept.sh`（汇总可自动化/半自动验收，独立可跑·不进必过门禁）**（贯穿）｜需求：G 贯穿（R-PE-P0-05/06/07/08、P1-06/07 等）｜验收：M-03/04/06/07/11/12/13｜文件：`scripts/ux_accept.sh`｜依赖：PE-1.1、PE-2.2、PE-3.1、PE-9.2/9.3｜预估：M：只做可自动化/半自动项（`just demo` 含 BLOCK、`ls ISSUE_TEMPLATE/*.yml≥3`、`experience-index --check`、`grep` 无 www 入口、`PRIVACY.md` 含「不采集」、诊断静态扫描无敏感/无外发），输出 PASS/FAIL，非零退出即失败；**不做判定/封签，复用 demo/xtask 输出**。Done：全绿退出 0；人为破坏任一 → 非零。
+- [x] **PE-11.2 `Justfile` 增 `ux-accept` 目标（`bash scripts/ux_accept.sh`）**（贯穿）｜需求：G｜验收：可执行｜文件：`Justfile`｜依赖：PE-11.1｜预估：S：新增 `ux-accept:` 目标；**不并入 `gates.toml` 必过门禁（Q4=A）**。Done：`just ux-accept` 可跑；`just check`/CI 不因其变更。
+- [x] **PE-11.3 文档收尾（CHANGELOG + 验收说明 + M-01/M-02 计时模板）**（贯穿）｜需求：G（M-01/02/14 人工项）｜验收：M-01/M-02/M-14｜文件：`CHANGELOG.md`、`docs/EXPERIENCE.md`（或验收说明）｜依赖：PE-11.1｜预估：S：CHANGELOG 记录本主题新增/变更；给「5 分钟上手计时记录表」（前置单列）与 M-14 抽样评审清单（引 HONESTY_MATRIX）；标注「本主题不新增后端/零遥测/纯壳不退化」。Done：CHANGELOG 有条目；计时模板与抽样清单可用。
 
 ---
 

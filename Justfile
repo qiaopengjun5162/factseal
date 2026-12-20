@@ -135,6 +135,10 @@ progress:
 accept:
 	bash scripts/acceptance.sh
 
+# UX 半自动验收（独立运行，不属于 gates.toml 必过门禁）
+ux-accept:
+	bash scripts/ux_accept.sh
+
 # 启用 git 钩子（19.8：唯一安装路径 core.hooksPath=.githooks，可验证；不再 cp 到 .git/hooks）
 install-hooks:
 	git config core.hooksPath .githooks

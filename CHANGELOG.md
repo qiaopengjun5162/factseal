@@ -3,6 +3,12 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号尽量语义化。
 
 ## [Unreleased]
+### Product experience
+- 完成 P1/P2 Web 体验闭环：示例策略与 WASM 判定同源、经验索引关联代码/提交、反馈与隐私口径、`www` legacy 收敛、纯壳/CSP/SRI 门禁、reduced-motion、键盘/窄屏/双语引导。
+- 新增独立 `scripts/ux_accept.sh` 与 `just ux-accept`；该验收脚本不加入 `gates.toml` 必过门禁。
+
+验收记录模板见 [`docs/UX_ACCEPTANCE.md`](docs/UX_ACCEPTANCE.md)。
+
 ### Added
 - 生产交付文档补齐：LICENSE、CHANGELOG、QUICKSTART、TROUBLESHOOTING、PERFORMANCE、API、OPERATIONS、MILESTONES。
 - Capability 细粒度授权（主体×对象×读/建议/改 + 金额上限；交集防提权；P28/T18）。
