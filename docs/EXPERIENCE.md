@@ -41,7 +41,7 @@
 
 ## coding-pattern
 
-- [一份判定核心多 target（CLI/MCP/Web-WASM）跨端一致：canonical 字节序唯一权威 + 版本化封签 + e2e 三端断言](../.codeartsdoer/experience-reuse/experiences/coding-pattern/2026-12-19-single-core-multi-target-canonical-seal.md)｜关键词：canonical encode、SEAL_ALGO 版本号、verify 未知版本报错、一份核心多 target｜severity：high｜tier：S
+- [一份判定核心多 target（CLI/MCP/Web-WASM）跨端一致：canonical 字节序唯一权威 + 版本化封签 + e2e 三端断言](../.codeartsdoer/experience-reuse/experiences/coding-pattern/2026-12-19-single-core-multi-target-canonical-seal.md)｜关键词：canonical encode、SEAL_ALGO 版本号、verify 未知版本报错、一份核心多 target｜severity：high｜tier：S｜提交：ad7707c、bfffa36｜文件：crates/core/src/gate.rs、crates/web-wasm/src/lib.rs、web/index.html
 - [检测/校验逻辑自身的假阴性陷阱：子串匹配、类型不匹配、静默兜底、非常量时间比较](../.codeartsdoer/experience-reuse/experiences/coding-pattern/2026-12-20-detection-logic-fail-open-pitfalls.md)｜关键词：子串匹配假阴性、exact token match、HashSet 成员判定、类型不匹配比较｜severity：high｜tier：S
 - [手写字节级解析器把 UTF-8 逐字节 `as char` 破坏多字节字符——累积字节后 `String::from_utf8`](../.codeartsdoer/experience-reuse/experiences/coding-pattern/2026-12-20-handwritten-parser-utf8-byte-as-char.md)｜关键词：u8 as char、b as char、UTF-8 多字节、Latin-1 误解码｜severity：medium｜tier：A
 - [追加式哈希审计链多租户化：每租户独立 seq + (tenant,seq) 复合主键，避免全局 seq 触发 verify 的 SeqGap](../.codeartsdoer/experience-reuse/experiences/coding-pattern/2026-12-20-hash-chain-multitenant-per-tenant-seq.md)｜关键词：追加式哈希链、审计链、多租户、每租户独立 seq｜severity：high｜tier：S

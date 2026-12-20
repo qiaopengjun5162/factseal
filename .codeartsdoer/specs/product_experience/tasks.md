@@ -125,7 +125,7 @@ P2
 ### 组 7 · 示例同源 + 经验关联
 
 - [x] **PE-7.1 Web 策略台/示例场景与 `examples/policy.toml` 同源、数据虚构化**（P1）｜需求：R-PE-P1-03｜验收：M-10｜文件：`web/index.html`、`examples/policy.toml`｜依赖：PE-4.1、PE-6.1｜预估：S：`policyIn` 预填与 `examples/policy.toml` 同源文案；示例场景与真实判定同源（调同一 WASM）；示例数据虚构。Done：改示例阈值 → Web 结论随之变；示例结论=真实结论。
-- [ ] **PE-7.2 经验关联（related_commits/related_files + 报错反查表）**（P1）｜需求：R-PE-P1-04｜验收：M-07/M-08｜文件：`docs/EXPERIENCE.md`｜依赖：PE-1.2、PE-1.3｜预估：S：索引展示条目到代码/提交引用；补「常见报错→经验」反查小表；说明如何用关键词检索。Done：抽查条目可见关联引用；反查表可用。
+- [x] **PE-7.2 经验关联（related_commits/related_files + 报错反查表）**（P1）｜需求：R-PE-P1-04｜验收：M-07/M-08｜文件：`docs/EXPERIENCE.md`｜依赖：PE-1.2、PE-1.3｜预估：S：索引展示条目到代码/提交引用；补「常见报错→经验」反查小表；说明如何用关键词检索。Done：抽查条目可见关联引用；反查表可用。
 
 ### 组 8 · 反馈闭环细化 + 隐私一致性
 

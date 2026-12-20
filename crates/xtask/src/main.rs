@@ -3440,6 +3440,8 @@ struct ExpEntry {
     title: String,
     category: String,
     keywords: Vec<String>,
+    related_commits: Vec<String>,
+    related_files: Vec<String>,
     severity: String,
     tier: String,
     rel: String,
@@ -3491,9 +3493,19 @@ fn render_experience_index(root: &Path, entries: &[ExpEntry]) -> String {
             } else {
                 format!("｜tier：{}", e.tier)
             };
+            let commits = if e.related_commits.is_empty() {
+                String::new()
+            } else {
+                format!("｜提交：{}", e.related_commits.join("、"))
+            };
+            let files = if e.related_files.is_empty() {
+                String::new()
+            } else {
+                format!("｜文件：{}", e.related_files.join("、"))
+            };
             out.push_str(&format!(
-                "- [{}](../{}){}{}{}\n",
-                e.title, e.rel, kw, sev, tier
+                "- [{}](../{}){}{}{}{}{}\n",
+                e.title, e.rel, kw, sev, tier, commits, files
             ));
         }
         out.push('\n');
@@ -3560,6 +3572,12 @@ fn experience_index_cmd(sub: &[String]) -> ExitCode {
             .unwrap_or("misc");
         let category = fm_value(fm, "category").unwrap_or(dir_name).to_string();
         let keywords = fm_value(fm, "keywords").map(parse_arr).unwrap_or_default();
+        let related_commits = fm_value(fm, "related_commits")
+            .map(parse_arr)
+            .unwrap_or_default();
+        let related_files = fm_value(fm, "related_files")
+            .map(parse_arr)
+            .unwrap_or_default();
         let severity = fm_value(fm, "severity").unwrap_or_default().to_string();
         let tier = fm_value(fm, "tier").unwrap_or_default().to_string();
         let rel = f
@@ -3570,6 +3588,8 @@ fn experience_index_cmd(sub: &[String]) -> ExitCode {
             title,
             category,
             keywords,
+            related_commits,
+            related_files,
             severity,
             tier,
             rel,
