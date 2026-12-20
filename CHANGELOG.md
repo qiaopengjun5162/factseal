@@ -14,6 +14,7 @@
 - Lean 规格补负金额语义：新增全称定理 `negative_amount_reviews`（P6），其余 allow/block 定理加「非负金额」前提；
   parity 扩域到 **80 组**（含负金额），对账与 `rule_parity` 全过。
 - README 证明台账、docx 与提交说明同步 80 组。
+- CI 起 PostgreSQL service 并强制 `storage-parity`；本地无 PG 时 skip 明确标注「未验证，不计通过」（消除假绿）。
 
 ## [0.1.0] - 2026-12-20
 ### Added

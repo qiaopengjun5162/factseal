@@ -18,6 +18,12 @@ if curl -fsS -X POST http://127.0.0.1:8097/decide -H 'content-type: application/
    -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}' 2>/dev/null | grep -q '"verdict":"block"'; then
   echo "decide BLOCK ok"; else echo "decide FAIL"; fail=$((fail+1)); fi
 pkill -x factseal-server 2>/dev/null; rm -f /tmp/acc.db
+step "6. 生产存储对账（PG ↔ SQLite）"
+if [ -n "${FACTSEAL_PG_TEST_URL:-}" ] || [ "${FACTSEAL_REQUIRE_PG:-0}" = "1" ]; then
+  bash scripts/storage_parity.sh >/tmp/acc_pg.log 2>&1 && { tail -1 /tmp/acc_pg.log; echo ok; } || { tail -5 /tmp/acc_pg.log; echo FAIL; fail=$((fail+1)); }
+else
+  echo "[skip] 未配置 FACTSEAL_PG_TEST_URL（本地；生产/CI 请设 FACTSEAL_REQUIRE_PG=1）"
+fi
 echo
 if [ "$fail" -eq 0 ]; then echo "ACCEPTANCE: PASS"; else echo "ACCEPTANCE: FAIL ($fail)"; fi
 [ "$fail" -eq 0 ]
