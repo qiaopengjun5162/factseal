@@ -1,5 +1,6 @@
 //! 规则骨架（2.5）：策略状态/版本/规则类型，供 5.x 逐步填充。
 //! 零依赖；对外以 `rule_class` 区分「形式化可证」与「启发式模式」两类规则。
+#![forbid(unsafe_code)]
 
 /// 策略版本状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

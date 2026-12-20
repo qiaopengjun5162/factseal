@@ -74,6 +74,7 @@ pass=0; fail=0; skip=0; total=0
 while IFS= read -r h; do
   [ -z "$h" ] && continue
   if [ -n "$ONLY" ] && [ "$h" != "$ONLY" ]; then continue; fi
+  case "$h" in *[!A-Za-z0-9_]*) echo "[kani][skip] 非法 harness 名: $h"; continue ;; esac
   total=$((total + 1))
   if [ "$FORCE" -eq 0 ] && [ -z "$ONLY" ] && awk -F'\t' -v h="$h" '$1==h && $2=="PASS"{f=1} END{exit !f}' "$RESULT"; then
     echo "[skip] $h (已 PASS；--force 可重跑)"

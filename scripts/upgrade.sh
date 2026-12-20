@@ -7,7 +7,9 @@ BACKUP_DIR="${FACTSEAL_BACKUP_DIR:-.backups}"
 mkdir -p "$BACKUP_DIR"
 TS="$(date +%Y%m%d%H%M%S)"
 if [ -f "$BIN" ]; then
-  cp "$BIN" "$BACKUP_DIR/factseal-server.$TS"
+  if ! cp "$BIN" "$BACKUP_DIR/factseal-server.$TS"; then
+    echo "[upgrade][FAIL] 备份失败，中止（保持现状，避免丢失旧二进制）"; exit 1
+  fi
   echo "[upgrade] 已备份当前二进制 -> $BACKUP_DIR/factseal-server.$TS"
 fi
 bash scripts/stop.sh || true

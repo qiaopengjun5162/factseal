@@ -2,9 +2,9 @@
 
 | 指标 | 值 |
 |---|---|
-| 源码 pub fn 总数 | 35 |
+| 源码 pub fn 总数 | 37 |
 | 在证据中出现的 | 10 |
-| 未出现的（可达性待审候选） | 25 |
+| 未出现的（可达性待审候选） | 27 |
 
 > 启发式线索，非精确调用图。未出现者需人工判断是否有 harness/测试覆盖。
 
@@ -26,6 +26,8 @@
 - `is_allow`
 - `is_block`
 - `is_review`
+- `json_escape`
+- `json_quote`
 - `merge_code`
 - `parse`
 - `parse_rules`
@@ -39,9 +41,9 @@
 <!-- reachability:begin -->
 ```json
 {
-  "public_fns": 35,
+  "public_fns": 37,
   "referenced": 10,
-  "unreferenced_count": 25,
+  "unreferenced_count": 27,
   "unreferenced": [
     "b64_output_len_checked",
     "can_only_tighten",
@@ -59,6 +61,8 @@
     "is_allow",
     "is_block",
     "is_review",
+    "json_escape",
+    "json_quote",
     "merge_code",
     "parse",
     "parse_rules",

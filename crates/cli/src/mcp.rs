@@ -19,6 +19,8 @@ enum J {
 
 /// 解析深度上限（防不可信 stdin 深层嵌套导致栈溢出）。
 const MAX_PARSE_DEPTH: usize = 128;
+/// 单条字符串长度上限（防不可信输入超长字符串耗尽内存）。
+const MAX_STR_LEN: usize = 1 << 20;
 
 struct P<'a> {
     b: &'a [u8],
@@ -84,6 +86,9 @@ impl<'a> P<'a> {
         self.i += 1;
         let mut bytes = Vec::new();
         while self.i < self.b.len() {
+            if bytes.len() > MAX_STR_LEN {
+                return None;
+            }
             let c = self.b[self.i];
             if c == b'"' {
                 self.i += 1;
@@ -94,15 +99,29 @@ impl<'a> P<'a> {
                     return None;
                 }
                 let e = self.b[self.i];
-                bytes.push(match e {
-                    b'"' => b'"',
-                    b'\\' => b'\\',
-                    b'/' => b'/',
-                    b'n' => b'\n',
-                    b't' => b'\t',
-                    b'r' => b'\r',
-                    other => other,
-                });
+                match e {
+                    b'"' => bytes.push(b'"'),
+                    b'\\' => bytes.push(b'\\'),
+                    b'/' => bytes.push(b'/'),
+                    b'n' => bytes.push(b'\n'),
+                    b't' => bytes.push(b'\t'),
+                    b'r' => bytes.push(b'\r'),
+                    b'b' => bytes.push(0x08),
+                    b'f' => bytes.push(0x0c),
+                    b'u' => {
+                        // \uXXXX：解析 4 位十六进制为字符，避免转义绕过规则匹配
+                        if self.i + 4 >= self.b.len() {
+                            return None;
+                        }
+                        let hex = std::str::from_utf8(&self.b[self.i + 1..self.i + 5]).ok()?;
+                        let cp = u32::from_str_radix(hex, 16).ok()?;
+                        let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
+                        let mut buf = [0u8; 4];
+                        bytes.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                        self.i += 4;
+                    }
+                    other => bytes.push(other),
+                }
                 self.i += 1;
             } else {
                 bytes.push(c);
@@ -188,28 +207,7 @@ fn get<'a>(o: &'a J, key: &str) -> Option<&'a J> {
     }
 }
 
-fn jstr(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            _ => {
-                let u = c as u32;
-                if u < 0x20 {
-                    o.push_str(&format!("\\u{:04x}", u));
-                } else {
-                    o.push(c);
-                }
-            }
-        }
-    }
-    o.push('"');
-    o
-}
+use factseal_core::receipt::json_quote as jstr;
 
 fn id_json(id: &Option<J>) -> String {
     match id {
@@ -254,7 +252,8 @@ fn handle_gate_call(req: &J, id: &Option<J>) -> String {
         "{} | seal={}:{}\n收据 Receipt — 已机械验证[内核确定·Kani total·Lean 对账·封签可复算] | 依赖假设[规则由人给出·钩子被调用] | 不覆盖[规则现实正确性·工具链 bug]",
         d, factseal_evidence::SEAL_ALGO_V1, s
     );
-    let blocked = matches!(d, Decision::Block(_));
+    // fail-closed：非 Allow（含 Block 与 Review）一律 isError=true，阻止 AI 继续执行，交人工复核。
+    let blocked = !matches!(d, Decision::Allow);
     format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":{}}}],\"isError\":{}}}}}",
         id_json(id),

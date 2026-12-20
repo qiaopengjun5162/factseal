@@ -17,6 +17,11 @@ pub struct ImportReport {
 }
 
 fn has_column(conn: &Connection, table: &str, col: &str) -> Result<bool, StoreError> {
+    if table != "audit" {
+        return Err(StoreError::Internal(format!(
+            "非预期表名（仅允许 audit）：{table}"
+        )));
+    }
     let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
@@ -63,6 +68,7 @@ pub fn import_legacy(legacy_path: &str, target: &AuditStore) -> Result<ImportRep
 
 /// 从**文本留痕**导入（4.5 的 P0 文本路径）：每行 `action`，或 `tenant<TAB>action`；
 /// 复用 `append` 重建每租户链并逐租户 `verify` 复校。
+#[allow(dead_code)] // 4.5 文本导入的公共入口，当前仅测试调用；保留供迁移器/外部复用
 pub fn import_text_log(text: &str, target: &AuditStore) -> Result<ImportReport, StoreError> {
     let mut order: Vec<String> = Vec::new();
     let mut records = 0usize;

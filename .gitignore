@@ -55,3 +55,12 @@ lean/parity_table.csv
 # Python
 __pycache__/
 *.pyc
+# npx skills / 第三方/环境安装产物（非本仓库项目资产）
+/.agents/
+/skills-lock.json
+/.codeartsdoer/skills/huawei-cloud-terraform-generator/
+/.codeartsdoer/skills/huawei-cloud-terraform-installer/
+
+# 参赛物料（大二进制/本地交付，经网盘分发，不入库）
+/docs/*.zip
+/docs/提交说明.txt

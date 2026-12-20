@@ -6,6 +6,7 @@ const gateDecide = instance.exports.gate_decide_code;
 const OP = ['refund','export','db_delete','device_cmd','other'];
 const CAP = 1000000;
 
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function reason(code, kind, amt, pii){
   if(code===1){ return kind===0 ? `退款 ${amt} 分超过单笔上限 ${CAP} 分` : '导出目标含 PII（身份证/手机号等），禁止'; }
   if(code===2){ return `操作类型「${OP[kind]}」不在授权白名单，转人工复核`; }
@@ -45,7 +46,7 @@ async function decide(kind, amt, pii){
     '（判定来自 WASM 同构内核；封签可用 CLI 复核）';
   seq += 1;
   const li = document.createElement('li');
-  li.innerHTML = `<span class="tag ${tag}">${name}</span> #${seq} ${OP[kind]} ${amt}分 pii=${pii?1:0} seal=${seal.slice(0,12)}…`;
+  li.innerHTML = `<span class="tag ${esc(tag)}">${esc(name)}</span> #${seq} ${esc(OP[kind])} ${esc(amt)}分 pii=${pii?1:0} seal=${esc(seal.slice(0,12))}…`;
   auditList.prepend(li);
 }
 

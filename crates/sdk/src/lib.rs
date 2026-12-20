@@ -1,5 +1,6 @@
 //! factseal SDK（9.4）：强类型 HTTP 客户端封装。传输层抽象为 `Transport`（可注入 mock），
 //! 默认提供**零外部依赖**的 std HTTP/1.1 传输（仅 `http://`，适合本地/内网）。
+#![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
 

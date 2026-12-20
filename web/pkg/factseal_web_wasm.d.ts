@@ -21,9 +21,23 @@ export function audit_verify(): boolean;
 export function canonical_and_seal(op_type: string, amount_cents: bigint, contains_pii: boolean): string;
 
 /**
+ * 判定（自定义上限 cap_cents，分）：0 allow / 1 block / 2 review。
+ * 分配一段可写缓冲（1A.1 安全版）：返回 `Vec<u8>`（wasm-bindgen 暴露为 Uint8Array），
+ * 以安全抽象替代裸 `(ptr,len)`，避免 `unsafe`（守 workspace `forbid(unsafe_code)` 红线）。
+ */
+export function factseal_alloc(len: number): Uint8Array;
+
+/**
+ * 释放（消费）缓冲：JS 交回后由 Rust 回收。安全版无裸指针。
+ */
+export function factseal_free(buf: Uint8Array | number[]): void;
+
+/**
  * 判定：0 allow / 1 block / 2 review。
  */
 export function gate_decide(op_type: string, amount_cents: bigint, contains_pii: boolean): number;
+
+export function gate_decide_cap(op_type: string, amount_cents: bigint, contains_pii: boolean, cap_cents: bigint): number;
 
 /**
  * 结构化判定收据 JSON（与 CLI `receipt --json`、MCP `gate_receipt` 同一 receipt_json）。
@@ -61,7 +75,10 @@ export interface InitOutput {
     readonly audit_reset: () => void;
     readonly audit_verify: () => number;
     readonly canonical_and_seal: (a: number, b: number, c: bigint, d: number) => [number, number];
+    readonly factseal_alloc: (a: number) => [number, number];
+    readonly factseal_free: (a: number, b: number) => void;
     readonly gate_decide: (a: number, b: number, c: bigint, d: number) => number;
+    readonly gate_decide_cap: (a: number, b: number, c: bigint, d: number, e: bigint) => number;
     readonly gate_receipt_json: (a: number, b: number, c: bigint, d: number) => [number, number];
     readonly guard_cmd: (a: number, b: number) => number;
     readonly guard_cmd_reason: (a: number, b: number) => [number, number];

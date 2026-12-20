@@ -24,8 +24,14 @@ def load_gates():
 
 
 def cmd_fingerprint(gates):
-    cmds = "\n".join(sorted(g["cmd"] for g in gates))
-    return hashlib.sha256(cmds.encode()).hexdigest()
+    # 指纹覆盖门禁完整定义（name/cmd/stage/scope/required），
+    # 防止仅改 required/stage/scope 或增删门禁而绕过锁校验（单一事实源完整性）。
+    recs = sorted(
+        f"{g.get('name','')}\t{g['cmd']}\t{g.get('stage','both')}\t"
+        f"{g.get('scope','all-files')}\t{g.get('required', True)}"
+        for g in gates
+    )
+    return hashlib.sha256("\n".join(recs).encode()).hexdigest()
 
 
 def verify_lock(gates):

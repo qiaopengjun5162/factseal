@@ -12,8 +12,8 @@ pub fn can_only_tighten(current: &Policy, proposed: &Policy) -> bool {
         .allowed_ops
         .iter()
         .all(|o| current.allowed_ops.contains(o));
-    // 护栏不能从关变开。
-    let cmd_ok = !(proposed.cmd_enabled && !current.cmd_enabled);
+    // 禁止「护栏开(true)→关(false)」的放宽；允许「关→开」的收紧。
+    let cmd_ok = !(current.cmd_enabled && !proposed.cmd_enabled);
     // 额外禁用不能减少（只能追加，更严）。
     let deny_ok = current
         .cmd_extra_deny
@@ -57,17 +57,25 @@ mod tests {
     }
 
     #[test]
-    fn cmd_disable_to_enable_and_deny_removal_rejected() {
+    fn cmd_tighten_allowed_loosen_rejected_and_deny_removal_rejected() {
+        // 关→开（收紧护栏）应允许
         let mut cur = base();
         cur.cmd_enabled = false;
         let mut prop = cur.clone();
         prop.cmd_enabled = true;
-        assert!(!can_only_tighten(&cur, &prop), "护栏关→开应被拒");
+        assert!(can_only_tighten(&cur, &prop), "护栏关→开(收紧)应允许");
 
-        let mut cur2 = base();
-        cur2.cmd_extra_deny = vec!["a".into(), "b".into()];
+        // 开→关（关闭护栏，放宽）应拒绝
+        let cur2 = base();
         let mut prop2 = cur2.clone();
-        prop2.cmd_extra_deny = vec!["a".into()];
-        assert!(!can_only_tighten(&cur2, &prop2), "减少额外禁用应被拒");
+        prop2.cmd_enabled = false;
+        assert!(!can_only_tighten(&cur2, &prop2), "护栏开→关(放宽)应拒绝");
+
+        // 减少额外禁用应被拒
+        let mut c3 = base();
+        c3.cmd_extra_deny = vec!["a".into(), "b".into()];
+        let mut p3 = c3.clone();
+        p3.cmd_extra_deny = vec!["a".into()];
+        assert!(!can_only_tighten(&c3, &p3), "减少额外禁用应被拒");
     }
 }

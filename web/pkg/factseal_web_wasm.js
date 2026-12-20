@@ -68,6 +68,30 @@ export function canonical_and_seal(op_type, amount_cents, contains_pii) {
 }
 
 /**
+ * 判定（自定义上限 cap_cents，分）：0 allow / 1 block / 2 review。
+ * 分配一段可写缓冲（1A.1 安全版）：返回 `Vec<u8>`（wasm-bindgen 暴露为 Uint8Array），
+ * 以安全抽象替代裸 `(ptr,len)`，避免 `unsafe`（守 workspace `forbid(unsafe_code)` 红线）。
+ * @param {number} len
+ * @returns {Uint8Array}
+ */
+export function factseal_alloc(len) {
+    const ret = wasm.factseal_alloc(len);
+    var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v1;
+}
+
+/**
+ * 释放（消费）缓冲：JS 交回后由 Rust 回收。安全版无裸指针。
+ * @param {Uint8Array | number[]} buf
+ */
+export function factseal_free(buf) {
+    const ptr0 = passArray8ToWasm0(buf, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.factseal_free(ptr0, len0);
+}
+
+/**
  * 判定：0 allow / 1 block / 2 review。
  * @param {string} op_type
  * @param {bigint} amount_cents
@@ -80,6 +104,23 @@ export function gate_decide(op_type, amount_cents, contains_pii) {
     const ptr0 = passStringToWasm0(op_type, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.gate_decide(ptr0, len0, val2, val3);
+    return ret;
+}
+
+/**
+ * @param {string} op_type
+ * @param {bigint} amount_cents
+ * @param {boolean} contains_pii
+ * @param {bigint} cap_cents
+ * @returns {number}
+ */
+export function gate_decide_cap(op_type, amount_cents, contains_pii, cap_cents) {
+    const val2 = BigInt.asIntN(64, amount_cents);
+    const val3 = +contains_pii;
+    const val4 = BigInt.asIntN(64, cap_cents);
+    const ptr0 = passStringToWasm0(op_type, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.gate_decide_cap(ptr0, len0, val2, val3, val4);
     return ret;
 }
 
@@ -209,6 +250,11 @@ function __wbg_get_imports() {
     };
 }
 
+function getArrayU8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
+
 function getStringFromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
@@ -220,6 +266,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

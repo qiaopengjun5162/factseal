@@ -505,9 +505,15 @@ fn parse_policy_op_args(rest: &[String]) -> Result<(String, i64, bool), ExitCode
                     op_type = Some(other.to_string());
                     pos = 1;
                 } else if pos == 1 {
-                    if let Ok(v) = other.parse::<i64>() {
-                        yuan = v;
-                        pos = 2;
+                    match other.parse::<i64>() {
+                        Ok(v) => {
+                            yuan = v;
+                            pos = 2;
+                        }
+                        Err(_) => {
+                            eprintln!("金额需为整数（元）：{other}");
+                            return Err(ExitCode::from(2));
+                        }
                     }
                 }
             }
@@ -620,6 +626,9 @@ fn cmd_guard_file(args: &[String]) -> ExitCode {
     }
 }
 
+// JSON 转义统一复用 core 权威实现（消除重复）。
+use factseal_core::receipt::json_escape;
+
 fn cmd_integrate(args: &[String]) -> ExitCode {
     let target = args.first().map(String::as_str).unwrap_or("");
     let exe = std::env::current_exe()
@@ -638,7 +647,7 @@ fn cmd_integrate(args: &[String]) -> ExitCode {
     println!("{{");
     println!("  \"mcpServers\": {{");
     println!("    \"factseal-gate\": {{");
-    println!("      \"command\": \"{}\",", exe);
+    println!("      \"command\": \"{}\",", json_escape(&exe));
     println!("      \"args\": [\"mcp\"]");
     println!("    }}");
     println!("  }}");

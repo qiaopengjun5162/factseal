@@ -41,6 +41,12 @@ def main():
     if not (ROOT / m.get("rollback", "")).is_file():
         print(f"[manifest][FAIL] rollback 脚本不存在：{m.get('rollback')}")
         err = 1
+    if "artifact_sha256" not in m:
+        print("[manifest][FAIL] 缺字段 artifact_sha256（产物需与 provenance 绑定）")
+        err = 1
+    elif strict and not re.fullmatch(r"[0-9a-f]{64}", str(m.get("artifact_sha256", ""))):
+        print("[manifest][FAIL] 部署准入：artifact_sha256 须为 64 位小写十六进制（与 provenance 绑定）")
+        err = 1
     if strict:
         head = subprocess.run(
             ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT
