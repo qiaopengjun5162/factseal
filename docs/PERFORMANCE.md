@@ -64,11 +64,22 @@
 > 百万级数据走**进程内单事务批量**（`AuditStore::append_many`，语义与逐条 append 等价，有单测）；
 > 若走 HTTP `/decide` 逐条追加，受每次落盘与哈希链串行限制，约 2.0–2.4k RPS（§2.2），100 万条约需 7–8 分钟。
 
+### 2.6 多实例横向扩展（release, PG 17.12, 2 实例 × 3000, c=16）
+| 实例 | RPS | p99 | 失败 |
+|---|---|---|---|
+| #1（:8090） | 1848.42 | 18 ms | 0 |
+| #2（:8091） | 1851.23 | 18 ms | 0 |
+
+> 两实例共享同一 PostgreSQL、并发写**同一租户**审计链：合计约 **3.7k RPS**，与单实例 c=32（3.8k）相当，
+> 说明同租户链仍由 `pg_advisory_xact_lock` 串行（安全性换吞吐，符合设计）；跨租户可并行。
+> 事后 `/audit` 读回 **6000 条、`verified=true`、`seq` 连续无重复**。复现：`bash scripts/multi_instance_it.sh 3000 16`。
+
 ### 2.5 其他已实测
 - CLI `factseal decide`：200 次进程调用平均 **5.43 ms/次**（历史实测，绝大部分为进程启动开销；纯判定核为微秒级）。
 - 判定内核：纯函数、零依赖，Kani 证明 total（无 panic/无溢出）。
 - Web 本地判定：Rust→WASM 在浏览器执行，无网络往返；与 CLI/MCP 同封签。
 - PostgreSQL（本机 PG 17.12）：`scripts/pg_it.sh` 3/3；容器内 `readyz backend=postgres`，`/decide` 返回 block，`/audit` verified=true；并发吞吐见 §2.2.1（0.8–3.8k RPS）。
+- 多实例：见 §2.6（2 实例/6000 条链，seq 连续、verified）。
 - 容器 TLS（`nginx` profile，自签证书）：80→443 301、HTTP/2 + TLSv1.2/1.3、HSTS；`/healthz` `/readyz` 免凭据 200、
   `/metrics` 与 `/decide` 无凭据 401；`Authorization: Bearer` 正常判定；伪造 `X-Tenant/X-User` 被 nginx 剥离后 401。
 
@@ -82,4 +93,3 @@
 ## 四、待补（诚实标注）
 - **HTTP 路径百万级**：未做（百万级实测走进程内批量导入；对外批量导入 API 尚未提供）。
 - **PostgreSQL 百万级**：未测（SQLite 已达标；PG 受事务/advisory lock 影响，需单独压测）。
-- **多实例横向扩展**：未实测（涉及 advisory lock 竞争与共享存储条件）。
