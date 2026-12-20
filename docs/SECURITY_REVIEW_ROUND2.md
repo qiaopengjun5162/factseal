@@ -22,7 +22,7 @@
 
 | 项 | 修复内容 | 验证证据 |
 |---|---|---|
-| MEDIUM-1 前端 XSS | 所有 `innerHTML` 动态插值统一 `esc()` 转义；同步 `www/index.html` 的 `app.js` SRI | `grep` 复核全部 `innerHTML` 均 `esc`/清空；Playwright 三页无 JS 错误（`www #card=ALLOW`）；`pure_shell_check` 与 `web.test` 3/3 通过 |
+| MEDIUM-1 前端 XSS | 所有 `innerHTML` 动态插值统一 `esc()` 转义；同步 legacy 页 `www/index.html` 的 `app.js` SRI | `grep` 复核全部 `innerHTML` 均 `esc`/清空；Playwright 三页无 JS 错误（legacy 页 `#card=ALLOW`）；`pure_shell_check` 与 `web.test` 3/3 通过 |
 | LOW-1 forbid(unsafe_code) | `service`/`sdk`/`rules` 补齐，现覆盖 core/evidence/cli/web-wasm/service/sdk/rules 共 7 crate | `cargo build --workspace` 通过、零告警 |
 | LOW-2 PRAGMA 白名单 | `legacy.rs:20` 表名非 `audit` 即返回错 | `cargo test -p factseal-service`（含 legacy 导入测试）通过 |
 | LOW-3 常量时间比较 | `credentials.rs` 新增 `ct_eq`，`verify` 改常量时间 | `verify`/`authenticate` 测试通过 |

@@ -25,7 +25,7 @@
 | 现象 | 处理 |
 |---|---|
 | Web 页面 WASM 不加载 | 确认 `web/pkg/*.wasm` 与 `web/integrity.json` 一致；用 `http.server`（file:// 下 WASM 受限） |
-| SRI 拦截（www 页） | 改 `app.js` 后需更新 `www/index.html` 的 `integrity`（sha384） |
+| SRI 拦截（legacy 页） | 改 `www/app.js` 后需更新 `www/index.html` 的 `integrity`（sha384）；主入口为 `web/` |
 
 ## 部署 / TLS
 | 现象 | 处理 |
