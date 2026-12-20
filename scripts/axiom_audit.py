@@ -8,6 +8,7 @@ fail-closed：出现白名单外公理（如 sorryAx）、定理未产出依赖�
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -90,6 +91,9 @@ def main():
             return 0
         print("[selftest][FAIL] 白名单异常，无法演示")
         return 1
+    if shutil.which("lake") is None:
+        print("[axiom][skip] lake 未安装，跳过 #print axioms 审计（与 lean-build 门禁一致）")
+        return 0
     names, out, errout = run_print_axioms()
     if out is None:
         print(f"[axiom][FAIL] {errout}")
