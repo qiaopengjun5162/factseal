@@ -32,3 +32,13 @@
 ## 4. 引用关系
 
 `README*` / `QUICKSTART.md` / `docs/USER_GUIDE.md` / `docs/FAQ.md` / `web/index.html` 引导区均引用本表；修改分层请只改本文件并同步链接。
+
+## 5. 中英入口对照 / Bilingual entry map
+
+| 中文 | English |
+|---|---|
+| 技术轨：`just doctor && just demo`，查看 `BLOCK` / `ALLOW` / `REVIEW` 与审计链 | Technical path: run `just doctor && just demo` and inspect `BLOCK` / `ALLOW` / `REVIEW` plus the audit chain |
+| 非技术轨：`just web-serve`，点击「自动演示」 | Non-technical path: run `just web-serve` and click “Auto demo” |
+| `ALLOW` 放行；`BLOCK` 拦截；`REVIEW` 转人工复核 | `ALLOW` permits; `BLOCK` stops; `REVIEW` requires human review |
+
+两种语言的入口、命令和三态含义必须保持等价；详细角色分层仍以本表为准。

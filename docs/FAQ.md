@@ -5,6 +5,12 @@
 > 本 FAQ 只做「问题 + 简短答案」，深入细节**链接过去**，不复制正文。
 > 工程取舍/踩坑经验见 [`EXPERIENCE.md`](EXPERIENCE.md)；用户角色与入口见 [`PRODUCT.md`](PRODUCT.md)。
 
+## Bilingual quick entry
+
+- 中文：技术人员运行 `just doctor && just demo`；非技术用户运行 `just web-serve` 后点击「自动演示」。
+- English: technical users run `just doctor && just demo`; non-technical users run `just web-serve` and click “Auto demo”.
+- `ALLOW` = 放行 / permits；`BLOCK` = 拦截 / stops；`REVIEW` = 人工复核 / human review。
+
 ## 1. 上手
 
 **Q：我是第一次用，最短路径是什么？**

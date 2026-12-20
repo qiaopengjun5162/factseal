@@ -95,7 +95,7 @@
     <div class="chips"><a class="chip acc" style="text-decoration:none" href="./timeline.html" aria-label="打开活动时间线">活动时间线</a><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><button class="chip" id="srvChip" style="cursor:pointer" aria-label="切换服务端模式">服务端模式: 关</button><span class="chip">CLI = MCP = Web 同源</span><button class="chip" id="diagBtn" style="cursor:pointer" aria-label="复制本地诊断信息">复制诊断</button></div>
   </header>
   <section class="guide" id="guide" aria-label="快速上手引导">
-    <div><h2>先看一眼：鉴真会在 AI 动手前拦住高风险操作</h2><p>选一个场景，点击「过闸门」，你会看到三态结论、命中原因和可复核发票。</p><div class="guide-steps"><span class="guide-step">1 · 选场景</span><span class="guide-step">2 · 过闸门</span><span class="guide-step">3 · 看结论与发票</span></div></div>
+    <div><h2>先看一眼：鉴真会在 AI 动手前拦住高风险操作 / FactSeal stops high-risk AI actions before execution</h2><p>选一个场景，点击「过闸门」，你会看到三态结论、命中原因和可复核发票。 / Choose a scenario and click “Run gate” to see the verdict, reason, and receipt.</p><div class="guide-steps"><span class="guide-step">1 · 选场景 / Choose</span><span class="guide-step">2 · 过闸门 / Run gate</span><span class="guide-step">3 · 看结论与发票 / Review</span></div></div>
     <button class="guide-close" id="guideClose" type="button">知道了，收起</button>
   </section>
   <pre id="diagOut" class="gout" hidden style="margin:0 0 12px;white-space:pre-wrap;font-size:12px"></pre>
@@ -110,7 +110,7 @@
       <p class="eyebrow">① AI 想干什么？</p>
       <div class="scenarios" id="scenarios"></div>
       <div class="narr" id="narr">选择一个场景，看闸门怎么判。</div>
-      <button class="autobtn" id="demoBtn" type="button" aria-label="运行自动演示">▶ 自动演示（一拦一放 + 发票）</button>
+      <button class="autobtn" id="demoBtn" type="button" aria-label="运行自动演示">▶ 自动演示 / Auto demo（一拦一放 + 发票 / block, allow + receipt）</button>
       <button class="go" id="run" type="button" disabled aria-label="运行当前场景判定">过闸门（WASM 加载中…）</button>
       <div id="result" class="idle" role="status" aria-live="polite">等待判定…</div>
     </section>

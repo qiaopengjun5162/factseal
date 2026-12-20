@@ -45,6 +45,8 @@ test("前端纯壳：index.html 无业务算法、只 import WASM", () => {
   assert.ok(html.includes("role=\"tablist\""), "功能面板必须声明 tab 语义");
   assert.ok(html.includes("focus-visible"), "键盘焦点必须可见");
   assert.ok(html.includes("@media(max-width:620px)"), "窄屏布局必须有回退规则");
+  assert.ok(html.includes("FactSeal stops high-risk AI actions before execution"), "引导区必须提供英文入口说明");
+  assert.ok(html.includes("Auto demo"), "自动演示必须提供英文入口说明");
   assert.ok(!html.includes("fetch(\"https://"), "不得向外部地址发送数据");
   assert.ok(!html.includes("sendBeacon"), "不得使用埋点发送接口");
   assert.ok(!html.includes("analytics"), "不得引入分析埋点");
