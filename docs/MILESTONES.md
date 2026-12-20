@@ -40,6 +40,6 @@
 ## 五、出口标准（何时算"真完成"）
 - [ ] 上述 Roadmap 中「依赖治理」「并发压测」完成并实测入表；
 - [ ] docker 环境 `docker compose up` + `nginx -t` + TLS 实测通过；
-- [ ] PostgreSQL 实例下 `pg_it` 集成测试实跑通过；
+- [x] PostgreSQL 实例下 `pg_it` 集成测试实跑通过（3/3）+ server 端到端 `readyz backend=postgres`；
 - [ ] 第三方等保测评（授权范围）复测通过。
 > 未满足以上，即仍处于「可交付、有已知边界」而非「生产完全体」。

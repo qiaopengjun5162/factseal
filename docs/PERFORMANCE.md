@@ -26,6 +26,6 @@
 ## 四、待补（诚实标注）
 - **并发吞吐（QPS）与 N 并发下的 P99**：尚未做并发压测（需 wrk/hey 或 k6，且需明确硬件/网络条件）。
 - **大审计链（百万级）查询/校验延迟**：未测。
-- **PostgreSQL 后端**在真实实例下的写放大/锁竞争：未测（本地默认 SQLite）。
+- **PostgreSQL 后端**：✅ **已实测**（`bash scripts/pg_it.sh`）——pg_it 3/3（迁移幂等/并发 20 append 无重无洞/PG-SQLite 封签逐字节一致/workflow 幂等+租户隔离）；server `readyz backend=postgres`，`/decide`≈2ms、`/audit`≈1ms（本地 PG 17.12）。
 
 > 如需，我可加 `scripts/bench_load.sh`（并发压测）并补充上表；数据须实测后填入，不预填猜测值。
