@@ -10,7 +10,7 @@
         }
       ],
       "owner": "项目方",
-      "reason": "evidence.json required_all_pass=true",
+      "reason": "evidence.json 绑定提交与当前 HEAD 不一致",
       "result": "stale"
     },
     {
@@ -22,8 +22,8 @@
         }
       ],
       "owner": "项目方",
-      "reason": "发布清单已读取",
-      "result": "pass"
+      "reason": "发布清单仍有未完成项",
+      "result": "fail"
     },
     {
       "check_id": "ci-branch-protection",
@@ -74,6 +74,30 @@
       "result": "stale"
     },
     {
+      "check_id": "candidate-worktree",
+      "evidence": [
+        {
+          "locator": "git status --porcelain",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "候选工作树存在未提交变更，不可作为正式发布候选",
+      "result": "fail"
+    },
+    {
+      "check_id": "version-changelog",
+      "evidence": [
+        {
+          "locator": "Cargo.toml + CHANGELOG.md",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "存在匹配当前版本的 CHANGELOG 发布条目",
+      "result": "pass"
+    },
+    {
       "check_id": "snapshot-consistency",
       "evidence": [
         {
@@ -86,10 +110,12 @@
       "result": "pass"
     }
   ],
-  "generated_at": "2026-12-20T09:01:57Z",
+  "generated_at": "2026-12-20T09:04:21Z",
   "input_fingerprints": {
     ".codeartsdoer/specs/compliance_gate/tasks.md": "f9ac5e2f02247181bf9140b30d1bf304a91d258f6025b3ec559ac837992aabd5",
-    ".codeartsdoer/specs/product_experience/tasks.md": "025ffca3f02ea0727a1e95d3b600b046907d435286c958b4a17ab87fb645afdf",
+    ".codeartsdoer/specs/product_experience/tasks.md": "c71a9eec4ae69bc7d2b5139b92c59c3987a7cf80e2559dbb314ed6512effcc88",
+    "CHANGELOG.md": "1c4f598d6be2228d831eeb143a26226de9c8d2a420050384ebd63d44bc6ea466",
+    "Cargo.toml": "19f81cf6da96d69ad46650cfdf3f369f3d969532cd0e36a6dbf8016752c002ef",
     "deploy/manifest.local.json": "2ed513762b441fe6448297776e5b2d6cec319089c483c687e8cb99ee1f0d083c",
     "docs/RELEASE_READINESS.md": "df4b68ae40a29e5ed575c11c34ad4288c056d5bc848c232f37c238eebe9749bb",
     "evidence.json": "68be2b8ad2dc3dd91d1fedaf7cb9eae61375af182ee035aa32c0eceb47ae42e7",
@@ -179,12 +205,45 @@
   },
   "repository": {
     "branch": "main",
+    "changelog_entry": true,
     "dirty": true,
-    "head": "3e63edf7a5cf25a5387d0ced40b94084fb59e163",
+    "head": "5bc25d9b96d1020227fd9348332e399af2615d33",
     "start_dirty": true,
-    "start_head": "3e63edf7a5cf25a5387d0ced40b94084fb59e163"
+    "start_head": "5bc25d9b96d1020227fd9348332e399af2615d33",
+    "version": "0.1.0"
   },
   "risks": [
+    {
+      "close_condition": "使用同一候选提交重新生成 evidence、manifest 与 provenance，并核验产物 SHA-256 三方一致",
+      "evidence": [
+        {
+          "locator": "evidence.json + deploy/manifest.local.json + proofs/provenance.json",
+          "source": "repository"
+        }
+      ],
+      "impact_scope": [
+        "生产服务",
+        "发布产物"
+      ],
+      "level": "P0 阻断",
+      "owner": "项目方",
+      "risk_id": "RR-P0-BIND-001"
+    },
+    {
+      "close_condition": "在干净工作树和确定的候选提交上重新生成评估快照",
+      "evidence": [
+        {
+          "locator": "git status --porcelain",
+          "source": "repository"
+        }
+      ],
+      "impact_scope": [
+        "发布产物"
+      ],
+      "level": "P0 阻断",
+      "owner": "项目方",
+      "risk_id": "RR-P0-WORKTREE-001"
+    },
     {
       "close_condition": "通过只读 API 核验 required checks、真实 job、strict 和管理员强制状态",
       "evidence": [
@@ -236,7 +295,7 @@
   "schema_version": "1",
   "scope": "overview",
   "snapshot_consistent": true,
-  "started_at": "2026-12-20T09:01:57Z",
+  "started_at": "2026-12-20T09:04:21Z",
   "status": "未就绪",
   "tasks": [
     {
@@ -417,7 +476,7 @@
       "total": 156
     },
     {
-      "done": 27,
+      "done": 28,
       "groups": [
         {
           "done": 16,
@@ -432,9 +491,9 @@
           "total": 11
         },
         {
-          "done": 0,
+          "done": 1,
           "name": "4. 【P2】体验增强（长期）",
-          "pct": 0.0,
+          "pct": 33.3,
           "total": 3
         },
         {
@@ -444,7 +503,7 @@
           "total": 3
         }
       ],
-      "pct": 81.8,
+      "pct": 84.8,
       "source": ".codeartsdoer/specs/product_experience/tasks.md",
       "state": "pass",
       "total": 33

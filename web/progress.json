@@ -172,7 +172,7 @@
     }
   ],
   "readiness": {
-    "generated_at": "2026-12-20T09:01:57Z",
+    "generated_at": "2026-12-20T09:04:21Z",
     "schema_version": "1",
     "source": "web/release-assessment.json",
     "status": "未就绪"
@@ -474,5 +474,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 17:03"
+  "updated_at": "2026-12-20 17:04"
 }
