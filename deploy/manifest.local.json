@@ -1,10 +1,10 @@
 {
   "env": "local",
-  "commit": "931f9b4da670a0d93ce6bb7246381fce6ca652bc",
+  "commit": "bf5290c33354b3b25f5151d6370623ffc3dd7e98",
   "artifact": "dist/factseal",
-  "artifact_sha256": "",
-  "storage": "sqlite",
-  "db": "/data/factseal.db",
+  "artifact_sha256": "0f4daa4fac850bf7f0b07615e906980e615d60f6e9a5ba281523f967f495ab15",
+  "storage": "postgres",
+  "db": "postgres://postgres@127.0.0.1:5432/factseal",
   "addr": "0.0.0.0:8099",
   "health": [
     "/healthz",

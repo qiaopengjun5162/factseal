@@ -16,11 +16,15 @@ scripts/stop.sh     # SIGTERM 优雅关闭 → 超时 SIGKILL → 端口兜底
 nginx 层另有 `limit_req`（20r/s 每 IP）与连接数限制，两层都需按容量调整。
 
 ## 2. 变更（fail-closed 安全链）
-1. 改 `deploy/manifest.local.json`（reviewed-commit/artifact/health/backup/rollback）。
-2. `scripts/preflight.sh` 校验 `manifest.commit==HEAD`（准入）。
-3. `scripts/dry_run.sh` DRY 彩排（生产零变更）。
-4. `scripts/release.sh` 发布 → **读回校验**（`/readyz` + 审计链 `verify`）。
-5. 失败：`scripts/rollback.sh` 恢复最近备份。
+1. 刷新发布账本（顺序固定）：
+   - `bash scripts/release.sh release` → `dist/factseal` + `SHA256SUMS`（内置 smoke）；
+   - `./target/debug/factseal-xtask provenance bind dist/factseal` → 产物 sha 写入 provenance；
+   - 更新 `deploy/manifest.local.json`：`commit=<被部署提交>`、`storage=postgres`、`artifact_sha256=<产物 sha>`。
+2. `scripts/preflight.sh <migrate|upgrade|release|rollback>`：六闸准入（结构 / reviewed-commit / provenance / receipt / 备份目录 / 脚本存在）。
+3. `scripts/dry_run.sh <op>`：DRY 彩排（只跑 preflight + 计划 + 生产指纹比对；`UNCHANGED` 才算过）。
+4. 上线 → **读回校验**（`/readyz` + `/audit` `verify`）。
+5. 失败：`scripts/rollback.sh`（二进制回滚；数据恢复需人工确认）。
+> 说明：`manifest.commit` 记录的是**被部署的提交**；提交 manifest 更新本身会让 HEAD 前进，属正常（下次发布前再刷新）。
 
 ## 3. 备份 / 回滚
 ```bash
