@@ -44,3 +44,8 @@ curl -s -X POST http://127.0.0.1:8099/decide \
   steps 相同重放 → `200` 且 `stored=true`（返回首次结论与封签）。
 - 为什么：防止「先跑一次 allow，再用同 run_id 塞危险 steps 复用缓存结论」的绕过。
 - 旧库（无指纹列）升级后首次命中会按 409 处理（fail-closed），重新用新 run_id 或重跑即可。
+
+## 未提供的端点（设计决定）
+
+- **不提供批量写审计链的 HTTP API**（如 `POST /audit/bulk`）。审计链是「谁做了什么」的凭据，批量写入口会扩大伪造/污染面；
+  生产回填/迁移只走运维通道（`PgStore::append_many` 或数据库迁移），不对外暴露。
