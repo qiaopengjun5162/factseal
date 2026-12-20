@@ -1,6 +1,7 @@
 ---
 name: pure-shell-frontend
-description: '让前端保持「纯壳」：页面只做渲染与调用（WASM/core/HTTP），业务判定/封签/审计逻辑一律留在后端内核；为每个页面加 CSP、为外部资源加 SRI，并用静态断言脚本检查「CSP 存在 + SRI 到位 + 无业务算法特征」，纳入 CI 门禁（能红）。Use when a repo needs to (1) keep business logic out of the frontend, (2) harden pages with CSP/SRI, (3) prove frontend purity by a failing-capable static check, (4) wire it as a CI gate. Triggers on "纯壳", "前端无业务算法", "CSP", "SRI", "pure shell", "frontend hardening", "确保判定在后端".
+description: >-
+  让前端保持「纯壳」：页面只做渲染与调用（WASM/core/HTTP），业务判定/封签/审计逻辑一律留在后端内核；为每个页面加 CSP、为外部资源加 SRI，并用静态断言脚本检查「CSP 存在 + SRI 到位 + 无业务算法特征」，纳入 CI 门禁（能红）。Use when a repo needs to (1) keep business logic out of the frontend, (2) harden pages with CSP/SRI, (3) prove frontend purity by a failing-capable static check, (4) wire it as a CI gate. Triggers on "纯壳", "前端无业务算法", "CSP", "SRI", "pure shell", "frontend hardening", "确保判定在后端".
 metadata:
   id: "2d7f6b9a-1c3e-4f5a-8b9d-0e1f2a3b4c5d"
   version: "1.0.0"
