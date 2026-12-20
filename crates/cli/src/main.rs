@@ -64,10 +64,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// 操作执行前的合规判定：AI 要动手前先问它，放行 / 拦截 / 待复核。
-fn cmd_decide(args: &[String]) -> ExitCode {
-    use factseal_core::gate::{decide, Decision, OpKind, OperationRequest};
-
+/// 解析 decide 参数：`<op> <金额元> [--pii] [--channel cli|mcp|web]`。
+fn parse_decide_args(args: &[String]) -> Result<(String, i64, bool, String), ExitCode> {
     let mut op_type: Option<String> = None;
     let mut amount_yuan: i64 = 0;
     let mut pii = false;
@@ -82,7 +80,7 @@ fn cmd_decide(args: &[String]) -> ExitCode {
                     channel = v.clone();
                 } else {
                     eprintln!("--channel 需要一个值：cli | mcp | web");
-                    return ExitCode::from(2);
+                    return Err(ExitCode::from(2));
                 }
             }
             other => {
@@ -97,28 +95,28 @@ fn cmd_decide(args: &[String]) -> ExitCode {
                         }
                         Err(_) => {
                             eprintln!("金额需为整数（元）：{other}");
-                            return ExitCode::from(2);
+                            return Err(ExitCode::from(2));
                         }
                     }
                 }
             }
         }
     }
-    let Some(op_type) = op_type else {
-        eprintln!("decide 需要 <op_type> <金额元> [--pii] [--channel cli|mcp|web]");
-        return ExitCode::from(2);
-    };
+    match op_type {
+        Some(o) => Ok((o, amount_yuan, pii, channel)),
+        None => {
+            eprintln!("decide 需要 <op_type> <金额元> [--pii] [--channel cli|mcp|web]");
+            Err(ExitCode::from(2))
+        }
+    }
+}
 
-    let op = OperationRequest {
-        kind: OpKind::from_str(&op_type),
-        amount_cents: amount_yuan.saturating_mul(100),
-        contains_pii: pii,
-        channel,
-    };
-    let canon = factseal_core::gate::canonical_op(&op);
-    let seal = factseal_evidence::seal(canon.as_bytes()).0;
-    let decision = decide(&op);
-
+/// 打印判定并给出退出码（ALLOW=0 / REVIEW=3 / BLOCK=1）。
+fn print_decision(
+    op: &factseal_core::gate::OperationRequest,
+    decision: &factseal_core::gate::Decision,
+    seal: &str,
+) -> ExitCode {
     println!(
         "操作 {}  金额 {} 分  PII={}  渠道 {}",
         op.kind.as_str(),
@@ -127,20 +125,39 @@ fn cmd_decide(args: &[String]) -> ExitCode {
         op.channel
     );
     println!("封签 {}:{}", factseal_evidence::SEAL_ALGO_V1, seal);
-    match &decision {
-        Decision::Allow => {
+    match decision {
+        factseal_core::gate::Decision::Allow => {
             println!("决策 ALLOW  放行");
             ExitCode::SUCCESS
         }
-        Decision::Review(m) => {
+        factseal_core::gate::Decision::Review(m) => {
             println!("决策 REVIEW  待人工复核：{m}");
             ExitCode::from(3)
         }
-        Decision::Block(m) => {
+        factseal_core::gate::Decision::Block(m) => {
             println!("决策 BLOCK  已拦截：{m}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// 操作执行前的合规判定：AI 要动手前先问它，放行 / 拦截 / 待复核。
+fn cmd_decide(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{canonical_op, decide, OpKind, OperationRequest};
+    let (op_type, amount_yuan, pii, channel) = match parse_decide_args(args) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: amount_yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel,
+    };
+    let canon = canonical_op(&op);
+    let seal = factseal_evidence::seal(canon.as_bytes()).0;
+    let decision = decide(&op);
+    print_decision(&op, &decision, &seal)
 }
 
 fn cmd_demo() -> ExitCode {
