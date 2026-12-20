@@ -45,6 +45,11 @@ export function gate_decide_cap(op_type: string, amount_cents: bigint, contains_
 export function gate_receipt_json(op_type: string, amount_cents: bigint, contains_pii: boolean): string;
 
 /**
+ * 结构化判定收据 JSON（使用调用方提供的退款上限，和 `gate_decide_cap` 同源）。
+ */
+export function gate_receipt_json_cap(op_type: string, amount_cents: bigint, contains_pii: boolean, cap_cents: bigint): string;
+
+/**
  * 危险命令：0 allow / 1 block / 2 review。
  */
 export function guard_cmd(command: string): number;

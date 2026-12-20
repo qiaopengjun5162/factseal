@@ -11,6 +11,7 @@ export const factseal_free: (a: number, b: number) => void;
 export const gate_decide: (a: number, b: number, c: bigint, d: number) => number;
 export const gate_decide_cap: (a: number, b: number, c: bigint, d: number, e: bigint) => number;
 export const gate_receipt_json: (a: number, b: number, c: bigint, d: number) => [number, number];
+export const gate_receipt_json_cap: (a: number, b: number, c: bigint, d: number, e: bigint) => [number, number];
 export const guard_cmd: (a: number, b: number) => number;
 export const guard_cmd_reason: (a: number, b: number) => [number, number];
 export const guard_file: (a: number, b: number, c: number, d: number) => number;

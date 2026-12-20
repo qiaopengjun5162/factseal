@@ -20,6 +20,16 @@ test("canonical_and_seal 与 CLI 一致（同一操作同封签）", () => {
   assert.equal(s, "v1:d85917136e4a7fcf431b0a3f1aa24c781d22dedc3234366c9d5733daa447daad");
 });
 
+test("自定义策略上限同时约束判定与收据", () => {
+  const cap = 500_000n;
+  for (const [amount, expected] of [[cap, "allow"], [cap + 1n, "block"]]) {
+    const code = wasm.gate_decide_cap("refund", amount, false, cap);
+    const receipt = JSON.parse(wasm.gate_receipt_json_cap("refund", amount, false, cap));
+    assert.equal(receipt.verdict, expected);
+    assert.equal(code, expected === "allow" ? 0 : 1);
+  }
+});
+
 test("前端纯壳：index.html 无业务算法、只 import WASM", () => {
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   assert.ok(html.includes("./pkg/factseal_web_wasm.js"), "应 import WASM pkg");
@@ -28,6 +38,7 @@ test("前端纯壳：index.html 无业务算法、只 import WASM", () => {
   assert.ok(!html.includes("prevSeal"), "不得前端维护审计链");
   assert.ok(html.includes("verdictIcon"), "三态图标应由页面渲染");
   assert.ok(html.includes("展开收据摘录"), "应提供可展开的收据摘录");
-  assert.ok(html.includes("gate_decide"), "判定必须调用 WASM 导出");
+  assert.ok(html.includes("gate_decide_cap"), "策略判定必须调用 WASM 导出");
+  assert.ok(html.includes("gate_receipt_json_cap"), "收据必须使用同一策略上限");
   assert.ok(!html.includes("fetch(\"https://"), "不得向外部地址发送数据");
 });

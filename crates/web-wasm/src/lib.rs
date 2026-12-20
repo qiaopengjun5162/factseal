@@ -90,6 +90,21 @@ pub fn gate_receipt_json(op_type: &str, amount_cents: i64, contains_pii: bool) -
     receipt_json(&o, SEAL_ALGO_V1, &s, decision_tag(&d), &d.to_string())
 }
 
+/// 结构化判定收据 JSON（使用调用方提供的退款上限，和 `gate_decide_cap` 同源）。
+#[wasm_bindgen]
+pub fn gate_receipt_json_cap(
+    op_type: &str,
+    amount_cents: i64,
+    contains_pii: bool,
+    cap_cents: i64,
+) -> String {
+    let o = mk_op(op_type, amount_cents, contains_pii);
+    let c = canonical_op(&o);
+    let s = seal(c.as_bytes()).0;
+    let d = decide_with_cap(&o, cap_cents);
+    receipt_json(&o, SEAL_ALGO_V1, &s, decision_tag(&d), &d.to_string())
+}
+
 /// 危险命令：0 allow / 1 block / 2 review。
 #[wasm_bindgen]
 pub fn guard_cmd(command: &str) -> i32 {

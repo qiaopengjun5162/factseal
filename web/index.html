@@ -127,7 +127,7 @@
         <div class="cols3">
           <div style="grid-column:span 2"><label class="f">policy.toml</label>
             <textarea id="policyIn" rows="6">[gate]
-refund_cap_cents = 1000000
+refund_cap_cents = 500000
 allowed_ops = refund,export,db_delete,device_cmd
 
 [cmdguard]
@@ -173,7 +173,7 @@ cmd_extra_deny = production-db, drop-all</textarea>
 <div class="foot">判定 / 封签 / 收据 / 审计链全部由同一份 Rust 编成的 WASM 计算；前端仅调用与渲染，无业务算法。</div>
 
 <script type="module">
-import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file, policy_parse } from "./pkg/factseal_web_wasm.js";
+import init, { gate_decide_cap, canonical_and_seal, gate_receipt_json_cap, audit_reset, audit_append, audit_verify, guard_cmd, guard_cmd_reason, guard_flow, guard_file, policy_parse } from "./pkg/factseal_web_wasm.js";
 const SRV = "http://127.0.0.1:8099";
 const $ = id => document.getElementById(id);
 let ready = false, serverMode = false, cur = 0, cnt = { allow: 0, block: 0, review: 0 };
@@ -256,6 +256,13 @@ function renderInvoice(seal, receiptStr) {
   $("copyInv").onclick = () => navigator.clipboard.writeText(receiptStr).then(() => { $("copyInv").textContent = "已复制 ✓"; });
 }
 function bump(cls) { cnt[cls]++; $("nAllow").textContent = cnt.allow; $("nBlock").textContent = cnt.block; $("nReview").textContent = cnt.review; }
+function policyCapCents() {
+  try {
+    const parsed = JSON.parse(policy_parse($("policyIn").value));
+    if (Number.isSafeInteger(parsed.refund_cap_cents) && parsed.refund_cap_cents >= 0) return BigInt(parsed.refund_cap_cents);
+  } catch { /* 保持 fail-closed 的默认示例策略 */ }
+  return 500000n;
+}
 
 async function runScenario(i) {
   const s = SCEN[i];
@@ -283,10 +290,11 @@ async function runScenario(i) {
   }
   // 本地 WASM 模式
   const cents = BigInt(s.amt) * 100n;
-  const code = gate_decide(s.op, cents, s.pii);
+  const cap = policyCapCents();
+  const code = gate_decide_cap(s.op, cents, s.pii, cap);
   const tag = tagOf(code);
   const seal = canonical_and_seal(s.op, cents, s.pii);
-  const receiptStr = gate_receipt_json(s.op, cents, s.pii);
+  const receiptStr = gate_receipt_json_cap(s.op, cents, s.pii, cap);
   const decision = JSON.parse(receiptStr).decision;
   showResult(clsOf(code), tag, decision);
   renderInvoice(seal, receiptStr);
