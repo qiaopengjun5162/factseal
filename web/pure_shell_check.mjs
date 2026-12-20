@@ -38,6 +38,7 @@ const wwwPath = "../www/index.html";
 const www = read(wwwPath);
 checkPureShell("www/index.html", www);
 if (!www.includes("Content-Security-Policy")) err("www/index.html 缺 CSP");
+if (!www.includes("LEGACY") || !www.includes("不是主入口")) err("www/index.html 缺 legacy 非入口声明");
 const sriCount = (www.match(/integrity="sha384-/g) || []).length;
 if (sriCount < 2) err(`www/index.html 外部资源 SRI 不足（需 app.js + styles.css，实际 ${sriCount}）`);
 
