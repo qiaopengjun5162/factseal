@@ -1,5 +1,5 @@
 {
   "path": "web/pkg/factseal_web_wasm_bg.wasm",
-  "sha256": "d88f8e4c4ec149e50a3a29f1190623abb40a296dacc668561d573bd0c28f017c",
+  "sha256": "261f68f27a1abc36dd3b70cbc1e918accffd420bbbae80fae74160df599e1609",
   "note": "构建层 SRI/CSP 锚点；前端不重算业务逻辑（纯壳）"
 }

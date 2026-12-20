@@ -135,7 +135,7 @@ P2
 ### 组 9 · www legacy + pure_shell_check + 下线引用
 
 - [x] **PE-9.1 `www/index.html` 标 legacy（保留文件、非入口）**（P1）｜需求：R-PE-P1-07(Q2=A)｜验收：M-12｜文件：`www/index.html`｜依赖：无｜预估：S：顶部加显式横幅/注释「legacy，非入口、不再维护；主入口为 `web/`（`just web-serve`）」。Done：www 顶栏可见 legacy 声明。
-- [ ] **PE-9.2 调整 `web/pure_shell_check.mjs`（www 退出主入口校验 + 加强 web 断言）**（P1）｜需求：R-PE-P1-07、L6｜验收：M-12/M-11｜文件：`web/pure_shell_check.mjs`｜依赖：PE-3.2、PE-6.1、PE-9.1｜预估：M：移除/退化为「www 若存在须含 legacy 标记」软检查；保留并加强 `web/index.html` 断言（诊断/三态无算法、无外部 `connect-src`/埋点）。Done：脚本通过且能红（故意加算法→失败）。
+- [x] **PE-9.2 调整 `web/pure_shell_check.mjs`（www 退出主入口校验 + 加强 web 断言）**（P1）｜需求：R-PE-P1-07、L6｜验收：M-12/M-11｜文件：`web/pure_shell_check.mjs`｜依赖：PE-3.2、PE-6.1、PE-9.1｜预估：M：移除/退化为「www 若存在须含 legacy 标记」软检查；保留并加强 `web/index.html` 断言（诊断/三态无算法、无外部 `connect-src`/埋点）。Done：脚本通过且能红（故意加算法→失败）。
 - [ ] **PE-9.3 下线 `www/` 全部入口引用（DEMO_SCRIPT/README/USER_GUIDE/Justfile/scripts）**（P1）｜需求：R-PE-P1-07｜验收：M-12｜文件：`docs/DEMO_SCRIPT.md`、`README.md`、`README.zh-CN.md`、`docs/USER_GUIDE.md`、`Justfile`、`scripts/*`（如需）｜依赖：PE-9.1、PE-4.5｜预估：S：`--directory www` 改 `web`；核 `Justfile web-serve` 指向 `web`；grep 清除入口引用。Done：`grep -r "directory www\|www/index.html" README* docs Justfile scripts` 除 legacy 说明外为空。
 
 ---
