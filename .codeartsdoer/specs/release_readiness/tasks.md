@@ -7,8 +7,8 @@
 
 ## 1. 固化评估输入、清单来源与兼容边界
 
-- [ ] **1.1 盘点并登记评估固定输入路径**｜依赖：无｜验证：逐项核对路径存在性及其责任边界｜风险：可选或外部材料缺失被误当作空值通过。列出两份任务清单、`docs/RELEASE_READINESS.md`、`evidence.json`、`deploy/manifest.local.json`、`proofs/provenance.json`、部署验收材料和第三方报告引用的路径/来源；区分必需、本地可选、人工提供。Done：输入目录表覆盖规格 §1.2、§5.3，明确缺失处理为 unknown/stale/fail，绝不默认为 pass。
-- [ ] **1.2 确认 `progress` 既有输出兼容契约**｜依赖：1.1｜验证：记录当前 `web/progress.json` 字段及 `web/progress.html` 消费字段｜风险：更改既有字段语义会让看板误报。保留 `tasks`、`release`、`groups`、`branch`、`commit`、`released`、`updated_at` 等既有消费者所需字段；新增字段采用兼容扩展或独立版本化评估快照。Done：字段兼容清单明确指出旧 `released` 派生语义的迁移方案，权威 released 由新判定结果提供。
+- [x] **1.1 盘点并登记评估固定输入路径**｜依赖：无｜验证：逐项核对路径存在性及其责任边界｜风险：可选或外部材料缺失被误当作空值通过。列出两份任务清单、`docs/RELEASE_READINESS.md`、`evidence.json`、`deploy/manifest.local.json`、`proofs/provenance.json`、部署验收材料和第三方报告引用的路径/来源；区分必需、本地可选、人工提供。Done：输入目录表覆盖规格 §1.2、§5.3，明确缺失处理为 unknown/stale/fail，绝不默认为 pass。
+- [x] **1.2 确认 `progress` 既有输出兼容契约**｜依赖：1.1｜验证：记录当前 `web/progress.json` 字段及 `web/progress.html` 消费字段｜风险：更改既有字段语义会让看板误报。保留 `tasks`、`release`、`groups`、`branch`、`commit`、`released`、`updated_at` 等既有消费者所需字段；新增字段采用兼容扩展或独立版本化评估快照。Done：字段兼容清单明确指出旧 `released` 派生语义的迁移方案，权威 released 由新判定结果提供。
 - [ ] **1.3 定义强类型评估数据与状态契约**｜依赖：1.1｜验证：契约字段覆盖矩阵对照设计 §2.3、需求 §6｜风险：弱类型或缺少来源字段导致结论不可审计。定义 `AssessmentInput`、`AssessmentSnapshot`、`TaskProgress`、`ReleaseCheck`、`EvidenceRef`、`RiskRecord` 及范围/状态/责任方枚举，至少包含 schema/rule 版本、生成时间、HEAD/工作树、来源、采集时间、绑定信息、风险等级与关闭条件。Done：全部状态限定为规格枚举，pass/fail/unknown/stale 可区分，每个结论可引用证据或明确缺证原因。
 
 ## 2. 扩展两份任务清单的独立进度统计
@@ -29,6 +29,8 @@
 - [ ] **4.2 通过只读 API 核验分支保护真实性**｜依赖：4.1｜验证：有/无 required checks、strict、管理员强制及 API 不可达样例均得不同且正确状态｜风险：门禁可被绕过而评估仍报告就绪。查询目标分支 required status checks、strict、enforce_admins 等可用保护字段，并记录查询来源/时间。Done：不能确认 required checks 与真实 job 对应、或保护设置不可核实，均保留门禁风险并阻止 released；不把 workflow 配置文件当作分支保护证据。经验来源：`2026-12-20-ci-gate-why-red-still-merges`。
 - [ ] **4.3 登记部署方签字与第三方测评材料**｜依赖：1.3｜验证：材料缺失、未签、过期、范围不匹配、通过材料分别覆盖测试｜风险：工具替外部责任方作出结论。引用 `docs/DEPLOYER_HARDENING.md` 签字记录和授权范围内第三方等保报告，保存责任方、定位、日期、适用环境/范围和结论，不生成或改写其材料。Done：缺失或不通过时列明责任方及关闭条件，并阻止 released。
 - [ ] **4.4 核对生产部署与运行期准入证据**｜依赖：3.2、4.3｜验证：生产准入矩阵对照 `docs/DEPLOY_SPEC.md`、`docs/DEPLOYER_HARDENING.md` 和运行记录｜风险：文档声明被当成目标环境实测。覆盖 PostgreSQL fail-closed、credential 身份、TLS/反代、跨租户拒绝、healthz/readyz、审计写入、升级/回滚、备份恢复、告警及故障演练。Done：每项区分仓库能力与目标环境实测；任一 P0 失败或无必需证据时生产不就绪。
+
+> 本轮复核：评估器不得从产品体验任务全勾推导限范围试用，也不得把生成的 JSON 快照从脏工作树候选判定中豁免。`evidence.json` 绑定 `5a1fefa`、HEAD `1275fb3` 均为历史复核值，需以当前快照为准。未取得当前候选的重生成门禁收据、独立用户验收、部署方签字或第三方报告，不勾选对应 Done 项。
 
 ## 5. 实现确定性范围与阶段判定
 
@@ -51,7 +53,7 @@
 
 ## 8. 全链路验证与评审收尾
 
-- [ ] **8.1 验证双清单进度唯一事实源与确定性**｜依赖：2.1、2.2、7.1｜验证：同一清单重复统计一致；只改变一项 checkbox 后仅相应计数变化｜风险：计数规则与 Markdown 实际格式漂移。验证每个子任务 checkbox 驱动 done/total/pct，并分别聚合阶段。Done：无手工维护百分比或硬编码基线计数，结果可重复。经验来源：`2026-12-20-progress-metric-single-source-of-truth`。
-- [ ] **8.2 验证阶段状态矩阵和所有 fail-closed 场景**｜依赖：5.1–5.4、6.1｜验证：覆盖未就绪、本地演示可用、限范围用户试用、生产发布复核中、released 五种状态及每个 P0 阻断样例｜风险：状态跃迁条件遗漏导致越级发布。Done：每个阶段均有正向和负向用例；unknown/stale/重大风险不会被当作 pass。
-- [ ] **8.3 验证外部核验、离线行为及敏感信息处理**｜依赖：4.1–4.3、6.3｜验证：API 不可达/权限不足、材料未提供、日志和快照扫描｜风险：网络问题被吞掉或凭据进入工件。Done：外部未核实显式呈现，token 不写入文件/输出，部署方/第三方材料不被工具修改。
-- [ ] **8.4 验证既有 xtask 与看板回归并记录结果**｜依赖：6.4、7.2、8.1–8.3｜验证：`cargo test -p factseal-xtask`、`cargo build -p factseal-xtask`、`cargo run -p factseal-xtask -- progress` 及看板消费验证｜风险：新增解析和命令影响既有门禁或 progress 产物。Done：既有命令行为兼容、测试构建通过、五阶段判定与进度输出证据归档；任何失败均记录阻断和后续责任，不标记任务完成。
+- [ ] **8.1 验证双清单进度唯一事实源与确定性**｜依赖：2.1、2.2、7.1｜验证：同一清单重复统计一致；只改变一项 checkbox 后仅相应计数变化｜风险：计数规则与 Markdown 实际格式漂移。验证每个子任务 checkbox 驱动 done/total/pct，并分别聚合阶段。Done：无手工维护百分比或硬编码基线计数，结果可重复。经验来源：`2026-12-20-progress-metric-single-source-of-truth`。已添加解析函数单测；尚未对两份实际清单分别做 checkbox 变更隔离验证，维持未完成。
+- [ ] **8.2 验证阶段状态矩阵和所有 fail-closed 场景**｜依赖：5.1–5.4、6.1｜验证：覆盖未就绪、本地演示可用、限范围用户试用、生产发布复核中、released 五种状态及每个 P0 阻断样例｜风险：状态跃迁条件遗漏导致越级发布。Done：每个阶段均有正向和负向用例；unknown/stale/重大风险不会被当作 pass。当前阶段判定已把 P0 gate 限定在生产复核/发布分支：本地演示与限范围试用按各自证据独立判定，不被 CI、部署签字、第三方测评、生产运行期等生产外部材料拖累；回归测试确认生产 P0 为 fail/unknown/stale 时不得进入生产复核或发布，只停在限范围试用；但 Allow 泄漏、跨租户、审计链、CI 绕过、指纹错配、回滚失败等完整业务故障注入仍未逐项完成，维持未完成。
+- [ ] **8.3 验证外部核验、离线行为及敏感信息处理**｜依赖：4.1–4.3、6.3｜验证：API 不可达/权限不足、材料未提供、日志和快照扫描｜风险：网络问题被吞掉或凭据进入工件。Done：外部未核实显式呈现，token 不写入文件/输出，部署方/第三方材料不被工具修改。三种参数错误自检（`--scope invalid`、`--scope` 缺值、仓库外 `--json /tmp/factseal-outside.json`）均按预期退出码 `2`，snapshot assertion 检查通过；真实外部 API 失败/权限场景、token 扫描及材料未修改证明仍未完成，维持未完成。
+- [ ] **8.4 验证既有 xtask 与看板回归并记录结果**｜依赖：6.4、7.2、8.1–8.3｜验证：`cargo test -p factseal-xtask`、`cargo build -p factseal-xtask`、`cargo run -p factseal-xtask -- progress` 及看板消费验证｜风险：新增解析和命令影响既有门禁或 progress 产物。Done：既有命令行为兼容、测试构建通过、五阶段判定与进度输出证据归档；任何失败均记录阻断和后续责任，不标记任务完成。本轮已重跑 `cargo fmt --all -- --check`、`cargo test -p factseal-xtask`（9 项通过）、`cargo build -p factseal-xtask`、offline release-assess snapshot assertions 和 `git diff --check`，均按预期通过；offline 评估按预期退出 `1`，快照状态未就绪。同时修正 P0 门槛为仅约束生产分支并保留回归测试。由于 8.1、8.3 和浏览器验收未完成，仍保持未完成。

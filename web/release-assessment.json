@@ -1,6 +1,30 @@
 {
-  "assessment_rule_version": "release-readiness-v1",
+  "assessment_rule_version": "release-readiness-v2",
   "checks": [
+    {
+      "check_id": "local-demo-reproduction",
+      "evidence": [
+        {
+          "locator": "evidence.json:gates[tests,golden,three-way-e2e,guard-e2e,web-test,pure-shell,proof-honesty]",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "缺少完整且通过的本地演示复现门禁证据",
+      "result": "stale"
+    },
+    {
+      "check_id": "limited-trial-closure",
+      "evidence": [
+        {
+          "locator": "evidence.json:gates[privacy-review,feedback-flow,failure-fallback,user-acceptance]",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "隐私、反馈、失败降级或独立用户验收证据缺失/未通过",
+      "result": "unknown"
+    },
     {
       "check_id": "local-evidence",
       "evidence": [
@@ -29,7 +53,7 @@
       "check_id": "ci-branch-protection",
       "evidence": [
         {
-          "locator": "GitHub API",
+          "locator": "GitHub REST API via gh",
           "source": "repository"
         }
       ],
@@ -98,6 +122,30 @@
       "result": "pass"
     },
     {
+      "check_id": "product-experience-tasks",
+      "evidence": [
+        {
+          "locator": ".codeartsdoer/specs/product_experience/tasks.md",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "产品体验任务清单已全部勾选；仍需独立用户验收证据支持试用状态",
+      "result": "pass"
+    },
+    {
+      "check_id": "production-runtime-readiness",
+      "evidence": [
+        {
+          "locator": "docs/DEPLOY_SPEC.md + docs/DEPLOYER_HARDENING.md + runtime records",
+          "source": "repository"
+        }
+      ],
+      "owner": "联合责任",
+      "reason": "未提供目标环境的 PostgreSQL fail-closed、credential、TLS/反代、租户隔离、探针、审计、回滚和备份恢复实测记录",
+      "result": "unknown"
+    },
+    {
       "check_id": "snapshot-consistency",
       "evidence": [
         {
@@ -110,11 +158,14 @@
       "result": "pass"
     }
   ],
-  "generated_at": "2026-12-20T09:04:21Z",
+  "ci": {
+    "mode": "offline"
+  },
+  "generated_at": "2026-12-20T10:04:48Z",
   "input_fingerprints": {
     ".codeartsdoer/specs/compliance_gate/tasks.md": "f9ac5e2f02247181bf9140b30d1bf304a91d258f6025b3ec559ac837992aabd5",
-    ".codeartsdoer/specs/product_experience/tasks.md": "c71a9eec4ae69bc7d2b5139b92c59c3987a7cf80e2559dbb314ed6512effcc88",
-    "CHANGELOG.md": "1c4f598d6be2228d831eeb143a26226de9c8d2a420050384ebd63d44bc6ea466",
+    ".codeartsdoer/specs/product_experience/tasks.md": "a59407241f5336a9019aa13db5e5052ed39eb432aa5633b21bc77352117f4657",
+    "CHANGELOG.md": "18edc9938a698bb3eeb20858026c338a57caa63ccda3dca1e1b56ddc6a9a509b",
     "Cargo.toml": "19f81cf6da96d69ad46650cfdf3f369f3d969532cd0e36a6dbf8016752c002ef",
     "deploy/manifest.local.json": "2ed513762b441fe6448297776e5b2d6cec319089c483c687e8cb99ee1f0d083c",
     "docs/RELEASE_READINESS.md": "df4b68ae40a29e5ed575c11c34ad4288c056d5bc848c232f37c238eebe9749bb",
@@ -122,7 +173,8 @@
     "proofs/provenance.json": "248ab8caf9628ca495f72f1da2940edf6b25dd3bbfcf740f9756241ad0fbac6a"
   },
   "limitations": [
-    "CI/分支保护、部署方签字和第三方测评未被本地文件自动证明"
+    "CI/分支保护、部署方签字和第三方测评未被本地文件自动证明",
+    "limited-trial 需要 privacy-review、feedback-flow、failure-fallback、user-acceptance 独立门禁；缺项保持 unknown"
   ],
   "release": {
     "done": 16,
@@ -207,9 +259,9 @@
     "branch": "main",
     "changelog_entry": true,
     "dirty": true,
-    "head": "5bc25d9b96d1020227fd9348332e399af2615d33",
+    "head": "1275fb383333cc5a87d6f67d3b57efcf05aaacd5",
     "start_dirty": true,
-    "start_head": "5bc25d9b96d1020227fd9348332e399af2615d33",
+    "start_head": "1275fb383333cc5a87d6f67d3b57efcf05aaacd5",
     "version": "0.1.0"
   },
   "risks": [
@@ -243,6 +295,37 @@
       "level": "P0 阻断",
       "owner": "项目方",
       "risk_id": "RR-P0-WORKTREE-001"
+    },
+    {
+      "close_condition": "在 evidence.json 中提供当前候选提交绑定的 tests、golden、three-way-e2e、guard-e2e、web-test、pure-shell、proof-honesty 全部通过记录",
+      "evidence": [
+        {
+          "locator": "evidence.json:gates",
+          "source": "repository"
+        }
+      ],
+      "impact_scope": [
+        "本地演示",
+        "个人试用"
+      ],
+      "level": "P0 阻断",
+      "owner": "项目方",
+      "risk_id": "RR-P0-LOCAL-DEMO-001"
+    },
+    {
+      "close_condition": "登记当前候选绑定的隐私审查、反馈路径、失败降级态和独立用户验收证据",
+      "evidence": [
+        {
+          "locator": "evidence.json:gates[privacy-review,feedback-flow,failure-fallback,user-acceptance]",
+          "source": "repository"
+        }
+      ],
+      "impact_scope": [
+        "个人试用"
+      ],
+      "level": "P0 阻断",
+      "owner": "项目方",
+      "risk_id": "RR-P0-TRIAL-CLOSURE-001"
     },
     {
       "close_condition": "通过只读 API 核验 required checks、真实 job、strict 和管理员强制状态",
@@ -293,9 +376,9 @@
     }
   ],
   "schema_version": "1",
-  "scope": "overview",
+  "scope": "production",
   "snapshot_consistent": true,
-  "started_at": "2026-12-20T09:04:21Z",
+  "started_at": "2026-12-20T10:04:48Z",
   "status": "未就绪",
   "tasks": [
     {
@@ -476,7 +559,7 @@
       "total": 156
     },
     {
-      "done": 28,
+      "done": 33,
       "groups": [
         {
           "done": 16,
@@ -491,19 +574,19 @@
           "total": 11
         },
         {
-          "done": 1,
+          "done": 3,
           "name": "4. 【P2】体验增强（长期）",
-          "pct": 33.3,
+          "pct": 100.0,
           "total": 3
         },
         {
-          "done": 0,
+          "done": 3,
           "name": "5. 【贯穿·收尾】UX 验收脚本 + 文档收尾",
-          "pct": 0.0,
+          "pct": 100.0,
           "total": 3
         }
       ],
-      "pct": 84.8,
+      "pct": 100.0,
       "source": ".codeartsdoer/specs/product_experience/tasks.md",
       "state": "pass",
       "total": 33

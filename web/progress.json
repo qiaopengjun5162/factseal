@@ -172,7 +172,7 @@
     }
   ],
   "readiness": {
-    "generated_at": "2026-12-20T09:04:21Z",
+    "generated_at": "2026-12-20T10:04:48Z",
     "schema_version": "1",
     "source": "web/release-assessment.json",
     "status": "未就绪"
@@ -436,7 +436,7 @@
       "total": 156
     },
     "product_experience": {
-      "done": 28,
+      "done": 33,
       "groups": [
         {
           "done": 16,
@@ -451,19 +451,19 @@
           "total": 11
         },
         {
-          "done": 1,
+          "done": 3,
           "name": "4. 【P2】体验增强（长期）",
-          "pct": 33.3,
+          "pct": 100.0,
           "total": 3
         },
         {
-          "done": 0,
+          "done": 3,
           "name": "5. 【贯穿·收尾】UX 验收脚本 + 文档收尾",
-          "pct": 0.0,
+          "pct": 100.0,
           "total": 3
         }
       ],
-      "pct": 84.8,
+      "pct": 100.0,
       "source": ".codeartsdoer/specs/product_experience/tasks.md",
       "state": "pass",
       "total": 33
@@ -474,5 +474,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 17:04"
+  "updated_at": "2026-12-20 18:04"
 }
