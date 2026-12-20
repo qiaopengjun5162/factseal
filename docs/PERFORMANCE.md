@@ -20,7 +20,7 @@
 
 > 同机多次运行 p50 在 1.9–2.4 ms 波动；max 受宿主后台任务影响，属本机噪声。
 
-### 2.2 并发吞吐（release, SQLite, n=5000, keep-alive）
+### 2.2 并发吞吐（release, SQLite 本地对照, n=5000, keep-alive）
 | 并发 | RPS | p50 | p95 | p99 | max | 失败 |
 |---|---|---|---|---|---|---|
 | 1 | 1107.85 | 1 ms | 2 ms | 5 ms | 34 ms | 0 |
@@ -28,8 +28,22 @@
 | 32 | 2017.22 | 15 ms | 17 ms | 82 ms | 91 ms | 0 |
 | 64 | 2381.28 | 25 ms | 33 ms | 68 ms | 73 ms | 0 |
 
+> 说明：SQLite 仅作**本地对照**；**生产基线请看 §2.2.1 PostgreSQL**。
+>
 > 吞吐约 **2.0–2.4k RPS** 封顶：审计链是追加式哈希链，SQLite 路径单锁串行 + 每次 append 落盘（durability），
 > 并发升高主要体现为排队（p50 上升），而非更大吞吐。这是安全性（链不并行）换来的确定行为。
+
+### 2.2.1 PostgreSQL 并发吞吐（release, PG 17.12 本机, n=3000, credential+caps）
+| 并发 | RPS | p50 | p95 | p99 | max | 失败 |
+|---|---|---|---|---|---|---|
+| 1 | 772.52 | 1 ms | 5 ms | 13 ms | 165 ms¹ | 0 |
+| 8 | 1918.42 | 2 ms | 11 ms | 55 ms | 100 ms¹ | 0 |
+| 32 | 3831.36 | 8 ms | 10 ms | 12 ms | 13 ms | 0 |
+| 64 | 3597.94 | 17 ms | 21 ms | 26 ms | 28 ms | 0 |
+
+> ¹ 首档含连接池/事务预热与单次长尾（本机噪声）；c=32 起稳定。每次 `/decide` 在 PG 事务内持
+> advisory lock 追加审计链，并发上升后吞吐约 **3.6–3.8k RPS**，高于 SQLite 单实例（约 2.0–2.4k）；
+> 运行结束 `/audit` 读回 **12000 条、verified=true**。复现：`bash scripts/bench_pg.sh 3000`。
 
 ### 2.3 入口限流（默认配置，fail-closed）
 | 场景 | 方法 | 结果 |
@@ -54,7 +68,7 @@
 - CLI `factseal decide`：200 次进程调用平均 **5.43 ms/次**（历史实测，绝大部分为进程启动开销；纯判定核为微秒级）。
 - 判定内核：纯函数、零依赖，Kani 证明 total（无 panic/无溢出）。
 - Web 本地判定：Rust→WASM 在浏览器执行，无网络往返；与 CLI/MCP 同封签。
-- PostgreSQL（本机 PG 17.12）：`scripts/pg_it.sh` 3/3；容器内 `readyz backend=postgres`，`/decide` 返回 block，`/audit` verified=true。
+- PostgreSQL（本机 PG 17.12）：`scripts/pg_it.sh` 3/3；容器内 `readyz backend=postgres`，`/decide` 返回 block，`/audit` verified=true；并发吞吐见 §2.2.1（0.8–3.8k RPS）。
 - 容器 TLS（`nginx` profile，自签证书）：80→443 301、HTTP/2 + TLSv1.2/1.3、HSTS；`/healthz` `/readyz` 免凭据 200、
   `/metrics` 与 `/decide` 无凭据 401；`Authorization: Bearer` 正常判定；伪造 `X-Tenant/X-User` 被 nginx 剥离后 401。
 
@@ -67,6 +81,5 @@
 
 ## 四、待补（诚实标注）
 - **HTTP 路径百万级**：未做（百万级实测走进程内批量导入；对外批量导入 API 尚未提供）。
-- **PostgreSQL 后端并发吞吐**：只验证了功能（pg_it / 容器 readyz/decide/audit），未做 RPS 梯度压测。
 - **PostgreSQL 百万级**：未测（SQLite 已达标；PG 受事务/advisory lock 影响，需单独压测）。
 - **多实例横向扩展**：未实测（涉及 advisory lock 竞争与共享存储条件）。

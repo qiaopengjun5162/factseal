@@ -79,20 +79,18 @@ scripts/rollback.sh  # 恢复最近备份二进制 → 停止 → 替换 → 启
 ## 8. 容器部署（docker compose）
 
 ```bash
-# SQLite + server（默认 credential，挂载示例凭据）
+# 生产默认：server + PostgreSQL（credential + capability，挂载示例配置）
 docker compose -f deploy/docker-compose.yml up -d
 # 追加 nginx（TLS/限流/静态前端；证书放 deploy/certs）
 docker compose -f deploy/docker-compose.yml --profile nginx up -d
-# 追加 PostgreSQL
-FACTSEAL_STORAGE=postgres \
-DATABASE_URL='postgres://factseal:factseal@postgres:5432/factseal' \
-docker compose -f deploy/docker-compose.yml --profile pg up -d
+# 本地/离线 SQLite 演示（不进生产编排）：用本地二进制或 scripts/start.sh
+#   FACTSEAL_STORAGE=sqlite FACTSEAL_DB=/tmp/factseal.db ./target/debug/factseal-server
 ```
 
 - 构建：多阶段 Dockerfile；运行镜像内含 `/opt/factseal/migrations`（PG 运行时加载），工具链与仓库对齐 `rust:1.100-slim`（传递依赖 `ar_archive_writer` 要求 edition2024 / Cargo ≥1.85，旧 1.83 镜像会直接构建失败）。
 - `.dockerignore` 已把构建上下文从整仓（约 30G，含录屏/文档）收敛到源码级；**改动前请勿删除**。
 - 实测（2026-12-20，本机 OrbStack）：`nginx -t` 通过；80→443 301；HTTP/2 + TLS1.2/1.3 + HSTS；
   `/healthz`、`/readyz` 无凭据 200；`/metrics` 无凭据 401；`Authorization: Bearer alice.changeme` 下 `/decide` 正确 block/allow；
-  伪造 `X-Tenant/X-User` 经 nginx 剥离后 401；`--profile pg` 下 `/readyz` 返回 `backend=postgres` 且 `/audit` `verified=true`。
+  伪造 `X-Tenant/X-User` 经 nginx 剥离后 401；默认编排（PostgreSQL）下 `/readyz` 返回 `backend=postgres` 且 `/audit` `verified=true`。
 - 部署方加固与验收：见 `docs/DEPLOYER_HARDENING.md`（主机/网络/WAF/凭据/TLS/日志/备份/应急，需签字）。
 - 证书：`deploy/certs/fullchain.pem` / `privkey.pem`（`*.pem` 已被 git 忽略，勿入库；生产用正式证书）。

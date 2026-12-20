@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# 注：SQLite 仅本地对照；生产（PostgreSQL）并发基准用 scripts/bench_pg.sh。
 # 并发吞吐基准（keep-alive）。默认 SQLite；可用 FACTSEAL_STORAGE=postgres + DATABASE_URL 测 PG。
 # 口径：先显式抬高进程内限流（默认 1000/s 会把压测打成 429），只统计 2xx；结果如实记录。
 # 用法：bash scripts/bench_load.sh [每个并发的请求数=3000]

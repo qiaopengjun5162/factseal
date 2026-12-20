@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# 注：SQLite 仅本地对照；生产（PostgreSQL）并发基准用 scripts/bench_pg.sh。
 # P5: /decide 端到端时延基准（P50/P99）。本地起服务 -> 打点 -> 统计。
 set -u
 cd "$(dirname "$0")/.." || exit 2

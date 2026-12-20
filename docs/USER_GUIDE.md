@@ -46,11 +46,14 @@ curl -s -X POST localhost:8099/v1/decide -H 'content-type: application/json' \
   -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}'
 curl -s localhost:8099/v1/audit -H 'x-tenant: default'
 ```
-生产（PostgreSQL + 凭据认证，fail-closed）：
+生产（PostgreSQL + 凭据认证，fail-closed；默认编排即 PostgreSQL）：
 ```bash
-docker compose -f deploy/docker-compose.yml --profile pg up -d
+# 首次部署前：替换凭据/授权文件，并改 POSTGRES_PASSWORD 与 DATABASE_URL
+docker compose -f deploy/docker-compose.yml --profile nginx up -d
+# 仅本地二进制调试（不推荐生产）：
 FACTSEAL_STORAGE=postgres DATABASE_URL=postgres://USER:PASS@host:5432/db \
 FACTSEAL_AUTH_MODE=credential FACTSEAL_CREDENTIALS=deploy/credentials.json \
+FACTSEAL_CAPABILITIES=deploy/capabilities.json \
 cargo run -p factseal-service --features pg --bin factseal-server
 ```
 端点一览：`/v1/decide`、`/v1/audit`、`/v1/policy(+versions/rollback)`、`/v1/config(+versions/rollback)`、`/v1/workflow/check`、`/v1/credentials`、`/healthz`、`/readyz`、`/metrics`、`/alerts`。
