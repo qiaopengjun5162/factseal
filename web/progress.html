@@ -38,13 +38,14 @@ h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bot
 <div class="note">进度 = tasks.md 里已勾选 `[x]` / 全部任务；勾一项、跑一次 <code>just progress</code>、刷新即可。</div>
 </div>
 <script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 async function load(){
   const el=id=>document.getElementById(id);
   try{
     const r=await fetch("progress.json",{cache:"no-store"});
     if(!r.ok) throw new Error("HTTP "+r.status);
     const d=await r.json();
-    el("pct").innerHTML=d.pct+"<small>%</small>";
+    el("pct").innerHTML=esc(d.pct)+"<small>%</small>";
     el("ring").style.setProperty("--p",d.pct);
     el("done").textContent=d.done; el("total").textContent=d.total;
     el("commit").textContent=d.commit; el("updated").textContent=d.updated_at;
@@ -52,9 +53,9 @@ async function load(){
     const box=el("groups"); box.innerHTML="";
     (d.groups||[]).forEach(g=>{
       const row=document.createElement("div"); row.className="g";
-      row.innerHTML='<div class="n" title="'+g.name.replace(/"/g,"&quot;")+'">'+g.name+'</div>'+
-        '<div class="bar"><i class="'+(g.pct>=100?"full":"")+'" style="width:'+g.pct+'%"></i></div>'+
-        '<div class="p">'+g.done+'/'+g.total+'</div>';
+      row.innerHTML='<div class="n" title="'+esc(g.name)+'">'+esc(g.name)+'</div>'+
+        '<div class="bar"><i class="'+(g.pct>=100?"full":"")+'" style="width:'+esc(g.pct)+'%"></i></div>'+
+        '<div class="p">'+esc(g.done)+'/'+esc(g.total)+'</div>';
       box.appendChild(row);
     });
   }catch(e){

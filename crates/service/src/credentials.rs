@@ -43,9 +43,25 @@ pub fn rotate(mut cred: Credential, new_secret: &str) -> Credential {
     cred
 }
 
-/// 校验 secret：未撤销且摘要匹配。
+/// 常量时间比较两字节序列（避免摘要比较的时序侧信道）。
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// 校验 secret：未撤销且摘要匹配（常量时间比较）。
 pub fn verify(secret: &str, cred: &Credential) -> bool {
-    !cred.revoked && digest_secret(secret) == cred.secret_digest
+    !cred.revoked
+        && ct_eq(
+            digest_secret(secret).as_bytes(),
+            cred.secret_digest.as_bytes(),
+        )
 }
 
 /// 鉴权失败留痕动作串（供审计链 append；不含 secret/敏感信息）。

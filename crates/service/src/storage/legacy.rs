@@ -17,6 +17,11 @@ pub struct ImportReport {
 }
 
 fn has_column(conn: &Connection, table: &str, col: &str) -> Result<bool, StoreError> {
+    if table != "audit" {
+        return Err(StoreError::Internal(format!(
+            "非预期表名（仅允许 audit）：{table}"
+        )));
+    }
     let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {

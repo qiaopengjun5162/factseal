@@ -157,6 +157,7 @@ import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, 
 const SRV = "http://127.0.0.1:8099";
 const $ = id => document.getElementById(id);
 let ready = false, serverMode = false, cur = 0, cnt = { allow: 0, block: 0, review: 0 };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tagOf = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
 const clsOf = c => c === 0 ? "allow" : c === 2 ? "review" : "block";
 const clsTag = t => t === "BLOCK" ? "block" : t === "REVIEW" ? "review" : "allow";
@@ -172,7 +173,7 @@ function renderScenarios() {
   SCEN.forEach((s, i) => {
     const b = document.createElement("button");
     b.className = "scn" + (i === cur ? " sel" : "");
-    b.innerHTML = "<b>场景</b>" + s.k;
+    b.innerHTML = "<b>场景</b>" + esc(s.k);
     b.onclick = () => { cur = i; renderScenarios(); $("narr").textContent = s.nl; };
     box.appendChild(b);
   });
@@ -190,16 +191,16 @@ async function boot() {
 }
 function showResult(cls, tag, decision) {
   const res = $("result"); res.className = cls;
-  res.innerHTML = tag + (decision ? "<span class='why'>" + decision + "</span>" : "");
+  res.innerHTML = esc(tag) + (decision ? "<span class='why'>" + esc(decision) + "</span>" : "");
 }
 function renderInvoice(seal, receiptStr) {
   const rc = JSON.parse(receiptStr);
   const inv = $("invoice");
   inv.innerHTML =
-    '<div class="inv-head">判定发票 <span>' + seal + '</span><span class="inv-stamp">可复核</span></div>' +
-    '<div class="inv-row proven"><span>已机械验证</span><em>' + rc.proven.join(" · ") + '</em></div>' +
-    '<div class="inv-row assumed"><span>依赖假设</span><em>' + rc.assumed.join(" · ") + '</em></div>' +
-    '<div class="inv-row notcov"><span>不覆盖</span><em>' + rc.not_covered.join(" · ") + '</em></div>' +
+    '<div class="inv-head">判定发票 <span>' + esc(seal) + '</span><span class="inv-stamp">可复核</span></div>' +
+    '<div class="inv-row proven"><span>已机械验证</span><em>' + esc(rc.proven.join(" · ")) + '</em></div>' +
+    '<div class="inv-row assumed"><span>依赖假设</span><em>' + esc(rc.assumed.join(" · ")) + '</em></div>' +
+    '<div class="inv-row notcov"><span>不覆盖</span><em>' + esc(rc.not_covered.join(" · ")) + '</em></div>' +
     '<div class="inv-actions"><button id="copyInv">复制发票 JSON</button></div>';
   $("copyInv").onclick = () => navigator.clipboard.writeText(receiptStr).then(() => { $("copyInv").textContent = "已复制 ✓"; });
 }
@@ -242,7 +243,7 @@ async function runScenario(i) {
   const [seq, hex] = seqSeal.split(":");
   const tb = $("log"); if (tb.dataset.empty !== "0") { tb.innerHTML = ""; tb.dataset.empty = "0"; }
   const tr = document.createElement("tr");
-  tr.innerHTML = "<td>" + seq + "</td><td>" + s.k + "</td><td class='t-" + clsOf(code) + "'>" + tag + "</td><td class='seal'>v1:" + (hex || "").slice(0, 12) + "</td>";
+  tr.innerHTML = "<td>" + esc(seq) + "</td><td>" + esc(s.k) + "</td><td class='t-" + clsOf(code) + "'>" + esc(tag) + "</td><td class='seal'>v1:" + esc((hex || "").slice(0, 12)) + "</td>";
   tb.prepend(tr);
   return tag;
 }
@@ -256,7 +257,7 @@ async function refreshAudit() {
     (j.entries || []).slice().reverse().forEach(e => {
       const tr = document.createElement("tr");
       const m = /-> (\w+)/.exec(e.action || ""); const tg = m ? m[1].toUpperCase() : "";
-      tr.innerHTML = "<td>" + e.seq + "</td><td>" + e.action + "</td><td class='t-" + clsTag(tg).replace("allow","allow") + "'>" + tg + "</td><td class='seal'>v1:" + (e.seal||"").slice(0,12) + "</td>";
+      tr.innerHTML = "<td>" + esc(e.seq) + "</td><td>" + esc(e.action) + "</td><td class='t-" + clsTag(tg).replace("allow","allow") + "'>" + esc(tg) + "</td><td class='seal'>v1:" + esc((e.seal||"").slice(0,12)) + "</td>";
       tb.appendChild(tr);
     });
   } catch (e) { /* ignore */ }
