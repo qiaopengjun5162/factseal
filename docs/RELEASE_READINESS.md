@@ -14,7 +14,7 @@
 - [x] 门禁主链 Rust 化（`xtask gates` driver + file_hygiene/promise_strength/deploy_manifest/registry_check/blast_radius/provenance；hook/CI/Justfile 已切）
 - [x] 证明/证据工具 Rust 化（coverage_check/po_check/expected_check/gaps_check/kani_reach/proof_roadmap/proof_receipt，均逐项对拍一致）
 - [x] 进度看板 Rust 化（progress，tasks/release 双口径，逐字对拍一致）
-- [ ] **剩余工具 Rust 化**（evidence_receipt / proof_check / axiom_audit / mcp_conformance / md2docx，5/20 未完成）
+- [ ] **剩余工具 Rust 化**（仅 `md2docx` 未完成，19/20；其余 19 项已切 Rust 并逐项对拍一致）
 - [ ] **docker compose up + `nginx -t` + TLS 端到端实测**（当前仅 `compose config` 语法通过，未真起）
 - [ ] **并发/QPS 压测 + 百万级审计链性能**（实测入 `docs/PERFORMANCE.md`）
 - [ ] **libsqlite3 CVE 依赖治理**（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 跑必过门禁，产出 evidence.json（一份"这次提交被验证过"的证据 / 收据）。
 # 借鉴 MoonPub 的 evidence.json：把"验证过什么"落成结构化证据，可复核。
-# 注：证据收据签发（evidence_receipt）已切 Rust factseal-xtask；proof_check 仍 Python。
+# 注：证据收据签发（evidence_receipt）与反注水门禁（proof_check）均已切 Rust factseal-xtask。
 set -u
 cd "$(dirname "$0")/.." || exit 2
 cargo build -q -p factseal-xtask 2>/dev/null || true
@@ -29,7 +29,7 @@ run web-test    node --test web/web.test.mjs
 run pure-shell  node web/pure_shell_check.mjs
 run check-arch  bash scripts/check_arch.sh
 run storage-parity bash scripts/storage_parity.sh
-run proof-honesty python3 scripts/proof_check.py
+run proof-honesty $XT proof-check
 
 ALLPASS=$([ "$fail" -eq 0 ] && echo true || echo false)
 {

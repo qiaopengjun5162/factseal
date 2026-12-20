@@ -26,15 +26,15 @@ kani-force:
 
 # 反注水门禁：承诺 <-> 证据 <-> 源码 三方核对（借鉴 percolator-antt slop_check）
 proof-honesty:
-	python3 scripts/proof_check.py
+	cargo run -q -p factseal-xtask -- proof-check
 
 # 反注水门禁自测：7 个变异体必须全部被拦住
 proof-selftest:
-	python3 scripts/proof_check.py --selftest
+	cargo run -q -p factseal-xtask -- proof-check --selftest
 
 # 由台账重新生成 README 证明状态块
 proof-status:
-	python3 scripts/proof_check.py --write-readme
+	cargo run -q -p factseal-xtask -- proof-check --write-readme
 
 # Lean：编译独立规格 + 生成穷举对账表
 lean-build:

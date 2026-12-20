@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 形式化一键门禁（12.8 / R-SVMA-3）：无洞(sorry/admit)、无未登记公理、证据反注水、Lean 编译。
 # fail-closed：任一步失败即非零退出（CI 红）。--selftest：注入一条 sorry，证明门禁能红。
-# 注：已移植的工具走 Rust factseal-xtask；proof_check/axiom_audit 仍为 Python（待移植）。
+# 注：已移植的工具走 Rust factseal-xtask（本脚本全部步骤已切 Rust，不再依赖 Python）。
 set -u
 cd "$(dirname "$0")/.." || exit 2
 cargo build -q -p factseal-xtask 2>/dev/null || true
@@ -52,10 +52,10 @@ fi
 
 echo "== [1/16] Lean 无 sorry/admit + axiom 白名单 =="
 light_check || fail=1
-echo "== [2/16] 证据反注水 proof_check =="
-python3 scripts/proof_check.py || fail=1
+echo "== [2/16] 证据反注水 proof-check =="
+$XT proof-check || fail=1
 echo "== [3/16] 证据门禁自测（变异体必红） =="
-python3 scripts/proof_check.py --selftest || fail=1
+$XT proof-check --selftest || fail=1
 echo "== [4/16] Lean 编译 =="
 if command -v lake >/dev/null 2>&1; then
   (cd lean && lake build) || fail=1
