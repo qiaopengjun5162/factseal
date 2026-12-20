@@ -6,7 +6,7 @@ info:
 servers:
   - url: http://127.0.0.1:8099
 paths:
-  /health:
+  /healthz:
     get:
       summary: 健康检查
       responses:

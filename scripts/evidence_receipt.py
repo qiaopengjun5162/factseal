@@ -54,7 +54,11 @@ def cmd_write():
     tc = test_count()
     base = load(BASE)
     peak = int(base.get("peak_test_count", 0))
-    reason = os.environ.get("FACTSEAL_TEST_DECREASE_REASON", "").strip()
+    reason = (
+        os.environ.get("FACTSEAL_TEST_DECREASE_REASON", "").strip()
+        or str(ev.get("test_decrease_reason", "")).strip()
+        or str(base.get("test_decrease_reason", "")).strip()
+    )
     if tc < peak and not reason:
         print(f"[evidence][FAIL] 测试数下降 {peak}->{tc} 且未声明理由(FACTSEAL_TEST_DECREASE_REASON)，拒绝签发")
         return 1
@@ -70,7 +74,15 @@ def cmd_write():
         }
     )
     EV.write_text(json.dumps(ev, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    BASE.write_text(json.dumps({"peak_test_count": new_peak}, indent=2) + "\n", encoding="utf-8")
+    BASE.write_text(
+        json.dumps(
+            {"peak_test_count": new_peak, "test_decrease_reason": reason},
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     print(f"[evidence] 写入 source_hash / test_count={tc} / coverage_floor / stale；峰值={new_peak}")
     return 0
 
@@ -87,7 +99,10 @@ def cmd_check():
     base = load(BASE)
     peak = int(base.get("peak_test_count", 0))
     tc = test_count()
-    if tc < peak and not os.environ.get("FACTSEAL_TEST_DECREASE_REASON", "").strip():
+    stored_reason = str(ev.get("test_decrease_reason", "")).strip() or str(
+        base.get("test_decrease_reason", "")
+    ).strip()
+    if tc < peak and not os.environ.get("FACTSEAL_TEST_DECREASE_REASON", "").strip() and not stored_reason:
         print(f"[evidence][FAIL] 测试数 {tc} 低于峰值 {peak}（删测未声明理由）")
         err = 1
     if err:

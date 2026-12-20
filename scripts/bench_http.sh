@@ -5,12 +5,13 @@ cd "$(dirname "$0")/.." || exit 2
 cargo build -q --offline -p factseal-service --bin factseal-server 2>/dev/null || true
 DB=/tmp/factseal_bench.db; ADDR=127.0.0.1:8098; N=${1:-200}
 pkill -f factseal-server 2>/dev/null; sleep 0.3
-FACTSEAL_STORAGE=sqlite FACTSEAL_DB=$DB FACTSEAL_ADDR=$ADDR ./target/debug/factseal-server >/tmp/fsrvb.log 2>&1 &
+FACTSEAL_STORAGE=sqlite FACTSEAL_DB=$DB FACTSEAL_ADDR=$ADDR FACTSEAL_AUTH_MODE=header ./target/debug/factseal-server >/tmp/fsrvb.log 2>&1 &
 SRV=$!
 sleep 1
 : > /tmp/factseal_times.txt
 for _ in $(seq 1 "$N"); do
   curl -sS -o /dev/null -w '%{time_total}\n' -X POST "http://$ADDR/decide" -H 'content-type: application/json' \
+    -H 'x-tenant: default' -H 'x-user: alice' \
     -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}' >> /tmp/factseal_times.txt 2>/dev/null
 done
 kill "$SRV" 2>/dev/null

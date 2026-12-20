@@ -1,0 +1,55 @@
+# 运维手册（Operations / Runbook）
+
+> 面向值班/运维：日常启停、变更、回滚、备份、监控、故障演练。变更安全链见 `ops-change-safety`。
+
+## 1. 日常启停
+```bash
+scripts/init.sh     # 幂等初始化数据目录 + 打印配置摘要
+scripts/start.sh    # 后台启动(写 PID)；已运行则幂等返回
+scripts/stop.sh     # SIGTERM 优雅关闭 → 超时 SIGKILL → 端口兜底
+```
+健康：`GET /healthz`（存活）、`/readyz`（就绪）、`/metrics`（Prometheus）。
+
+## 2. 变更（fail-closed 安全链）
+1. 改 `deploy/manifest.local.json`（reviewed-commit/artifact/health/backup/rollback）。
+2. `scripts/preflight.sh` 校验 `manifest.commit==HEAD`（准入）。
+3. `scripts/dry_run.sh` DRY 彩排（生产零变更）。
+4. `scripts/release.sh` 发布 → **读回校验**（`/readyz` + 审计链 `verify`）。
+5. 失败：`scripts/rollback.sh` 恢复最近备份。
+
+## 3. 备份 / 回滚
+```bash
+scripts/upgrade.sh    # 备份当前二进制 → 停止 → 重建 → 启动（失败保持停机）
+scripts/rollback.sh   # 恢复最近备份 → 停止 → 替换 → 启动
+```
+备份目录：`$FACTSEAL_BACKUP_DIR`（默认 `.backups/`）。数据库按部署（SQLite 文件 / PostgreSQL 备份策略）另行备份。
+
+## 4. 监控与告警
+```bash
+scripts/monitor.sh    # 只读观测
+scripts/canary.sh     # 金丝雀/灰度观察
+curl -s localhost:8099/metrics   # requests / verdict 分布 / circuit_open / storage_failures
+```
+
+## 5. 故障演练
+```bash
+scripts/fault_drill.sh   # 演练故障注入/恢复（验证 fail-closed 与回滚）
+```
+
+## 6. 日志与审计
+- 请求日志：stdout（trace/tenant/method/path/status/verdict/latency）。
+- 审计链：追加式，防篡改；`/audit` 或 `factseal demo`/`verify` 校验。留存 ≥6 个月（等保）。
+- `auth_failure` 记录不含 secret。
+
+## 7. 安全与合规
+- 生产：`credential` 模式 + TLS 反代（nginx 443）+ `/metrics` 内网。
+- 等保：见 `docs/COMPLIANCE_DENGBAO.md`（制度/应急/证书）与 `docs/DENGBAO_PRE_ASSESSMENT.md`。
+- 依赖漏洞：`cargo audit`；处置见 `docs/SECURITY_DEPENDENCIES.md`。
+
+## 8. 每日巡检 checklist
+- [ ] `/healthz` `/readyz` 200
+- [ ] `/metrics` 无异常（circuit_open、storage_failures）
+- [ ] 审计链 `verify` OK
+- [ ] 备份存在且可恢复（抽检 `rollback` 演练环境）
+- [ ] 认证书有效期（TLS）
+- [ ] `cargo audit` 无新增高危（或已在台账）

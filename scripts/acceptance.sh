@@ -10,10 +10,11 @@ step "3. wasm 完整性";  bash scripts/integrity.sh >/dev/null 2>&1 && echo ok 
 step "4. 性能(100 次 /decide)"; bash scripts/bench_http.sh 100 2>&1 | tail -1
 step "5. 服务端冒烟"
 pkill -f factseal-server 2>/dev/null; sleep 0.3
-FACTSEAL_STORAGE=sqlite FACTSEAL_DB=/tmp/acc.db FACTSEAL_ADDR=127.0.0.1:8097 ./target/debug/factseal-server >/tmp/acc_srv.log 2>&1 &
+FACTSEAL_STORAGE=sqlite FACTSEAL_DB=/tmp/acc.db FACTSEAL_ADDR=127.0.0.1:8097 FACTSEAL_AUTH_MODE=header ./target/debug/factseal-server >/tmp/acc_srv.log 2>&1 &
 sleep 1.2
-curl -fsS http://127.0.0.1:8097/health >/dev/null 2>&1 && echo "health ok" || { echo "health FAIL"; fail=$((fail+1)); }
+curl -fsS http://127.0.0.1:8097/healthz >/dev/null 2>&1 && echo "health ok" || { echo "health FAIL"; fail=$((fail+1)); }
 if curl -fsS -X POST http://127.0.0.1:8097/decide -H 'content-type: application/json' \
+   -H 'x-tenant: default' -H 'x-user: alice' \
    -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}' 2>/dev/null | grep -q '"verdict":"block"'; then
   echo "decide BLOCK ok"; else echo "decide FAIL"; fail=$((fail+1)); fi
 pkill -f factseal-server 2>/dev/null; rm -f /tmp/acc.db
