@@ -24,10 +24,16 @@ nginx 层另有 `limit_req`（20r/s 每 IP）与连接数限制，两层都需�
 
 ## 3. 备份 / 回滚
 ```bash
-scripts/upgrade.sh    # 备份当前二进制 → 停止 → 重建 → 启动（失败保持停机）
-scripts/rollback.sh   # 恢复最近备份 → 停止 → 替换 → 启动
+scripts/upgrade.sh              # 备份数据 → 备份二进制 → 停止 → 重建（含 pg）→ 启动（失败保持停机）
+scripts/upgrade.sh --backup-only # 只做数据备份（演练/发布前），不构建、不重启
+scripts/rollback.sh             # 恢复最近二进制 → 停止 → 替换 → 启动（数据默认不自动恢复）
 ```
-备份目录：`$FACTSEAL_BACKUP_DIR`（默认 `.backups/`）。数据库按部署（SQLite 文件 / PostgreSQL 备份策略）另行备份。
+备份目录：`$FACTSEAL_BACKUP_DIR`（默认 `.backups/`）。
+- **数据备份**（升级前强制）：`upgrade.sh` 自动执行 —— PostgreSQL 用 `pg_dump -Fc`（失败即中止，不升级）；
+  SQLite 用文件复制；`auto` 模式拒绝自动备份。文件名 `factseal.<TS>.{dump,db}`。
+- **数据恢复**（人工确认，防误清）：`pg_restore --clean --if-exists -d $DATABASE_URL <dump>`（先停服）；
+  SQLite 停服后 `cp <备份> $FACTSEAL_DB`。`rollback.sh` 会打印最近备份路径与命令，但**不自动清库**。
+- 备份可读性演练：`pg_restore -l <dump> | head`（不触碰生产库）。
 
 ## 4. 监控与告警
 ```bash

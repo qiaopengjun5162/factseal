@@ -31,6 +31,7 @@ else
   echo "启动失败（storage=$FACTSEAL_STORAGE），见 /tmp/factseal-server.log"
   if [ "$FACTSEAL_STORAGE" = "postgres" ]; then
     echo "提示：需本机 PostgreSQL 且库存在（createdb factseal）；本地无 PG 可显式 FACTSEAL_STORAGE=sqlite"
+    echo "提示：若刚回滚到旧二进制，可能未含 pg feature；可先 cargo build -p factseal-service --features pg --bin factseal-server"
   fi
   rm -f "$PID_FILE"
   exit 1
