@@ -839,6 +839,328 @@ fn gates_cmd(sub: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn nonempty_str(v: &Value) -> bool {
+    match v {
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Null => false,
+        _ => true,
+    }
+}
+
+/// 解析 coverage.toml（[[coverage]] gate/negative）。
+fn parse_coverage(path: &Path) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut gate = String::new();
+    let mut neg = String::new();
+    let mut in_cov = false;
+    for line in fs::read_to_string(path).unwrap_or_default().lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if l == "[[coverage]]" {
+            if in_cov {
+                out.push((gate.clone(), neg.clone()));
+            }
+            gate.clear();
+            neg.clear();
+            in_cov = true;
+            continue;
+        }
+        if let Some((k, v)) = l.split_once('=') {
+            match k.trim() {
+                "gate" => gate = toml_str(v),
+                "negative" => neg = toml_str(v),
+                _ => {}
+            }
+        }
+    }
+    if in_cov {
+        out.push((gate, neg));
+    }
+    out
+}
+
+/// 门禁 ↔ 负向样本双向对账（等价 scripts/coverage_check.py）。
+fn coverage_check() -> ExitCode {
+    let r = root();
+    let gates: Vec<String> = parse_gates(&r.join("gates.toml"))
+        .into_iter()
+        .map(|g| g.name)
+        .collect();
+    let cov = parse_coverage(&r.join("coverage.toml"));
+    let cov_map: HashMap<String, String> = cov.iter().cloned().collect();
+    let mut err = false;
+    for g in &gates {
+        match cov_map.get(g) {
+            None => {
+                println!("[coverage][FAIL] 门禁 `{g}` 未登记负向样本");
+                err = true;
+            }
+            Some(n) if n.trim().is_empty() => {
+                println!("[coverage][FAIL] 门禁 `{g}` 的 negative 为空");
+                err = true;
+            }
+            _ => {}
+        }
+    }
+    for (g, _) in &cov {
+        if !gates.contains(g) {
+            println!("[coverage][FAIL] 孤儿覆盖项 `{g}`（不在 gates.toml）");
+            err = true;
+        }
+    }
+    if err {
+        ExitCode::FAILURE
+    } else {
+        println!("[coverage][ok] {} 门禁与负向样本一一对应", gates.len());
+        ExitCode::SUCCESS
+    }
+}
+
+/// panic/溢出 PO 清单校验（等价 scripts/po_check.py）。
+fn po_check() -> ExitCode {
+    let r = root();
+    let doc: Value = fs::read_to_string(r.join("proofs/po.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let items = doc
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let req = ["id", "file", "snippet", "kind", "reason", "covered_by"];
+    let kinds = ["no-panic", "no-wrap", "overflow"];
+    let mut err = false;
+    let mut ids: Vec<String> = Vec::new();
+    for it in &items {
+        let id = it
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_string();
+        for k in req {
+            if it.get(k).map(nonempty_str).map(|b| !b).unwrap_or(true) {
+                println!("[po][FAIL] {id} 缺字段 {k}");
+                err = true;
+            }
+        }
+        let kind = it.get("kind").and_then(Value::as_str).unwrap_or("");
+        if !kinds.contains(&kind) {
+            println!("[po][FAIL] {id} kind 非法：{kind}");
+            err = true;
+        }
+        let file = it.get("file").and_then(Value::as_str).unwrap_or("");
+        let f = r.join(file);
+        if !f.exists() {
+            println!("[po][FAIL] {id} 文件不存在：{file}");
+            err = true;
+        } else if !fs::read_to_string(&f)
+            .unwrap_or_default()
+            .contains(it.get("snippet").and_then(Value::as_str).unwrap_or(""))
+        {
+            println!(
+                "[po][FAIL] {id} snippet 未在源码找到：{}",
+                it.get("snippet").and_then(Value::as_str).unwrap_or("")
+            );
+            err = true;
+        }
+        ids.push(id);
+    }
+    if ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+        println!("[po][FAIL] 存在重复 id");
+        err = true;
+    }
+    if err {
+        ExitCode::FAILURE
+    } else {
+        println!(
+            "[po][ok] {} 条 PO（no-panic/no-wrap/overflow）合法且定位到真实源码",
+            items.len()
+        );
+        ExitCode::SUCCESS
+    }
+}
+
+/// Expected Kani 校验（等价 scripts/expected_check.py）。
+fn expected_check() -> ExitCode {
+    let r = root();
+    let read_json = |p: &str| -> Value {
+        fs::read_to_string(r.join(p))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null)
+    };
+    let kani_list = read_json("crates/core/kani-list.json");
+    let mut harnesses: Vec<String> = Vec::new();
+    if let Some(o) = kani_list.get("harnesses").and_then(Value::as_object) {
+        for arr in o.values() {
+            for h in arr.as_array().into_iter().flatten() {
+                if let Some(s) = h.as_str() {
+                    harnesses.push(s.to_string());
+                }
+            }
+        }
+    }
+    let exp_doc = read_json("proofs/expected_kani.json");
+    let exp: HashMap<String, String> = exp_doc
+        .get("harnesses")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|h| {
+                    Some((
+                        h.get("name")?.as_str()?.to_string(),
+                        h.get("expected")?.as_str()?.to_string(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let pass_set: HashSet<String> = fs::read_to_string(r.join("proofs/kani_results.tsv"))
+        .map(|t| {
+            t.lines()
+                .skip(1)
+                .filter_map(|l| {
+                    let c: Vec<&str> = l.split('\t').collect();
+                    if c.len() >= 2 && c[1] == "PASS" {
+                        Some(c[0].to_string())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let gap_ids: HashSet<String> = read_json("proofs/gaps.json")
+        .get("gaps")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|g| g.get("id").and_then(Value::as_str).map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut err = false;
+    let hset: HashSet<String> = harnesses.iter().cloned().collect();
+    for h in &harnesses {
+        if !exp.contains_key(h) {
+            println!("[expected][FAIL] harness 未在 expected 声明：{h}");
+            err = true;
+        }
+    }
+    for h in exp.keys() {
+        if !hset.contains(h) {
+            println!("[expected][FAIL] expected 含未知 harness：{h}");
+            err = true;
+        }
+    }
+    for h in &harnesses {
+        match exp.get(h).map(String::as_str) {
+            Some("PASS") => {
+                if !pass_set.contains(h) {
+                    println!(
+                        "[expected][FAIL] {h} 期望 PASS 但无 PASS 记录（UNVERIFIED 视为不通过）"
+                    );
+                    err = true;
+                }
+            }
+            Some("INTRACTABLE") => {
+                if !gap_ids.contains(h) {
+                    println!("[expected][FAIL] {h} 标 INTRACTABLE 但未在 gaps 登记");
+                    err = true;
+                }
+            }
+            other => {
+                println!("[expected][FAIL] {h} expected 非法/缺失：{other:?}");
+                err = true;
+            }
+        }
+    }
+    if err {
+        ExitCode::FAILURE
+    } else {
+        println!(
+            "[expected][ok] {} harness 期望与实际一致（PASS 有记录 / INTRACTABLE 已登记）",
+            harnesses.len()
+        );
+        ExitCode::SUCCESS
+    }
+}
+
+/// gaps 机读登记校验（等价 scripts/gaps_check.py）。
+fn gaps_check() -> ExitCode {
+    let r = root();
+    let gaps_path = r.join("proofs/gaps.json");
+    if !gaps_path.exists() {
+        println!("[gaps][FAIL] 缺 proofs/gaps.json");
+        return ExitCode::FAILURE;
+    }
+    let data: Value = fs::read_to_string(&gaps_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let gaps = data
+        .get("gaps")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let req = ["id", "area", "reason", "impact", "owner", "fallback"];
+    let mut err = false;
+    let mut ids: Vec<String> = Vec::new();
+    for g in &gaps {
+        let id = g
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_string();
+        for k in req {
+            if g.get(k).map(nonempty_str).map(|b| !b).unwrap_or(true) {
+                println!("[gaps][FAIL] 条目缺字段 {k}: {id}");
+                err = true;
+            }
+        }
+        ids.push(id);
+    }
+    if ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+        println!("[gaps][FAIL] 存在重复 id");
+        err = true;
+    }
+    let intractable: HashSet<String> = {
+        let exp = r.join("proofs/expected_kani.json");
+        let v: Value = fs::read_to_string(&exp)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        v.get("harnesses")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter(|h| h.get("expected").and_then(Value::as_str) == Some("INTRACTABLE"))
+                    .filter_map(|h| h.get("name").and_then(Value::as_str).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let idset: HashSet<String> = ids.iter().cloned().collect();
+    let mut missing: Vec<&String> = intractable.iter().filter(|n| !idset.contains(*n)).collect();
+    missing.sort();
+    if !missing.is_empty() {
+        println!("[gaps][FAIL] INTRACTABLE 未在 gaps 登记：{missing:?}");
+        err = true;
+    }
+    if err {
+        ExitCode::FAILURE
+    } else {
+        println!(
+            "[gaps][ok] {} 条 gap 登记合法（字段齐全、id 唯一）",
+            gaps.len()
+        );
+        ExitCode::SUCCESS
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -849,6 +1171,10 @@ fn main() -> ExitCode {
         Some("blast-radius") => blast_radius(),
         Some("provenance") => provenance_cmd(&args[2..]),
         Some("gates") => gates_cmd(&args[2..]),
+        Some("coverage-check") => coverage_check(),
+        Some("po-check") => po_check(),
+        Some("expected-check") => expected_check(),
+        Some("gaps-check") => gaps_check(),
         _ => {
             eprintln!(
                 "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"
