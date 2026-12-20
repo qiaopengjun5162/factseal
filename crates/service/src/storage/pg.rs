@@ -198,20 +198,22 @@ impl Storage for PgStore {
 
     async fn put_workflow_run(&self, run: &WorkflowRunRow) -> Result<(), StoreError> {
         sqlx::query(
-            "INSERT INTO workflow_run(tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,anchor_len,anchor_head,created_at)
-             VALUES($1,$2,$3,$4,$5,$6,$7,now()::text)
+            "INSERT INTO workflow_run(tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,steps_fingerprint,anchor_len,anchor_head,created_at)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()::text)
              ON CONFLICT (tenant, workflow_run_id) DO UPDATE SET
-                overall_verdict = EXCLUDED.overall_verdict,
-                receipt_json    = EXCLUDED.receipt_json,
-                workflow_seal   = EXCLUDED.workflow_seal,
-                anchor_len      = EXCLUDED.anchor_len,
-                anchor_head     = EXCLUDED.anchor_head",
+                overall_verdict   = EXCLUDED.overall_verdict,
+                receipt_json      = EXCLUDED.receipt_json,
+                workflow_seal     = EXCLUDED.workflow_seal,
+                steps_fingerprint = EXCLUDED.steps_fingerprint,
+                anchor_len        = EXCLUDED.anchor_len,
+                anchor_head       = EXCLUDED.anchor_head",
         )
         .bind(&run.tenant)
         .bind(&run.workflow_run_id)
         .bind(&run.overall_verdict)
         .bind(&run.receipt_json)
         .bind(&run.workflow_seal)
+        .bind(&run.steps_fingerprint)
         .bind(run.anchor_len as i64)
         .bind(&run.anchor_head)
         .execute(&self.pool)
@@ -224,8 +226,8 @@ impl Storage for PgStore {
         tenant: &str,
         id: &str,
     ) -> Result<Option<WorkflowRunRow>, StoreError> {
-        let row: Option<(String, String, String, String, String, i64, String, String)> = sqlx::query_as(
-            "SELECT tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,anchor_len,anchor_head,created_at
+        let row: Option<(String, String, String, String, String, String, i64, String, String)> = sqlx::query_as(
+            "SELECT tenant,workflow_run_id,overall_verdict,receipt_json,workflow_seal,steps_fingerprint,anchor_len,anchor_head,created_at
              FROM workflow_run WHERE tenant = $1 AND workflow_run_id = $2",
         )
         .bind(tenant)
@@ -239,6 +241,7 @@ impl Storage for PgStore {
                 overall_verdict,
                 receipt_json,
                 workflow_seal,
+                steps_fingerprint,
                 anchor_len,
                 anchor_head,
                 created_at,
@@ -248,6 +251,7 @@ impl Storage for PgStore {
                 overall_verdict,
                 receipt_json,
                 workflow_seal,
+                steps_fingerprint,
                 anchor_len: u32_of(anchor_len)?,
                 anchor_head,
                 created_at,

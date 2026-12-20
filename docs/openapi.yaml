@@ -31,6 +31,35 @@ paths:
               schema: { $ref: "#/components/schemas/DecideResp" }
         "500":
           description: 内部错误（审计落库失败等）
+  /workflow/check:
+    post:
+      summary: 多步工作流逐步判定 + 聚合收据（run_id 与 steps 指纹绑定）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowReq" }
+      responses:
+        "200":
+          description: 工作流结论（首次或同 steps 幂等命中）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowResp" }
+        "409":
+          description: 同一 run_id 被不同 steps 复用（拒绝返回旧结论）
+  /workflow/{run_id}:
+    get:
+      summary: 取已存工作流整体结论（跨租户 404）
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: 已存结论
+        "404":
+          description: 未找到（或跨租户）
   /audit:
     get:
       summary: 审计链与锚点
@@ -74,3 +103,38 @@ components:
               seq: { type: integer }
               seal: { type: string }
               action: { type: string }
+    WorkflowStep:
+      type: object
+      required: [label, op_type, amount_cents, contains_pii]
+      properties:
+        label: { type: string, example: 退款 }
+        op_type: { type: string, example: refund }
+        amount_cents: { type: integer, format: int64, example: 5000 }
+        contains_pii: { type: boolean, example: false }
+    WorkflowReq:
+      type: object
+      required: [steps]
+      properties:
+        run_id:
+          type: string
+          description: 可省略；省略时由 steps 指纹生成。复用但 steps 不同 → 409。
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/WorkflowStep" }
+    WorkflowResp:
+      type: object
+      properties:
+        run_id: { type: string }
+        verdict: { type: string, enum: [allow, block, review] }
+        overall_seal: { type: string }
+        receipt: { type: string }
+        stored: { type: boolean, description: true 表示幂等命中 }
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              seq: { type: integer }
+              label: { type: string }
+              verdict: { type: string }
+              seal: { type: string }

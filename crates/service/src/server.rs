@@ -38,6 +38,8 @@ pub enum ApiError {
     Unauthorized,
     Forbidden,
     BadRequest,
+    /// run_id 复用但 steps 不同（幂等键冲突）：409，绝不返回旧结论。
+    Conflict,
     NotFound,
     TooManyRequests,
     Unavailable,
@@ -51,6 +53,7 @@ impl ApiError {
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
             ApiError::Forbidden => StatusCode::FORBIDDEN,
             ApiError::BadRequest => StatusCode::BAD_REQUEST,
+            ApiError::Conflict => StatusCode::CONFLICT,
             ApiError::NotFound => StatusCode::NOT_FOUND,
             ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
@@ -560,6 +563,21 @@ pub async fn rollback(
     Ok(Json(view_of(ver, &p)))
 }
 
+/// steps 指纹（sha256 hex）：幂等键 run_id 必须与 steps 绑定，防止「换 steps 复用旧 run_id」绕过。
+fn steps_fingerprint(steps: &[WorkflowStepReq]) -> String {
+    let joined = steps
+        .iter()
+        .map(|x| {
+            format!(
+                "{}|{}|{}|{}",
+                x.label, x.op_type, x.amount_cents, x.contains_pii
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("#");
+    seal(joined.as_bytes()).0
+}
+
 pub async fn workflow_check(
     State(st): State<AppState>,
     headers: HeaderMap,
@@ -586,23 +604,10 @@ pub async fn workflow_check(
             contains_pii: x.contains_pii,
         })
         .collect();
+    let fp = steps_fingerprint(&body.steps);
     let run_id = match body.run_id.clone() {
         Some(id) if !id.trim().is_empty() => id,
-        _ => {
-            let joined = body
-                .steps
-                .iter()
-                .map(|x| {
-                    format!(
-                        "{}|{}|{}|{}",
-                        x.label, x.op_type, x.amount_cents, x.contains_pii
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("#");
-            let h = seal(joined.as_bytes()).0;
-            format!("wf-{}", &h[..16])
-        }
+        _ => format!("wf-{}", &fp[..16]),
     };
     // 幂等（22.5）：同 (tenant, run_id) 已存结论则直接返回，不重复追加。
     if let Some(row) = st
@@ -611,6 +616,10 @@ pub async fn workflow_check(
         .await
         .map_err(ApiError::from)?
     {
+        // 幂等必须与 steps 绑定：同一 run_id 换 steps 一律 409（fail-closed）。
+        if row.steps_fingerprint != fp {
+            return Err(ApiError::Conflict);
+        }
         return Ok(Json(serde_json::json!({
             "run_id": run_id, "verdict": row.overall_verdict, "overall_seal": row.workflow_seal,
             "receipt": row.receipt_json, "stored": true,
@@ -651,6 +660,7 @@ pub async fn workflow_check(
         overall_verdict: res.verdict.tag().to_string(),
         receipt_json: res.receipt.clone(),
         workflow_seal: res.overall_seal.clone(),
+        steps_fingerprint: fp.clone(),
         anchor_len,
         anchor_head,
         created_at: String::new(),
@@ -1109,6 +1119,47 @@ mod tests {
         assert_eq!(r.0["steps"][2]["verdict"], "SKIPPED");
         let store = AuditStore::open(&db).unwrap();
         assert_eq!(store.all_by_tenant("default").unwrap().len(), 2);
+        let _ = std::fs::remove_file(db);
+    }
+
+    #[tokio::test]
+    async fn workflow_run_id_reuse_with_different_steps_conflicts() {
+        let db = temp_db();
+        let st = state(&db);
+        let step = |amount: i64| WorkflowStepReq {
+            label: "退款".into(),
+            op_type: "refund".into(),
+            amount_cents: amount,
+            contains_pii: false,
+        };
+        let first = WorkflowReq {
+            run_id: Some("client-fixed".into()),
+            steps: vec![step(1000)],
+        };
+        let r = workflow_check(State(st.clone()), headers("alice"), Json(first))
+            .await
+            .unwrap();
+        assert_eq!(r.0["verdict"], "allow");
+
+        let second = WorkflowReq {
+            run_id: Some("client-fixed".into()),
+            steps: vec![step(5_000_000)],
+        };
+        let r = workflow_check(State(st.clone()), headers("alice"), Json(second)).await;
+        assert!(
+            matches!(r, Err(ApiError::Conflict)),
+            "换 steps 复用 run_id 必须 409"
+        );
+
+        let third = WorkflowReq {
+            run_id: Some("client-fixed".into()),
+            steps: vec![step(1000)],
+        };
+        let r = workflow_check(State(st), headers("alice"), Json(third))
+            .await
+            .unwrap();
+        assert_eq!(r.0["stored"], true, "同 steps 重放应幂等命中");
+        assert_eq!(r.0["verdict"], "allow");
         let _ = std::fs::remove_file(db);
     }
 

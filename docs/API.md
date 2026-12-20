@@ -16,6 +16,7 @@
 | POST | `/decide` | 执行前判定 + 封签 + 收据 + 落审计 | 是（member） |
 | GET | `/audit` | 审计链与锚点 | 是 |
 | POST | `/workflow/check` | 多步工作流逐步判定 + 聚合收据 | 是 |
+| GET | `/workflow/{run_id}` | 取已存工作流整体结论（跨租户天然 404） | 是 |
 
 ## `/decide` 示例
 ```bash
@@ -34,3 +35,12 @@ curl -s -X POST http://127.0.0.1:8099/decide \
 ## 契约与一致性
 - 服务端判定与 CLI/MCP/Web(WASM) **同源**（同一份 `core` 编成），同一操作同封签（三端一致，见 `proofs/`）。
 - 生产务必置于 TLS 反代（nginx 443）之后；`/metrics` 限内网。
+
+## `/workflow/check` 幂等与 run_id 绑定
+
+- `run_id` 可省略：由 **steps 指纹**（label|op_type|amount|cpi 串联的 sha256）生成 `wf-<16hex>`。
+- 幂等键为 `(tenant, run_id)`，但**必须同时校验 steps 指纹**：
+  同一 `run_id` 换成不同 steps → **409 Conflict**（`{"error":"Conflict"}`），绝不返回旧结论；
+  steps 相同重放 → `200` 且 `stored=true`（返回首次结论与封签）。
+- 为什么：防止「先跑一次 allow，再用同 run_id 塞危险 steps 复用缓存结论」的绕过。
+- 旧库（无指纹列）升级后首次命中会按 409 处理（fail-closed），重新用新 run_id 或重跑即可。

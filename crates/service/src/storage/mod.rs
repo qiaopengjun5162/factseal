@@ -65,6 +65,8 @@ pub struct WorkflowRunRow {
     pub overall_verdict: String,
     pub receipt_json: String,
     pub workflow_seal: String,
+    /// steps 指纹（sha256 hex）：run_id 复用但 steps 不同 → 409，防缓存复用绕过。
+    pub steps_fingerprint: String,
     pub anchor_len: u32,
     pub anchor_head: String,
     pub created_at: String,
