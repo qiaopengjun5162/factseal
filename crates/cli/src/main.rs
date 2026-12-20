@@ -453,29 +453,26 @@ fn cmd_guard_cmd(args: &[String]) -> ExitCode {
     }
 }
 
-/// 按策略文件判定（声明式 policy，借鉴 avakill）。
-fn cmd_decide_policy(args: &[String]) -> ExitCode {
-    use factseal_core::gate::{decide_with_policy, OpKind, OperationRequest};
-    use factseal_core::policy::Policy;
-    let Some(path) = args.first() else {
-        eprintln!("decide-policy <policy.toml> <op> <金额元> [--pii]");
-        return ExitCode::from(2);
-    };
+/// 读取并解析策略文件（保留原错误文案/退出码）。
+fn load_policy(path: &str) -> Result<factseal_core::policy::Policy, ExitCode> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("读策略失败 {path}: {e}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
-    let policy = match Policy::parse(&text) {
-        Ok(p) => p,
+    match factseal_core::policy::Policy::parse(&text) {
+        Ok(p) => Ok(p),
         Err(e) => {
             eprintln!("策略解析失败: {e}");
-            return ExitCode::from(2);
+            Err(ExitCode::from(2))
         }
-    };
-    let rest = &args[1..];
+    }
+}
+
+/// 解析策略判定的操作参数：`<op> <金额元> [--pii]`。
+fn parse_policy_op_args(rest: &[String]) -> Result<(String, i64, bool), ExitCode> {
     let mut op_type: Option<String> = None;
     let mut yuan: i64 = 0;
     let mut pii = false;
@@ -496,21 +493,26 @@ fn cmd_decide_policy(args: &[String]) -> ExitCode {
             }
         }
     }
-    let Some(op_type) = op_type else {
-        eprintln!("缺 <op>");
-        return ExitCode::from(2);
-    };
-    let op = OperationRequest {
-        kind: OpKind::from_str(&op_type),
-        amount_cents: yuan.saturating_mul(100),
-        contains_pii: pii,
-        channel: "cli".into(),
-    };
+    match op_type {
+        Some(o) => Ok((o, yuan, pii)),
+        None => {
+            eprintln!("缺 <op>");
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
+/// 打印策略判定并给出退出码。
+fn print_policy_decision(
+    path: &str,
+    policy: &factseal_core::policy::Policy,
+    op: &factseal_core::gate::OperationRequest,
+) -> ExitCode {
     println!(
         "策略: {}（退款上限 {} 分；白名单 {:?}）",
         path, policy.refund_cap_cents, policy.allowed_ops
     );
-    match decide_with_policy(&op, &policy) {
+    match factseal_core::gate::decide_with_policy(op, policy) {
         factseal_core::gate::Decision::Allow => {
             println!("判定 ALLOW  放行");
             ExitCode::SUCCESS
@@ -524,6 +526,30 @@ fn cmd_decide_policy(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// 按策略文件判定（声明式 policy，借鉴 avakill）。
+fn cmd_decide_policy(args: &[String]) -> ExitCode {
+    use factseal_core::gate::{OpKind, OperationRequest};
+    let Some(path) = args.first() else {
+        eprintln!("decide-policy <policy.toml> <op> <金额元> [--pii]");
+        return ExitCode::from(2);
+    };
+    let policy = match load_policy(path) {
+        Ok(p) => p,
+        Err(code) => return code,
+    };
+    let (op_type, yuan, pii) = match parse_policy_op_args(&args[1..]) {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let op = OperationRequest {
+        kind: OpKind::from_str(&op_type),
+        amount_cents: yuan.saturating_mul(100),
+        contains_pii: pii,
+        channel: "cli".into(),
+    };
+    print_policy_decision(path, &policy, &op)
 }
 
 /// 跨工具数据流检测（借鉴 invariant）。
