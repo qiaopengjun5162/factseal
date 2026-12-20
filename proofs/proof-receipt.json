@@ -1,100 +1,237 @@
 {
-  "policy_version": "1",
-  "source_hash": "7130f8d5460a4825bdcae877546d1c710573d00a168ebdd0c7215cebeded92fe",
-  "rule_set_hash": "c6e288f39e5b251eafa18cfa492b518965f262e3bffdca956fed4dfb1c45adb9",
+  "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale",
   "manifest_hash": "652bba3813ac1c4f93637d45a8ff6935951897883e4659de569f81a8cd9f07a5",
-  "proof_tool_version": {
-    "lean": "leanprover/lean4:v4.27.0",
-    "kani": "0.68.0"
-  },
+  "policy_version": "1",
+  "promise_strength": [
+    {
+      "direction": "both",
+      "id": "P1",
+      "strength": "model"
+    },
+    {
+      "direction": "forward",
+      "id": "P2",
+      "strength": "model"
+    },
+    {
+      "direction": "both",
+      "id": "P3",
+      "strength": "model"
+    },
+    {
+      "direction": "forward",
+      "id": "P4",
+      "strength": "model"
+    },
+    {
+      "direction": "forward",
+      "id": "P5",
+      "strength": "model"
+    },
+    {
+      "direction": "forward",
+      "id": "P6",
+      "strength": "model"
+    },
+    {
+      "direction": "forward",
+      "id": "P7",
+      "strength": "model"
+    },
+    {
+      "direction": "both",
+      "id": "P8",
+      "strength": "model"
+    },
+    {
+      "direction": "both",
+      "id": "P9",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P10",
+      "strength": "model"
+    },
+    {
+      "direction": "both",
+      "id": "P11",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P12",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P13",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P14",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P15",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P16",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P17",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P18",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P19",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P20",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P21",
+      "strength": "heuristic"
+    },
+    {
+      "direction": "both",
+      "id": "P22",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P23",
+      "strength": "tested"
+    },
+    {
+      "direction": "both",
+      "id": "P24",
+      "strength": "model"
+    },
+    {
+      "direction": "both",
+      "id": "P25",
+      "strength": "model"
+    },
+    {
+      "direction": "both",
+      "id": "P26",
+      "strength": "model"
+    },
+    {
+      "direction": "both",
+      "id": "P27",
+      "strength": "model"
+    }
+  ],
   "proof_chain": [
     {
-      "layer": "L0",
-      "name": "独立规格（Lean）",
+      "axioms": [],
       "covered_by": [
         "lean/GateSpec.lean",
         "lean/Parity.lean"
       ],
+      "layer": "L0",
+      "name": "独立规格（Lean）",
+      "per": "per_proof",
       "quantification": {
-        "scope": "forall_inputs",
-        "detail": "规则逻辑对任意输入成立（Lean 定理 + 穷举对账佐证）"
-      },
-      "axioms": [],
-      "per": "per_proof"
+        "detail": "规则逻辑对任意输入成立（Lean 定理 + 穷举对账佐证）",
+        "scope": "forall_inputs"
+      }
     },
     {
-      "layer": "L1",
-      "name": "穷举对账（Spec ↔ 实现 判定一致）",
+      "axioms": [],
       "covered_by": [
         "lean/parity_table.csv",
         "scripts/e2e_parity.js"
       ],
+      "layer": "L1",
+      "name": "穷举对账（Spec ↔ 实现 判定一致）",
+      "per": "per_build",
       "quantification": {
-        "scope": "exhaustive_domain",
-        "detail": "decision_kind × op_type × 阈值边界 全组合逐点对账"
-      },
-      "axioms": [],
-      "per": "per_build"
+        "detail": "decision_kind × op_type × 阈值边界 全组合逐点对账",
+        "scope": "exhaustive_domain"
+      }
     },
     {
-      "layer": "L2",
-      "name": "决策内核 core::decide",
+      "axioms": [],
       "covered_by": [
         "crates/core",
         "crates/core/kani-list.json",
         "crates/core/tests/proofs_gate.rs"
       ],
+      "layer": "L2",
+      "name": "决策内核 core::decide",
+      "per": "per_build",
       "quantification": {
-        "scope": "bounded_model",
-        "detail": "Kani 有界模型检查（12 harness），非全称"
-      },
-      "axioms": [],
-      "per": "per_build"
+        "detail": "Kani 有界模型检查（12 harness），非全称",
+        "scope": "bounded_model"
+      }
     },
     {
-      "layer": "L3",
-      "name": "门面 canonical_op / 封签",
+      "axioms": [],
       "covered_by": [
         "crates/core",
         "crates/evidence"
       ],
+      "layer": "L3",
+      "name": "门面 canonical_op / 封签",
+      "per": "per_call",
       "quantification": {
-        "scope": "forall_inputs",
-        "detail": "canonical 序列化与 SHA-256 封签确定性、版本化"
-      },
-      "axioms": [],
-      "per": "per_call"
+        "detail": "canonical 序列化与 SHA-256 封签确定性、版本化",
+        "scope": "forall_inputs"
+      }
     },
     {
-      "layer": "L4",
-      "name": "三端一致（CLI / MCP / Web-WASM / HTTP）",
+      "axioms": [],
       "covered_by": [
         "scripts/e2e_parity.js",
         "crates/cli/tests/golden_decisions.rs",
         "web/web.test.mjs"
       ],
+      "layer": "L4",
+      "name": "三端一致（CLI / MCP / Web-WASM / HTTP）",
+      "per": "per_build",
       "quantification": {
-        "scope": "sampled",
-        "detail": "golden 样例集 + 三端判定/封签逐字节比对（样例，非全称）"
-      },
-      "axioms": [],
-      "per": "per_build"
+        "detail": "golden 样例集 + 三端判定/封签逐字节比对（样例，非全称）",
+        "scope": "sampled"
+      }
     },
     {
-      "layer": "L5",
-      "name": "服务层（HTTP / PG / SQLite）",
+      "axioms": [],
       "covered_by": [
         "scripts/storage_parity.sh",
         "crates/service/tests/pg_it.rs"
       ],
+      "layer": "L5",
+      "name": "服务层（HTTP / PG / SQLite）",
+      "per": "per_call",
       "quantification": {
-        "scope": "sampled",
-        "detail": "双后端对账 + 端点零退步（样例）"
-      },
-      "axioms": [],
-      "per": "per_call"
+        "detail": "双后端对账 + 端点零退步（样例）",
+        "scope": "sampled"
+      }
     }
   ],
+  "proof_tool_version": {
+    "kani": "0.68.0",
+    "lean": "leanprover/lean4:v4.27.0"
+  },
+  "rule_set_hash": "c6e288f39e5b251eafa18cfa492b518965f262e3bffdca956fed4dfb1c45adb9",
   "simplifications": [
     "单指令事务模型（one instruction per transaction）",
     "PDA 派生(SHA-256) 未建模（PDA 以 CPI 签名列表代替）",
@@ -104,142 +241,5 @@
     "L4/L5 为 golden/样例级验证，非穷举全称",
     "SHA-256 实现与 DB 引擎语义作为 trusted base"
   ],
-  "promise_strength": [
-    {
-      "id": "P1",
-      "strength": "model",
-      "direction": "both"
-    },
-    {
-      "id": "P2",
-      "strength": "model",
-      "direction": "forward"
-    },
-    {
-      "id": "P3",
-      "strength": "model",
-      "direction": "both"
-    },
-    {
-      "id": "P4",
-      "strength": "model",
-      "direction": "forward"
-    },
-    {
-      "id": "P5",
-      "strength": "model",
-      "direction": "forward"
-    },
-    {
-      "id": "P6",
-      "strength": "model",
-      "direction": "forward"
-    },
-    {
-      "id": "P7",
-      "strength": "model",
-      "direction": "forward"
-    },
-    {
-      "id": "P8",
-      "strength": "model",
-      "direction": "both"
-    },
-    {
-      "id": "P9",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P10",
-      "strength": "model",
-      "direction": "both"
-    },
-    {
-      "id": "P11",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P12",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P13",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P14",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P15",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P16",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P17",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P18",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P19",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P20",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P21",
-      "strength": "heuristic",
-      "direction": "both"
-    },
-    {
-      "id": "P22",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P23",
-      "strength": "tested",
-      "direction": "both"
-    },
-    {
-      "id": "P24",
-      "strength": "model",
-      "direction": "both"
-    },
-    {
-      "id": "P25",
-      "strength": "model",
-      "direction": "both"
-    },
-    {
-      "id": "P26",
-      "strength": "model",
-      "direction": "both"
-    },
-    {
-      "id": "P27",
-      "strength": "model",
-      "direction": "both"
-    }
-  ],
-  "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale"
+  "source_hash": "7130f8d5460a4825bdcae877546d1c710573d00a168ebdd0c7215cebeded92fe"
 }

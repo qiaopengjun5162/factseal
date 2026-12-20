@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # 改状态运维操作前的 preflight 安全闸（17.5 / R-PCLI-2）。四类操作：migrate|upgrade|release|rollback。
 # 六闸，任一失败或「无法判定」→ 中止（fail-closed，绝不默认放行）。
+# 注：已移植的 manifest/provenance/proof_receipt 校验走 Rust factseal-xtask。
 set -u
 cd "$(dirname "$0")/.." || exit 2
+cargo build -q -p factseal-xtask 2>/dev/null || true
+XT=./target/debug/factseal-xtask
 
 if [ "${1:-}" = "--selftest" ]; then
   TMP="$(mktemp)"
@@ -27,16 +30,16 @@ fail=0
 say() { echo "== $* =="; }
 
 say "1/6 manifest 结构"
-python3 scripts/deploy_manifest.py --check || fail=1
+$XT deploy-manifest --check || fail=1
 
 say "2/6 reviewed-commit 部署准入（manifest.commit==HEAD）"
-python3 scripts/deploy_manifest.py --reviewed || fail=1
+$XT deploy-manifest --reviewed || fail=1
 
 say "3/6 构建来源 provenance（产物↔provenance↔receipt）"
-python3 scripts/provenance.py verify || fail=1
+$XT provenance verify || fail=1
 
 say "4/6 证明收据新鲜度"
-python3 scripts/proof_receipt.py verify || fail=1
+$XT proof-receipt verify || fail=1
 
 say "5/6 备份目录可写"
 B="${FACTSEAL_BACKUP_DIR:-.backups}"
