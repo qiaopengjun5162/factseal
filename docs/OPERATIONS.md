@@ -10,6 +10,10 @@ scripts/stop.sh     # SIGTERM 优雅关闭 → 超时 SIGKILL → 端口兜底
 ```
 健康：`GET /healthz`（存活）、`/readyz`（就绪）、`/metrics`（Prometheus）。
 
+入口治理：每进程固定窗口限流默认 **1000 请求/秒**，超限 429（fail-closed，不做判定）。
+容量压测或高吞吐部署用 `FACTSEAL_RATE_LIMIT_PER_SEC=<n>` 显式提升（非法/0 回落默认）；
+nginx 层另有 `limit_req`（20r/s 每 IP）与连接数限制，两层都需按容量调整。
+
 ## 2. 变更（fail-closed 安全链）
 1. 改 `deploy/manifest.local.json`（reviewed-commit/artifact/health/backup/rollback）。
 2. `scripts/preflight.sh` 校验 `manifest.commit==HEAD`（准入）。

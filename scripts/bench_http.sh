@@ -2,10 +2,10 @@
 # P5: /decide 端到端时延基准（P50/P99）。本地起服务 -> 打点 -> 统计。
 set -u
 cd "$(dirname "$0")/.." || exit 2
-cargo build -q --offline -p factseal-service --bin factseal-server 2>/dev/null || true
+cargo build -q --release --offline -p factseal-service --bin factseal-server 2>/dev/null || true
 DB=/tmp/factseal_bench.db; ADDR=127.0.0.1:8098; N=${1:-200}
-pkill -f factseal-server 2>/dev/null; sleep 0.3
-FACTSEAL_STORAGE=sqlite FACTSEAL_DB=$DB FACTSEAL_ADDR=$ADDR FACTSEAL_AUTH_MODE=header ./target/debug/factseal-server >/tmp/fsrvb.log 2>&1 &
+pkill -x factseal-server 2>/dev/null; sleep 0.3
+FACTSEAL_STORAGE=sqlite FACTSEAL_DB=$DB FACTSEAL_ADDR=$ADDR FACTSEAL_AUTH_MODE=header ./target/release/factseal-server >/tmp/fsrvb.log 2>&1 &
 SRV=$!
 sleep 1
 : > /tmp/factseal_times.txt

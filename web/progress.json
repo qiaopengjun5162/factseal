@@ -172,7 +172,7 @@
     }
   ],
   "release": {
-    "done": 8,
+    "done": 10,
     "items": [
       {
         "done": true,
@@ -207,12 +207,16 @@
         "name": "工具全 Rust 化（20/20：`scripts/*.py` 归零、脚本内联 Python 归零；正负例逐项对拍一致）"
       },
       {
-        "done": false,
-        "name": "docker compose up + `nginx -t` + TLS 端到端实测（当前仅 `compose config` 语法通过，未真起）"
+        "done": true,
+        "name": "容器端到端实测（compose + `nginx -t` + TLS：301/HSTS/HTTP2、探针免凭据、伪造头剥离、Bearer 判定；SQLite/PG 双后端）"
+      },
+      {
+        "done": true,
+        "name": "并发/QPS 压测（release，c=1/8/32/64，约 2.0–2.4k RPS；10k 链读回校验 29–33ms；实测入 `docs/PERFORMANCE.md`）"
       },
       {
         "done": false,
-        "name": "并发/QPS 压测 + 百万级审计链性能（实测入 `docs/PERFORMANCE.md`）"
+        "name": "百万级审计链性能（当前实测 1 万条，百万级未测；需批量导入路径与专门压测）"
       },
       {
         "done": false,
@@ -243,8 +247,8 @@
         "name": "第三方等保测评（授权范围）复测通过"
       }
     ],
-    "pct": 47.1,
-    "total": 17
+    "pct": 55.6,
+    "total": 18
   },
   "released": false,
   "tasks": {
@@ -252,5 +256,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 14:15"
+  "updated_at": "2026-12-20 14:37"
 }

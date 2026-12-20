@@ -15,8 +15,13 @@ services:
       FACTSEAL_DB: /data/factseal.db
       FACTSEAL_ADDR: 0.0.0.0:8099
       DATABASE_URL: ${DATABASE_URL:-}
+      # 默认 credential（fail-closed，缺凭据即启动失败）；本地可 FACTSEAL_AUTH_MODE=header 覆盖。
+      FACTSEAL_AUTH_MODE: ${FACTSEAL_AUTH_MODE:-credential}
+      FACTSEAL_CREDENTIALS: /etc/factseal/credentials.json
     volumes:
       - sqlite-data:/data
+      # 生产替换为真实凭据文件（只含 sha256 摘要，勿提交明文 secret）。
+      - ${FACTSEAL_CREDENTIALS_FILE:-./credentials.example.json}:/etc/factseal/credentials.json:ro
     ports:
       - "8099:8099"
     restart: unless-stopped

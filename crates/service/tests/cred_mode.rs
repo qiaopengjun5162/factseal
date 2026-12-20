@@ -32,6 +32,30 @@ async fn credential_mode_401_then_identity_ignores_spoof() {
     let app = build_router(state);
     let body = "{\"op_type\":\"refund\",\"amount_cents\":100,\"contains_pii\":false}";
 
+    // 探针端点免凭据（部署/K8s 探针无法携带 Authorization）；/metrics 仍需认证。
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/healthz")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200, "credential 模式下 /healthz 不应要求凭据");
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/metrics")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401, "credential 模式下 /metrics 仍须认证");
+
     // 无 Authorization → 401（未认证）
     let req = Request::builder()
         .method("POST")

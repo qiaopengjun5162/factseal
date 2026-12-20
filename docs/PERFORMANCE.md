@@ -1,31 +1,66 @@
 # 性能指标（Performance）
 
-> 原则：**只写实测数据**，不写愿景。数据为本地开发机实测，标注环境与方法；并发/吞吐等未测项如实标注为「待补」。
+> 原则：**只写实测数据**，不写愿景。数据为本地开发机实测，标注环境与方法；未测项如实标注为「待补」。
 
 ## 一、环境与方法
-- 硬件：macOS（Apple Silicon），本地回环 `127.0.0.1`。
-- 构建：`cargo build --release --offline`。
-- 测量工具：项目脚本 `scripts/bench_http.sh`（HTTP）、CLI 进程 spawn 计时（Python `subprocess`）。
+- 硬件：macOS（Apple Silicon），本地回环 `127.0.0.1`，无其他重负载任务。
+- 构建：**release**（`cargo build --release`；两个基准脚本内部即按 release 构建 server）。
+- 工具：
+  - 单发延迟：`scripts/bench_http.sh N`（curl 逐请求打点，百分位用 `awk` 计算）。
+  - 并发吞吐：`scripts/bench_load.sh N`（ApacheBench `-k` keep-alive；默认并发 1/8/32/64）。
+  - 两者均以 `FACTSEAL_AUTH_MODE=header` + 身份 `default/alice` 打真实 `/decide`（非连接拒绝）。
+  - 吞吐测试显式设 `FACTSEAL_RATE_LIMIT_PER_SEC=1000000`，否则默认 1000/s 入口限流会把压测打成 429（见 §2.3）。
 
 ## 二、实测数据（2026-12-20）
 
+### 2.1 单发端到端（HTTP `/decide`）
 | 场景 | 方法 | 结果 |
 |---|---|---|
-| HTTP `/decide` 端到端 | `scripts/bench_http.sh 100`（release server, SQLite, 身份 default/alice，**200 真实响应**） | **p50 = 1.62 ms，p99 = 2.09 ms，max = 2.54 ms** |
-| CLI `factseal decide` | 200 次进程调用（含进程启动） | 平均 **5.43 ms/次**（其中绝大部分为进程启动开销；纯判定核为微秒级） |
-| 判定内核 | 纯函数，Kani 证明 total（无 panic/无溢出） | 微秒级（无 I/O、零依赖） |
-| Web 本地判定 | Rust→WASM 在浏览器执行 | 无网络往返；与 CLI/MCP 同封签 |
+| 串行 200 次 | `scripts/bench_http.sh 200`（release, SQLite, 真实响应） | **p50 = 2.33 ms，p99 = 9.17 ms，max = 69.61 ms** |
 
-> 早期 `bench_http.sh` 因未设鉴权模式导致 server 未起，测到的是「连接拒绝」的 0.21ms 假数据；**已修复**（设 `FACTSEAL_AUTH_MODE=header` + 有效身份 `default/alice` + `/decide`），上表为修复后的真实数据。
+> 同机多次运行 p50 在 1.9–2.4 ms 波动；max 受宿主后台任务影响，属本机噪声。
+
+### 2.2 并发吞吐（release, SQLite, n=5000, keep-alive）
+| 并发 | RPS | p50 | p95 | p99 | max | 失败 |
+|---|---|---|---|---|---|---|
+| 1 | 1107.85 | 1 ms | 2 ms | 5 ms | 34 ms | 0 |
+| 8 | 2086.93 | 4 ms | 5 ms | 9 ms | 32 ms | 0 |
+| 32 | 2017.22 | 15 ms | 17 ms | 82 ms | 91 ms | 0 |
+| 64 | 2381.28 | 25 ms | 33 ms | 68 ms | 73 ms | 0 |
+
+> 吞吐约 **2.0–2.4k RPS** 封顶：审计链是追加式哈希链，SQLite 路径单锁串行 + 每次 append 落盘（durability），
+> 并发升高主要体现为排队（p50 上升），而非更大吞吐。这是安全性（链不并行）换来的确定行为。
+
+### 2.3 入口限流（默认配置，fail-closed）
+| 场景 | 方法 | 结果 |
+|---|---|---|
+| 默认 1000/s 限流 | `ab -n 2000 -c 16`（未提高限额） | **500×200 + 1500×429**（超限一律 429，不进入判定） |
+
+> 结论：默认配置下压测不会「跑得更高」，只会更快撞到 429；容量评估必须先显式提高限额，
+> 且生产要同时调 nginx `limit_req`（20r/s 每 IP）与应用层限额。
+
+### 2.4 审计链规模（10,000 条）
+| 场景 | 方法 | 结果 |
+|---|---|---|
+| 追加 1 万条 | `ab -n 10000 -c 16` → `/decide` | **2342 RPS**，p99 = 11 ms，0 失败 |
+| 读回 + 链校验 | `GET /audit`（1 万条） | **200，29–33 ms**，响应 1.2 MB，`verified=true`，`count=10000` |
+
+### 2.5 其他已实测
+- CLI `factseal decide`：200 次进程调用平均 **5.43 ms/次**（历史实测，绝大部分为进程启动开销；纯判定核为微秒级）。
+- 判定内核：纯函数、零依赖，Kani 证明 total（无 panic/无溢出）。
+- Web 本地判定：Rust→WASM 在浏览器执行，无网络往返；与 CLI/MCP 同封签。
+- PostgreSQL（本机 PG 17.12）：`scripts/pg_it.sh` 3/3；容器内 `readyz backend=postgres`，`/decide` 返回 block，`/audit` verified=true。
+- 容器 TLS（`nginx` profile，自签证书）：80→443 301、HTTP/2 + TLSv1.2/1.3、HSTS；`/healthz` `/readyz` 免凭据 200、
+  `/metrics` 与 `/decide` 无凭据 401；`Authorization: Bearer` 正常判定；伪造 `X-Tenant/X-User` 被 nginx 剥离后 401。
+
+> 早期 `bench_http.sh` 曾因未设鉴权模式导致 server 未起，测到「连接拒绝」的 0.21 ms 假数据；**已修复**。
 
 ## 三、性能设计要点
 - 判定核**零依赖纯函数**，无堆分配热点，Kani 证明无 panic/溢出 → 结论稳定、可预测。
-- 服务端：请求超时 10s、语句超时 3s、限流 + 熔断（fail-closed），保护尾延迟。
-- 审计链追加式，SQLite 单连接（本地）/ PostgreSQL 事务 + advisory lock（多实例）。
+- 服务端：请求超时 10s、语句超时 3s、入口限流（默认 1000/s，可 `FACTSEAL_RATE_LIMIT_PER_SEC` 调整）+ 熔断（fail-closed），保护尾延迟。
+- 审计链追加式：SQLite 单连接（本地）/ PostgreSQL 事务 + advisory lock（多实例）。
 
 ## 四、待补（诚实标注）
-- **并发吞吐（QPS）与 N 并发下的 P99**：尚未做并发压测（需 wrk/hey 或 k6，且需明确硬件/网络条件）。
-- **大审计链（百万级）查询/校验延迟**：未测。
-- **PostgreSQL 后端**：✅ **已实测**（`bash scripts/pg_it.sh`）——pg_it 3/3（迁移幂等/并发 20 append 无重无洞/PG-SQLite 封签逐字节一致/workflow 幂等+租户隔离）；server `readyz backend=postgres`，`/decide`≈2ms、`/audit`≈1ms（本地 PG 17.12）。
-
-> 如需，我可加 `scripts/bench_load.sh`（并发压测）并补充上表；数据须实测后填入，不预填猜测值。
+- **百万级审计链**查询/校验延迟：**未测**（当前实测上限 1 万条；百万级需批量导入路径与专门压测，不能外推）。
+- **PostgreSQL 后端并发吞吐**：只验证了功能（pg_it / 容器 readyz/decide/audit），未做 RPS 梯度压测。
+- **多实例横向扩展**：未实测（涉及 advisory lock 竞争与共享存储条件）。

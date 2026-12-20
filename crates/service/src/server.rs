@@ -139,8 +139,10 @@ fn record_failure(st: &AppState) {
 
 /// 入口治理中间件（9.2）：限流(429) + 租户/鉴权(403) 下沉到中间件链，失败一律 fail-closed。
 async fn governance_mw(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
+    // 存活/就绪探针不参与凭据认证（探针无法携带凭据）；其余端点认证先于限流。
+    let is_probe = matches!(req.uri().path(), "/healthz" | "/readyz");
     // 认证先于限流（3.5）：credential 模式先校验 Authorization，身份取自凭据并覆盖写回头。
-    if st.auth_mode == AuthMode::Credential {
+    if st.auth_mode == AuthMode::Credential && !is_probe {
         let header = req
             .headers()
             .get("authorization")
@@ -814,6 +816,16 @@ pub fn build_with_storage(storage: Arc<dyn Storage>, backend: &str) -> Result<Ro
     )
 }
 
+/// 入口限流阈值（每进程每秒）：`FACTSEAL_RATE_LIMIT_PER_SEC` 可显式提升；非法/0 回落默认 1000。
+/// 超限一律 429（fail-closed，不做判定）；容量压测需显式提高，避免把 429 误读成吞吐。
+fn rate_limit_per_sec() -> u32 {
+    std::env::var("FACTSEAL_RATE_LIMIT_PER_SEC")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(1000)
+}
+
 /// 带认证模式构造 Router（credential/header）；credential 模式为凭据主体授予 member。
 pub fn build_with_storage_auth(
     storage: Arc<dyn Storage>,
@@ -835,7 +847,7 @@ pub fn build_with_storage_auth(
         policy: Arc::new(Mutex::new(policy)),
         breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
         metrics: Arc::new(Metrics::new()),
-        limiter: Arc::new(RateLimiter::new(1000, 1)),
+        limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
         creds,
         auth_mode,
         backend: backend.to_string(),
@@ -954,7 +966,7 @@ mod tests {
             policy: Arc::new(Mutex::new(Policy::default())),
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
-            limiter: Arc::new(RateLimiter::new(1000, 1)),
+            limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
             creds: Arc::new(crate::credentials::CredentialStore::empty()),
             auth_mode: crate::credentials::AuthMode::Header,
             backend: "sqlite".into(),
@@ -1323,7 +1335,7 @@ mod tests {
             policy: Arc::new(Mutex::new(Policy::default())),
             breaker: Arc::new(Mutex::new(CircuitBreaker::new(BreakerConfig::default()))),
             metrics: Arc::new(Metrics::new()),
-            limiter: Arc::new(RateLimiter::new(1000, 1)),
+            limiter: Arc::new(RateLimiter::new(rate_limit_per_sec(), 1)),
             creds: Arc::new(crate::credentials::CredentialStore::empty()),
             auth_mode: crate::credentials::AuthMode::Header,
             backend: "failing".into(),
