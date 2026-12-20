@@ -10,6 +10,13 @@
 | 给 AI 助手加“闸门” | `factseal integrate claude`（或 `cursor`/`codearts`）→ 客户端起 `factseal mcp` | 危险命令/敏感文件/外发在**执行前**被 block/review |
 | 要权威判定+审计+多租户 | 起 `factseal-server`（HTTP） | `/v1/decide` 判定+封签；`/v1/audit` 可回溯 |
 
+## 1.1 前置检查（30 秒，强烈建议）
+
+```bash
+just doctor
+```
+会检查 `cargo` / `node` / `web/pkg/*.wasm` / `web/integrity.json` 是否就绪；缺什么会直接给出修复命令。
+
 ## 2. 第一步：把项目跑起来（一次性）
 > 想先看端到端效果：`bash scripts/demo.sh`（CLI 判定 + 起服务 + `/v1/decide` + `/v1/audit`，自动收尾）。
 

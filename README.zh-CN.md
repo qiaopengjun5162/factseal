@@ -1,5 +1,7 @@
 # 鉴真 · 合规闸门（FactSeal Guard）
 
+> 指南：[快速开始](QUICKSTART.md) · [产品与角色](docs/PRODUCT.md) · [FAQ](docs/FAQ.md) · [隐私](docs/PRIVACY.md) · [工程经验](docs/EXPERIENCE.md)
+
 > 语言 / Languages: [English](README.md) · **简体中文**
 
 AI 执行敏感操作前，先过一道**用形式化证明过的合规/安全闸门**——违规当场拦截、合规放行、全程可复核留痕。**核心判定层零依赖**；服务层承载鉴权/持久化审计/HTTP/运维。

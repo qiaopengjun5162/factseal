@@ -3,8 +3,27 @@
 > 目标：新环境从零到「CLI 判定 + Web 演示 + 服务端判定 + 一键验收」全跑通。更完整的说明见 `README.md` / `docs/USER_GUIDE.md`。
 
 ## 0. 前置
-- Rust 1.83+ 与 `cargo`；Node 18+（仅前端测试/构建 wasm 时需要）；`python3`。
+- Rust 1.83+ 与 `cargo`；Node 18+（前端测试/构建 wasm/本地静态服务）。
 - 平台：macOS / Linux。**断网也可构建运行**（`--offline`）。
+
+## 0.1 双轨上手（先选你是哪类）
+
+先看 [`docs/PRODUCT.md`](docs/PRODUCT.md) 的角色/入口矩阵，二选一：
+
+- **技术轨（A 类：Rust/DevOps/AI 平台，约 3–5 分钟）**
+  ```bash
+  just doctor          # 前置一键检查（cargo/node/wasm/integrity）
+  cargo build --offline
+  just demo            # 看到 BLOCK / ALLOW / 审计链（首张拦截立即可见）
+  ```
+- **非技术轨（B 类：合规/业务/演示）**
+  ```bash
+  just web-serve       # 本地静态服务（web/）
+  # 浏览器打开提示地址 → 点「▶ 自动演示」→ 看到首张红色拦截卡
+  ```
+
+遇到问题：先看 [`docs/FAQ.md`](docs/FAQ.md) 与 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)；
+工程踩坑经验见 [`docs/EXPERIENCE.md`](docs/EXPERIENCE.md)；隐私与零遥测见 [`docs/PRIVACY.md`](docs/PRIVACY.md)。
 
 ## 1. 构建与测试
 ```bash

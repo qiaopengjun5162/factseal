@@ -79,8 +79,9 @@
 <div class="wrap">
   <header>
     <div class="brand"><div class="mark">鉴</div><div><h1>鉴真 · 合规闸门</h1><div class="s">AI 动手前先过闸门 · 违规当场拦 · 每次开一张能自己验的发票</div></div></div>
-    <div class="chips"><a class="chip acc" style="text-decoration:none" href="./timeline.html">活动时间线</a><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip" id="srvChip" style="cursor:pointer">服务端模式: 关</span><span class="chip">CLI = MCP = Web 同源</span></div>
+    <div class="chips"><a class="chip acc" style="text-decoration:none" href="./timeline.html">活动时间线</a><span class="chip acc" id="wasmChip">WASM · 加载中…</span><span class="chip" id="evChip">证据 · 加载中…</span><span class="chip" id="srvChip" style="cursor:pointer">服务端模式: 关</span><span class="chip">CLI = MCP = Web 同源</span><button class="chip" id="diagBtn" style="cursor:pointer">复制诊断</button></div>
   </header>
+  <pre id="diagOut" class="gout" hidden style="margin:0 0 12px;white-space:pre-wrap;font-size:12px"></pre>
 
   <main class="hero">
     <section class="card scroll">
@@ -157,6 +158,7 @@ import init, { gate_decide, canonical_and_seal, gate_receipt_json, audit_reset, 
 const SRV = "http://127.0.0.1:8099";
 const $ = id => document.getElementById(id);
 let ready = false, serverMode = false, cur = 0, cnt = { allow: 0, block: 0, review: 0 };
+let lastVerdict = "", lastSealPrefix = "", lastError = "";
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tagOf = c => c === 0 ? "ALLOW" : c === 2 ? "REVIEW" : "BLOCK";
 const clsOf = c => c === 0 ? "allow" : c === 2 ? "review" : "block";
@@ -185,15 +187,18 @@ async function boot() {
     $("wasmChip").textContent = "WASM · 就绪";
     $("run").disabled = false; $("run").textContent = "过闸门";
   } catch (e) {
+    lastError = "WASM 加载失败";
     $("wasmChip").textContent = "WASM · 加载失败（fail-closed）";
     const r = $("result"); r.className = "block"; r.textContent = "WASM 加载失败：安全闸门不可用，已禁止操作（fail-closed）";
   }
 }
 function showResult(cls, tag, decision) {
+  lastVerdict = tag + (decision ? " " + decision : "");
   const res = $("result"); res.className = cls;
   res.innerHTML = esc(tag) + (decision ? "<span class='why'>" + esc(decision) + "</span>" : "");
 }
 function renderInvoice(seal, receiptStr) {
+  lastSealPrefix = String(seal).slice(0, 20);
   const rc = JSON.parse(receiptStr);
   const inv = $("invoice");
   inv.innerHTML =
@@ -217,9 +222,10 @@ async function runScenario(i) {
         body: JSON.stringify({ op_type: s.op, amount_cents: s.amt * 100, contains_pii: s.pii }),
       });
       if (r.status === 403) { showResult("block", "403 — 服务端鉴权拒绝（fail-closed）", "未授权：用户不是该租户成员"); return "BLOCK"; }
-      if (!r.ok) { showResult("review", "REVIEW — 服务端错误 " + r.status); return "REVIEW"; }
+      if (!r.ok) { lastError = "服务端错误 " + r.status; showResult("review", "REVIEW — 服务端错误 " + r.status); return "REVIEW"; }
       j = await r.json();
     } catch (e) {
+      lastError = "服务端不可用: " + e;
       showResult("review", "REVIEW — 服务端不可用", String(e)); return "REVIEW";
     }
     const tag = (j.verdict || "review").toUpperCase();
@@ -328,6 +334,25 @@ $("gFileBtn").onclick=()=>{ if(!ready)return; gOut("gFileOut",guard_file($("gAct
 async function loadEvidence(){ const el=$("evChip"); try{ const r=await fetch("evidence.json",{cache:"no-store"}); if(!r.ok)throw 0; const ev=await r.json();
   if(ev.required_all_pass){ el.className="chip ok"; el.textContent="✓ 已验证 · "+ev.gates.map(g=>g.name).join(" · "); } else { el.className="chip"; el.textContent="证据 · 门禁未全过"; }
 } catch { el.className="chip"; el.textContent="证据 · 未生成（just evidence）"; } }
+function diagText() {
+  return ["factseal web diagnostics",
+    "page=web/index.html",
+    "channel=" + (serverMode ? "server" : "local-wasm"),
+    "wasm_state=" + $("wasmChip").textContent,
+    "evidence_state=" + $("evChip").textContent,
+    "server_state=" + $("srvChip").textContent,
+    "last_verdict=" + (lastVerdict || "-"),
+    "last_seal_prefix=" + (lastSealPrefix || "-"),
+    "last_error=" + (lastError || "-"),
+    "generated_at=" + new Date().toISOString(),
+    "note=no credentials/PII/request body included"].join("\n");
+}
+$("diagBtn").onclick = async () => {
+  const t = diagText(); const out = $("diagOut"); out.hidden = false; out.textContent = t;
+  try { await navigator.clipboard.writeText(t); $("diagBtn").textContent = "已复制诊断 ✓"; }
+  catch { $("diagBtn").textContent = "复制失败，请手动选择"; }
+};
+
 renderScenarios(); loadEvidence(); boot();
 </script>
 </body></html>

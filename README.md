@@ -1,5 +1,7 @@
 # FactSeal Guard
 
+> Guide: [Quickstart](QUICKSTART.md) · [Product & roles](docs/PRODUCT.md) · [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md) · [Experiences](docs/EXPERIENCE.md)
+
 > Languages: **English** · [简体中文](README.zh-CN.md)
 
 A **formally-verified compliance / safety gate** placed in front of every sensitive AI action — violations are blocked on the spot, compliant actions pass, and the whole process is auditable and reproducible. The **decision core has zero dependencies**; the service layer carries authentication, persistent audit, HTTP and ops.

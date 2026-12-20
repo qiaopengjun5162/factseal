@@ -15,7 +15,7 @@
    口播：「AI 说的不算，执行前就被拦下来。」
 2. `factseal proof`：Lean 对账 PASS 80 组（+ 有网机器补 Kani 存档后「Proof passed, no counterexample」）。
    口播：「它不是跑几个用例，判断逻辑被数学证明过：规格与实现逐条一致、改一处就红。」
-3. 浏览器 Web 拦截台（`python3 -m http.server 8791 --directory www` 后开 http://localhost:8791）：
+3. 浏览器 Web 拦截台（`just web-serve` 或 `node scripts/serve.mjs 8791 web` 后开 http://localhost:8791）：
    依次点四个预设 → 红/绿/黄大卡片 + 命中原因 + SHA-256 封签当场重算。口播：「打开就能看，断网可用。」
 4. 三端一致：同一笔操作，CLI 与浏览器（WASM 同构内核）结论完全一致，封签逐位相同。
 

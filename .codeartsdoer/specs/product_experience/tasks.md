@@ -94,16 +94,16 @@ P2
 ### 组 3 · Issue 模板 + 应用内诊断 + CONTRIBUTING（可并行）
 
 - [x] **PE-3.1 创建 GitHub Issue Forms 三模板 + config.yml**（P0）｜需求：R-PE-P0-05｜验收：M-04｜文件：`.github/ISSUE_TEMPLATE/{bug,feature,question}.yml`、`.github/ISSUE_TEMPLATE/config.yml`｜依赖：无｜预估：S：`bug`（现象/期望/复现/环境/渠道/日志脱敏/脱敏确认 checkbox）、`feature`（场景/期望/绕行/影响角色）、`question`（摘要/分类/详情/链 FAQ+TS）；三模板顶部硬提示「勿贴密钥/凭据/PII，敏感必脱敏」；`config.yml` 关 blank issue、给 FAQ/PRIVACY 链接。Done：`ls .github/ISSUE_TEMPLATE/*.yml | wc -l ≥ 3`；三模板均含脱敏确认项。
-- [ ] **PE-3.2 `web/index.html` 增「复制诊断信息」按钮（纯壳·本地生成·不上传）**（P0）｜需求：R-PE-P0-06｜验收：M-05/M-06｜文件：`web/index.html`｜依赖：无（前端）｜预估：M：新增按钮与只读诊断块（`version/commit/channel/page/backend_mode/wasm_state/server_state/last_error/last_verdict/last_seal_prefix(取 WASM 已算值)/gates/generated_at`），**脱敏、无 PII/凭据/明文请求/完整对象**；仅显示可复制文本 + 跳 Issue/mailto；降级态仍可用；**不判定、不算封签、不上传**。Done：诊断块 ≤2 点击可达；静态扫描无敏感字段；无后台发送；降级态可用。
+- [x] **PE-3.2 `web/index.html` 增「复制诊断信息」按钮（纯壳·本地生成·不上传）**（P0）｜需求：R-PE-P0-06｜验收：M-05/M-06｜文件：`web/index.html`｜依赖：无（前端）｜预估：M：新增按钮与只读诊断块（`version/commit/channel/page/backend_mode/wasm_state/server_state/last_error/last_verdict/last_seal_prefix(取 WASM 已算值)/gates/generated_at`），**脱敏、无 PII/凭据/明文请求/完整对象**；仅显示可复制文本 + 跳 Issue/mailto；降级态仍可用；**不判定、不算封签、不上传**。Done：诊断块 ≤2 点击可达；静态扫描无敏感字段；无后台发送；降级态可用。
 - [x] **PE-3.3 更新 `CONTRIBUTING.md`（反馈渠道+处理流程+不承诺 SLA+归属规则）**（P0）｜需求：R-PE-P1-05/P0-05/Q9｜验收：人工｜文件：`CONTRIBUTING.md`｜依赖：PE-3.1、PE-2.1｜预估：S：反馈主渠道 GitHub Issues（mailto 占位待补）、处理流程（受理→分类→回复/转经验/转 FAQ/记录已知限制）、**不承诺硬 SLA 仅公开流程**、脱敏要求、FAQ/经验归属规则。Done：含「不承诺硬 SLA」与处理流程；与模板/FAQ 口径一致。
 
 ### 组 4 · 双轨上手 + 示例策略（文档为主）
 
 - [x] **PE-4.1 新增 `examples/policy.toml`（示例策略，与真实判定同源）**（P0）｜需求：R-PE-P1-03｜验收：M-10｜文件：`examples/policy.toml`｜依赖：无｜预估：S：含 `[gate] refund_cap_cents/allowed_ops`、`[cmdguard] cmd_enabled/cmd_extra_deny`；示例数据虚构（如 EXAM-0001）；供 CLI `decide-policy` 与 Web 策略台共用。Done：`factseal decide-policy --policy examples/policy.toml ...` 可用；改阈值结论随之变化（非硬编码）。
-- [ ] **PE-4.2 改写 `QUICKSTART.md` 双轨 5 分钟路径**（P0）｜需求：R-PE-P0-02/P0-03｜验收：M-01/M-02/M-03｜文件：`QUICKSTART.md`｜依赖：PE-4.1、PE-2.3、PE-3.2（Web 自动演示已存在）｜预估：S：技术轨（`just doctor`→`cargo build`→`just demo` 看 BLOCK+ALLOW+审计链）；非技术轨（`just web-serve`→打开→自动演示→首张红卡）；给前置检查命令与报错提示；链 PRODUCT/EXPERIENCE/FAQ。Done：两轨互不依赖；按文档可复现首个 BLOCK。
-- [ ] **PE-4.3 改写 `docs/USER_GUIDE.md` 双轨 + 前置检查**（P0）｜需求：R-PE-P0-02｜验收：M-01/M-02｜文件：`docs/USER_GUIDE.md`｜依赖：PE-4.2｜预估：S：与 QUICKSTART 同步双轨，补「先跑 `just doctor`」与前置单列（M-01/M-02 计时前置），引矩阵/FAQ/隐私。Done：与 QUICKSTART 无矛盾；含前置检查步骤。
+- [x] **PE-4.2 改写 `QUICKSTART.md` 双轨 5 分钟路径**（P0）｜需求：R-PE-P0-02/P0-03｜验收：M-01/M-02/M-03｜文件：`QUICKSTART.md`｜依赖：PE-4.1、PE-2.3、PE-3.2（Web 自动演示已存在）｜预估：S：技术轨（`just doctor`→`cargo build`→`just demo` 看 BLOCK+ALLOW+审计链）；非技术轨（`just web-serve`→打开→自动演示→首张红卡）；给前置检查命令与报错提示；链 PRODUCT/EXPERIENCE/FAQ。Done：两轨互不依赖；按文档可复现首个 BLOCK。
+- [x] **PE-4.3 改写 `docs/USER_GUIDE.md` 双轨 + 前置检查**（P0）｜需求：R-PE-P0-02｜验收：M-01/M-02｜文件：`docs/USER_GUIDE.md`｜依赖：PE-4.2｜预估：S：与 QUICKSTART 同步双轨，补「先跑 `just doctor`」与前置单列（M-01/M-02 计时前置），引矩阵/FAQ/隐私。Done：与 QUICKSTART 无矛盾；含前置检查步骤。
 - [x] **PE-4.4 扩展 `Justfile` 的 `doctor`（前置一键检查）**（P0）｜需求：R-PE-P0-02(c)｜验收：M-01/M-02 前置｜文件：`Justfile`｜依赖：无｜预估：M：保留原 hooksPath/gates 检查，增检查 `cargo/node/python3` 是否存在、`web/pkg/*.wasm`、`web/integrity.json`，缺失打印修复提示。Done：缺任一依赖时 `just doctor` 明确报出并给修复命令；齐全时通过。
-- [ ] **PE-4.5 更新 `README.md` / `README.zh-CN.md`（入口/矩阵/链接/下线 www）**（P0）｜需求：R-PE-P0-01/P0-02/P1-07｜验收：M-12｜文件：`README.md`、`README.zh-CN.md`｜依赖：PE-2.1/2.2/2.3、PE-4.2｜预估：S：首屏指向 PRODUCT 矩阵、双轨入口、EXPERIENCE/FAQ/PRIVACY 链接；**移除/改写指向 `www/` 的入口引用**（保留 legacy 说明）。Done：README 无 `www/` 入口引用（除 legacy 注释）；链接可达。
+- [x] **PE-4.5 更新 `README.md` / `README.zh-CN.md`（入口/矩阵/链接/下线 www）**（P0）｜需求：R-PE-P0-01/P0-02/P1-07｜验收：M-12｜文件：`README.md`、`README.zh-CN.md`｜依赖：PE-2.1/2.2/2.3、PE-4.2｜预估：S：首屏指向 PRODUCT 矩阵、双轨入口、EXPERIENCE/FAQ/PRIVACY 链接；**移除/改写指向 `www/` 的入口引用**（保留 legacy 说明）。Done：README 无 `www/` 入口引用（除 legacy 注释）；链接可达。
 
 > **组 2/3/4 可并行**：三组相互独立（文档 vs 模板 vs 文档），组 4 引用组 2/3 产出后定稿即可。
 ---
