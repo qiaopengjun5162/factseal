@@ -100,7 +100,7 @@ echo "== [15/16] 组件 blast radius 权威边界 =="
 $XT blast-radius || fail=1
 
 echo "== [16/16] 定理级公理依赖审计（#print axioms ⊆ 核心白名单） =="
-python3 scripts/axiom_audit.py || fail=1
+$XT axiom-audit || fail=1
 
 echo "== 汇总：fail=$fail（期望 0；任何失败即 fail-closed） =="
 [ "$fail" -eq 0 ]

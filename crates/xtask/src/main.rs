@@ -2071,6 +2071,176 @@ fn axiom_audit_cmd(sub: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn py_bool(v: Option<bool>) -> String {
+    match v {
+        Some(true) => "True".into(),
+        Some(false) => "False".into(),
+        None => "None".into(),
+    }
+}
+
+/// MCP stdio 真实联调（等价 scripts/mcp_conformance.py）：驱动真实 factseal mcp 进程。
+fn mcp_conformance_cmd(_sub: &[String]) -> ExitCode {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let r = root();
+    let bin = r.join("target/debug/factseal");
+    let reqs = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"guard_cmd","arguments":{"command":"rm -rf /"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"guard_cmd","arguments":{"command":"echo hi"}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"guard_file","arguments":{"action":"read","path":".env"}}}),
+    ];
+    let inp = reqs
+        .iter()
+        .map(|x| x.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let mut child = match Command::new(&bin)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => {
+            println!("[mcp][FAIL] spawn factseal mcp 失败");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(mut si) = child.stdin.take() {
+        let _ = si.write_all(inp.as_bytes());
+    }
+    let stdout = match child.wait_with_output() {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
+        Err(_) => {
+            println!("[mcp][FAIL] 读输出失败");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut objs: HashMap<i64, Value> = HashMap::new();
+    for line in stdout.lines() {
+        if let Ok(o) = serde_json::from_str::<Value>(line) {
+            if let Some(id) = o.get("id").and_then(Value::as_i64) {
+                objs.insert(id, o);
+            }
+        }
+    }
+    let result =
+        |id: i64| -> Option<Value> { objs.get(&id).and_then(|o| o.get("result")).cloned() };
+    let is_err = |id: i64| -> Option<bool> {
+        result(id).and_then(|r| r.get("isError").and_then(Value::as_bool))
+    };
+    let mut errs: Vec<String> = Vec::new();
+    if result(1).and_then(|r| {
+        r.get("protocolVersion")
+            .and_then(Value::as_str)
+            .map(String::from)
+    }) != Some("2024-11-05".into())
+    {
+        errs.push("initialize".into());
+    }
+    let tools = result(2)
+        .and_then(|r| r.get("tools").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    if !tools
+        .iter()
+        .any(|t| t.get("name").and_then(Value::as_str) == Some("guard_cmd"))
+    {
+        errs.push("tools/list 缺 guard_cmd".into());
+    }
+    if is_err(3) != Some(true) {
+        errs.push("guard_cmd rm -rf / 未拦截".into());
+    }
+    if is_err(4) != Some(false) {
+        errs.push("guard_cmd echo hi 未放行".into());
+    }
+    if is_err(5) != Some(true) {
+        errs.push("guard_file .env 未拦截".into());
+    }
+    let xt = r.join("target/debug/factseal-xtask");
+    let pr = Command::new(&xt)
+        .args(["proof-receipt", "verify"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !pr {
+        errs.push("proof_receipt verify 未通过".into());
+    }
+    let cl = Command::new(&bin)
+        .args(["decide", "refund", "5000000"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    let is_block = cl.contains("BLOCK");
+    if !is_block {
+        errs.push("CLI 大额退款未 BLOCK".into());
+    }
+    let mut ints: Vec<String> = Vec::new();
+    for c in ["claude", "cursor", "codearts"] {
+        let ig = Command::new(&bin)
+            .args(["integrate", c])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        if ig.is_empty() {
+            errs.push(format!("integrate {c} 无输出"));
+        }
+        ints.push(ig);
+    }
+    let mut rep: Vec<String> = vec![
+        "=== MCP stdio 真实联调验收物（非模拟进程；8.1-8.4）===".into(),
+        format!(
+            "1) Proof passed: {}（proof_receipt verify）",
+            if pr { "OK" } else { "FAIL" }
+        ),
+        format!(
+            "2) 钩子生效: guard_cmd 'rm -rf /' -> isError={}",
+            py_bool(is_err(3))
+        ),
+        format!(
+            "   放行对照: guard_cmd 'echo hi' -> isError={}",
+            py_bool(is_err(4))
+        ),
+        format!(
+            "   敏感路径: guard_file read .env -> isError={}",
+            py_bool(is_err(5))
+        ),
+        format!(
+            "3) 红拦同框: CLI decide refund 5000000 -> {}",
+            if is_block { "BLOCK" } else { "??" }
+        ),
+        "".into(),
+        "--- Claude 集成配置 ---".into(),
+        ints.first().cloned().unwrap_or_default(),
+        "--- Cursor 集成配置 ---".into(),
+        ints.get(1).cloned().unwrap_or_default(),
+        "--- 码道 集成配置 ---".into(),
+        ints.get(2).cloned().unwrap_or_default(),
+        "".into(),
+        format!(
+            "RESULT: {}",
+            if errs.is_empty() {
+                "PASS".to_string()
+            } else {
+                format!("FAIL [{}]", py_set(&errs))
+            }
+        ),
+    ];
+    let text = rep.join("\n") + "\n";
+    let _ = fs::write(r.join("proofs/mcp-conformance-report.txt"), &text);
+    print!("{text}");
+    rep.clear();
+    if errs.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -2091,6 +2261,7 @@ fn main() -> ExitCode {
         Some("progress") => progress_cmd(&args[2..]),
         Some("evidence-receipt") => evidence_receipt_cmd(&args[2..]),
         Some("axiom-audit") => axiom_audit_cmd(&args[2..]),
+        Some("mcp-conformance") => mcp_conformance_cmd(&args[2..]),
         _ => {
             eprintln!(
                 "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"
