@@ -16,6 +16,8 @@ use std::process::{Command, ExitCode};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+mod release_assess;
+
 const MAX_KB: u64 = 30000;
 const EOL_EXTS: &[&str] = &[
     ".rs", ".toml", ".sh", ".bash", ".yml", ".yaml", ".js", ".mjs", ".ts", ".md", ".just",
@@ -1632,45 +1634,59 @@ fn pct(d: usize, t: usize) -> f64 {
 /// 进度看板计算（Rust 实现替代 scripts/progress.py）：tasks 与 release 双口径 -> web/progress.json。
 fn progress_cmd(_sub: &[String]) -> ExitCode {
     let r = root();
-    let mut groups: Vec<Value> = Vec::new();
-    let mut cur: Option<(String, usize, usize)> = None;
-    let mut done = 0usize;
-    let mut total = 0usize;
-    for line in fs::read_to_string(r.join(".codeartsdoer/specs/compliance_gate/tasks.md"))
-        .unwrap_or_default()
-        .lines()
-    {
-        if let Some(name) = line.strip_prefix("## ") {
-            if let Some((n, d, t)) = cur.take() {
-                if t > 0 {
-                    groups.push(json!({"name":n,"done":d,"total":t,"pct":pct(d,t)}));
-                }
-            }
-            cur = Some((name.trim().to_string(), 0, 0));
-            continue;
-        }
-        let l = line.trim_start();
-        if let Some(rest) = l.strip_prefix("- [") {
-            let b = rest.as_bytes();
-            if b.len() >= 2 && b[1] == b']' && (b[0] == b'x' || b[0] == b'X' || b[0] == b' ') {
-                total += 1;
-                if let Some(c) = cur.as_mut() {
-                    c.2 += 1;
-                }
-                if b[0] != b' ' {
-                    done += 1;
-                    if let Some(c) = cur.as_mut() {
-                        c.1 += 1;
+    let read_tasks = |relative: &str| -> Value {
+        let text = fs::read_to_string(r.join(relative));
+        let Ok(text) = text else {
+            return json!({"source": relative, "done": 0, "total": 0, "pct": 0.0, "groups": [], "state": "unknown", "reason": "清单读取失败"});
+        };
+        let mut groups = Vec::new();
+        let mut current: Option<(String, usize, usize)> = None;
+        let mut done = 0usize;
+        let mut total = 0usize;
+        for line in text.lines() {
+            if let Some(name) = line.strip_prefix("## ") {
+                if let Some((name, group_done, group_total)) = current.take() {
+                    if group_total > 0 {
+                        groups.push(json!({"name": name, "done": group_done, "total": group_total, "pct": pct(group_done, group_total)}));
                     }
                 }
+                current = Some((name.trim().to_string(), 0, 0));
+                continue;
+            }
+            let line = line.trim_start();
+            let Some(rest) = line.strip_prefix("- [") else {
+                continue;
+            };
+            let bytes = rest.as_bytes();
+            if bytes.len() < 2 || bytes[1] != b']' {
+                continue;
+            }
+            if !matches!(bytes[0], b'x' | b'X' | b' ') {
+                continue;
+            }
+            total += 1;
+            let Some(group) = current.as_mut() else {
+                continue;
+            };
+            group.2 += 1;
+            if bytes[0] != b' ' {
+                done += 1;
+                group.1 += 1;
             }
         }
-    }
-    if let Some((n, d, t)) = cur.take() {
-        if t > 0 {
-            groups.push(json!({"name":n,"done":d,"total":t,"pct":pct(d,t)}));
+        if let Some((name, group_done, group_total)) = current {
+            if group_total > 0 {
+                groups.push(json!({"name": name, "done": group_done, "total": group_total, "pct": pct(group_done, group_total)}));
+            }
         }
-    }
+        let state = if total == 0 { "unknown" } else { "pass" };
+        json!({"source": relative, "done": done, "total": total, "pct": pct(done, total), "groups": groups, "state": state})
+    };
+    let compliance = read_tasks(".codeartsdoer/specs/compliance_gate/tasks.md");
+    let experience = read_tasks(".codeartsdoer/specs/product_experience/tasks.md");
+    let done = compliance["done"].as_u64().unwrap_or(0) as usize;
+    let total = compliance["total"].as_u64().unwrap_or(0) as usize;
+    let groups = compliance["groups"].clone();
     let mut rd = 0usize;
     let mut rt = 0usize;
     let mut ritems: Vec<Value> = Vec::new();
@@ -1725,7 +1741,30 @@ fn progress_cmd(_sub: &[String]) -> ExitCode {
             x
         }
     };
-    let released = rt > 0 && rd == rt;
+    let assessment = fs::read_to_string(r.join("web/release-assessment.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let released = assessment
+        .as_ref()
+        .and_then(|value| value.get("status"))
+        .and_then(Value::as_str)
+        .map(|status| status == "released")
+        .unwrap_or(false);
+    let assessment_status = assessment
+        .as_ref()
+        .and_then(|value| value.get("status"))
+        .cloned()
+        .unwrap_or_else(|| json!("未核实"));
+    let assessment_schema = assessment
+        .as_ref()
+        .and_then(|value| value.get("schema_version"))
+        .cloned()
+        .unwrap_or_else(|| json!(""));
+    let assessment_generated_at = assessment
+        .as_ref()
+        .and_then(|value| value.get("generated_at"))
+        .cloned()
+        .unwrap_or_else(|| json!(""));
     let updated = Command::new("date")
         .arg("+%Y-%m-%d %H:%M")
         .output()
@@ -1733,8 +1772,10 @@ fn progress_cmd(_sub: &[String]) -> ExitCode {
         .unwrap_or_default();
     let data = json!({
         "tasks": {"done": done, "total": total, "pct": pct(done, total)},
+        "task_lists": {"compliance_gate": compliance, "product_experience": experience},
         "release": {"done": rd, "total": rt, "pct": pct(rd, rt), "items": ritems},
         "branch": branch, "commit": commit, "released": released,
+        "readiness": {"status": assessment_status, "schema_version": assessment_schema, "generated_at": assessment_generated_at, "source": "web/release-assessment.json"},
         "updated_at": updated,
         "groups": groups,
     });
@@ -3644,6 +3685,7 @@ fn main() -> ExitCode {
         Some("proof-roadmap") => proof_roadmap_cmd(&args[2..]),
         Some("proof-receipt") => proof_receipt_cmd(&args[2..]),
         Some("progress") => progress_cmd(&args[2..]),
+        Some("release-assess") => release_assess::run(&args[2..]),
         Some("evidence-receipt") => evidence_receipt_cmd(&args[2..]),
         Some("axiom-audit") => axiom_audit_cmd(&args[2..]),
         Some("mcp-conformance") => mcp_conformance_cmd(&args[2..]),
@@ -3654,7 +3696,7 @@ fn main() -> ExitCode {
         Some("experience-index") => experience_index_cmd(&args[2..]),
         _ => {
             eprintln!(
-                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze] | proof-check [--selftest|--write-readme] | md2docx <in.md> <out.docx> | kani-harnesses [--exclude-file <suffix>] | axiom-scan | experience-index [--write|--check] [--root <p>]"
+                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze] | progress | release-assess [--scope local-demo|limited-trial|production] [--json <path>] [--offline] | proof-check [--selftest|--write-readme] | md2docx <in.md> <out.docx> | kani-harnesses [--exclude-file <suffix>] | axiom-scan | experience-index [--write|--check] [--root <p>]"
             );
             ExitCode::from(2)
         }

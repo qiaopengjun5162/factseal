@@ -1,0 +1,453 @@
+{
+  "assessment_rule_version": "release-readiness-v1",
+  "checks": [
+    {
+      "check_id": "local-evidence",
+      "evidence": [
+        {
+          "locator": "evidence.json",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "evidence.json required_all_pass=true",
+      "result": "stale"
+    },
+    {
+      "check_id": "release-checklist",
+      "evidence": [
+        {
+          "locator": "docs/RELEASE_READINESS.md",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "发布清单已读取",
+      "result": "pass"
+    },
+    {
+      "check_id": "ci-branch-protection",
+      "evidence": [
+        {
+          "locator": "GitHub API",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "offline 模式未查询 CI 与分支保护",
+      "result": "unknown"
+    },
+    {
+      "check_id": "deployer-signoff",
+      "evidence": [
+        {
+          "locator": "docs/DEPLOYER_HARDENING.md",
+          "source": "repository"
+        }
+      ],
+      "owner": "部署方",
+      "reason": "未发现可核验的部署方签字材料",
+      "result": "unknown"
+    },
+    {
+      "check_id": "third-party-assessment",
+      "evidence": [
+        {
+          "locator": "third-party assessment record",
+          "source": "repository"
+        }
+      ],
+      "owner": "第三方",
+      "reason": "未提供授权范围内的第三方复测结论",
+      "result": "unknown"
+    },
+    {
+      "check_id": "artifact-binding",
+      "evidence": [
+        {
+          "locator": "deploy/manifest.local.json + proofs/provenance.json",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "manifest、provenance 与当前 HEAD 的提交绑定不一致",
+      "result": "stale"
+    },
+    {
+      "check_id": "snapshot-consistency",
+      "evidence": [
+        {
+          "locator": "git HEAD/worktree + assessment input fingerprints",
+          "source": "repository"
+        }
+      ],
+      "owner": "项目方",
+      "reason": "评估开始与结束的 HEAD、工作树和输入文件指纹一致",
+      "result": "pass"
+    }
+  ],
+  "generated_at": "2026-12-20T09:01:57Z",
+  "input_fingerprints": {
+    ".codeartsdoer/specs/compliance_gate/tasks.md": "f9ac5e2f02247181bf9140b30d1bf304a91d258f6025b3ec559ac837992aabd5",
+    ".codeartsdoer/specs/product_experience/tasks.md": "025ffca3f02ea0727a1e95d3b600b046907d435286c958b4a17ab87fb645afdf",
+    "deploy/manifest.local.json": "2ed513762b441fe6448297776e5b2d6cec319089c483c687e8cb99ee1f0d083c",
+    "docs/RELEASE_READINESS.md": "df4b68ae40a29e5ed575c11c34ad4288c056d5bc848c232f37c238eebe9749bb",
+    "evidence.json": "68be2b8ad2dc3dd91d1fedaf7cb9eae61375af182ee035aa32c0eceb47ae42e7",
+    "proofs/provenance.json": "248ab8caf9628ca495f72f1da2940edf6b25dd3bbfcf740f9756241ad0fbac6a"
+  },
+  "limitations": [
+    "CI/分支保护、部署方签字和第三方测评未被本地文件自动证明"
+  ],
+  "release": {
+    "done": 16,
+    "items": [
+      {
+        "done": true,
+        "name": "安全审查 HIGH/MEDIUM 全部修复（`docs/SECURITY_REVIEW_FINAL.pdf`）+ curve25519 CVE 修复"
+      },
+      {
+        "done": true,
+        "name": "PostgreSQL 实例集成实测通过（`pg_it` 3/3 + server `readyz backend=postgres`）"
+      },
+      {
+        "done": true,
+        "name": "一键验收 `scripts/acceptance.sh` PASS + 真实性能入 `docs/PERFORMANCE.md`（P50/P99）"
+      },
+      {
+        "done": true,
+        "name": "双语 README / 部署规格 / 等保预评估报告 / 管理制度文档"
+      },
+      {
+        "done": true,
+        "name": "门禁主链 Rust 化（`xtask gates` driver + file_hygiene/promise_strength/deploy_manifest/registry_check/blast_radius/provenance；hook/CI/Justfile 已切）"
+      },
+      {
+        "done": true,
+        "name": "证明/证据工具 Rust 化（coverage-check/po-check/expected-check/gaps-check/kani-reach/proof-roadmap/proof-receipt/proof-check/axiom-audit/axiom-scan/mcp-conformance，逐项对拍一致）"
+      },
+      {
+        "done": true,
+        "name": "进度看板 Rust 化（progress，tasks/release 双口径，逐字对拍一致）"
+      },
+      {
+        "done": true,
+        "name": "工具全 Rust 化（20/20：`scripts/*.py` 归零、脚本内联 Python 归零；正负例逐项对拍一致）"
+      },
+      {
+        "done": true,
+        "name": "容器端到端实测（compose + `nginx -t` + TLS：301/HSTS/HTTP2、探针免凭据、伪造头剥离、Bearer 判定；SQLite/PG 双后端）"
+      },
+      {
+        "done": true,
+        "name": "并发/QPS 压测（release，c=1/8/32/64，约 2.0–2.4k RPS；10k 链读回校验 29–33ms；实测入 `docs/PERFORMANCE.md`）"
+      },
+      {
+        "done": true,
+        "name": "百万级审计链性能（100 万条单事务追加 3.21s、读回 0.28s、链校验 1.13s；SQLite；PG/HTTP 批量导入未做）"
+      },
+      {
+        "done": true,
+        "name": "libsqlite3 CVE 依赖治理（拆 `sqlx-core+sqlx-postgres` 移除 sqlx-sqlite；`rusqlite 0.44`→libsqlite3-sys 0.41；`cargo audit` 0 项）"
+      },
+      {
+        "done": true,
+        "name": "Capability 细粒度授权（主体×对象×read<suggest<modify + 金额上限；交集防提权；credential 缺配置拒启；P28/T18）"
+      },
+      {
+        "done": true,
+        "name": "workflow `run_id` 绑定 steps 指纹（同 run_id 换 steps → 409，SQLite/PG 双后端；HTTP 实测）"
+      },
+      {
+        "done": true,
+        "name": "Lean 负金额语义对齐（`negative_amount_reviews` 全称定理；parity 扩到 80 组含负金额；rule_parity 全过）"
+      },
+      {
+        "done": false,
+        "name": "部署方加固：HIDS/WAF/强口令/集中日志（清单 `docs/DEPLOYER_HARDENING.md`；待部署方签字，未勾）"
+      },
+      {
+        "done": true,
+        "name": "文档收尾：`SECURITY.md`（披露/范围/边界）/ `ARCHITECTURE.md` / `VERSIONING.md` / `COMPETITIVE.md` 实测基准"
+      },
+      {
+        "done": false,
+        "name": "第三方等保测评（授权范围）复测通过"
+      }
+    ],
+    "pct": 88.9,
+    "total": 18
+  },
+  "repository": {
+    "branch": "main",
+    "dirty": true,
+    "head": "3e63edf7a5cf25a5387d0ced40b94084fb59e163",
+    "start_dirty": true,
+    "start_head": "3e63edf7a5cf25a5387d0ced40b94084fb59e163"
+  },
+  "risks": [
+    {
+      "close_condition": "通过只读 API 核验 required checks、真实 job、strict 和管理员强制状态",
+      "evidence": [
+        {
+          "locator": "GitHub API",
+          "source": "repository"
+        }
+      ],
+      "impact_scope": [
+        "生产服务"
+      ],
+      "level": "P0 阻断",
+      "owner": "项目方",
+      "risk_id": "RR-P0-CI-001"
+    },
+    {
+      "close_condition": "部署方完成 HIDS/WAF/强口令/集中日志加固并提交适用环境签字记录",
+      "evidence": [
+        {
+          "locator": "docs/DEPLOYER_HARDENING.md",
+          "source": "repository"
+        }
+      ],
+      "impact_scope": [
+        "生产服务",
+        "外部合规结论"
+      ],
+      "level": "P0 阻断",
+      "owner": "部署方",
+      "risk_id": "RR-P0-DEPLOY-001"
+    },
+    {
+      "close_condition": "取得授权范围内第三方等保复测通过结论并绑定候选版本",
+      "evidence": [
+        {
+          "locator": "third-party assessment record",
+          "source": "repository"
+        }
+      ],
+      "impact_scope": [
+        "生产服务",
+        "外部合规结论"
+      ],
+      "level": "P0 阻断",
+      "owner": "第三方",
+      "risk_id": "RR-P0-AUDIT-001"
+    }
+  ],
+  "schema_version": "1",
+  "scope": "overview",
+  "snapshot_consistent": true,
+  "started_at": "2026-12-20T09:01:57Z",
+  "status": "未就绪",
+  "tasks": [
+    {
+      "done": 156,
+      "groups": [
+        {
+          "done": 7,
+          "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
+          "pct": 100.0,
+          "total": 7
+        },
+        {
+          "done": 10,
+          "name": "1A. P0 修正：Web 逻辑迁 WASM —— 前端纯壳化（高优先级 · 最先执行）",
+          "pct": 100.0,
+          "total": 10
+        },
+        {
+          "done": 6,
+          "name": "2. P1-① 输入模型补齐与服务层骨架",
+          "pct": 100.0,
+          "total": 6
+        },
+        {
+          "done": 5,
+          "name": "3. P1-② 身份鉴权与多租户（`auth` + `store`）",
+          "pct": 100.0,
+          "total": 5
+        },
+        {
+          "done": 6,
+          "name": "4. P1-③ 持久化审计存储与检索/导出（`store`）",
+          "pct": 100.0,
+          "total": 6
+        },
+        {
+          "done": 7,
+          "name": "5. P1-④ 策略管理（`rules` 状态机 + 在线编辑）",
+          "pct": 100.0,
+          "total": 7
+        },
+        {
+          "done": 4,
+          "name": "6. P1-⑤ 配置中心与结构化可观测",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 4,
+          "name": "7. P2-① 一键安装（`install`，写配置+备份+diff+撤销）",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 4,
+          "name": "8. P2-② 真实客户端联调（非 printf 模拟）",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 5,
+          "name": "9. P2-③ HTTP/OpenAPI 服务端 + 客户端 SDK",
+          "pct": 100.0,
+          "total": 5
+        },
+        {
+          "done": 4,
+          "name": "10. P3-① 更多规则纳入 Lean + 对账扩展（可与 P1/P2 并行）",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 8,
+          "name": "11. P3-② Kani harness 扩展（独立 `kani/`）",
+          "pct": 100.0,
+          "total": 8
+        },
+        {
+          "done": 12,
+          "name": "12. P3-③ CI 化证明 + 机器可读 proof receipt",
+          "pct": 100.0,
+          "total": 12
+        },
+        {
+          "done": 4,
+          "name": "13. P4-① 危险命令规则库数据化（`cmdguard` 改造）",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 3,
+          "name": "14. P4-② 跨会话行为追踪（`flow-state`，承接 guard-flow）",
+          "pct": 100.0,
+          "total": 3
+        },
+        {
+          "done": 4,
+          "name": "15. P4-③ PII 脱敏 + 防绕过解码",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 4,
+          "name": "16. P4-④ 前端加固 + Ed25519 证据签名 + 边界加固",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 6,
+          "name": "17. P5-① 容器化 + 可复现构建 + 部署脚本/文档",
+          "pct": 100.0,
+          "total": 6
+        },
+        {
+          "done": 6,
+          "name": "18. P5-② 健康检查 / 限流 / 超时 + P99 基准 + 故障演练",
+          "pct": 100.0,
+          "total": 6
+        },
+        {
+          "done": 9,
+          "name": "19. 横切：验证证据与门禁可信度（贯穿 P1–P5）",
+          "pct": 100.0,
+          "total": 9
+        },
+        {
+          "done": 4,
+          "name": "20. 最终验收与需求覆盖对照",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 5,
+          "name": "21. P1 MVP · A0：引入 `Storage` 抽象，消除「每请求 open Connection」（最高优先 · P1 首个落地）",
+          "pct": 100.0,
+          "total": 5
+        },
+        {
+          "done": 8,
+          "name": "22. P1 MVP · B0：WorkflowGuard 3 步闭环（按序逐步判 + 整链留痕 + 整体收据）",
+          "pct": 100.0,
+          "total": 8
+        },
+        {
+          "done": 8,
+          "name": "23. P1 MVP · A1：PostgreSQL 后端落地（`sqlx-postgres` 池 + migrations + fail-closed）",
+          "pct": 100.0,
+          "total": 8
+        },
+        {
+          "done": 3,
+          "name": "24. P1 MVP 收尾（A0/B0/A1 收尾，可选增强）",
+          "pct": 100.0,
+          "total": 3
+        },
+        {
+          "done": 3,
+          "name": "25. 组件 registry / 包契约 / 变更路由 / 运维边界（R-QOS-1~4 · 横切工程纪律）",
+          "pct": 100.0,
+          "total": 3
+        },
+        {
+          "done": 4,
+          "name": "附录 C：架构决策新增任务",
+          "pct": 100.0,
+          "total": 4
+        },
+        {
+          "done": 3,
+          "name": "附录 D：来源补充任务（simple-zanzibar / qintopia-agent-os）",
+          "pct": 100.0,
+          "total": 3
+        }
+      ],
+      "pct": 100.0,
+      "source": ".codeartsdoer/specs/compliance_gate/tasks.md",
+      "state": "pass",
+      "total": 156
+    },
+    {
+      "done": 27,
+      "groups": [
+        {
+          "done": 16,
+          "name": "2. 【P0】核心可用性闭环",
+          "pct": 100.0,
+          "total": 16
+        },
+        {
+          "done": 11,
+          "name": "3. 【P1】可用性与运营闭环增强（前端线串行）",
+          "pct": 100.0,
+          "total": 11
+        },
+        {
+          "done": 0,
+          "name": "4. 【P2】体验增强（长期）",
+          "pct": 0.0,
+          "total": 3
+        },
+        {
+          "done": 0,
+          "name": "5. 【贯穿·收尾】UX 验收脚本 + 文档收尾",
+          "pct": 0.0,
+          "total": 3
+        }
+      ],
+      "pct": 81.8,
+      "source": ".codeartsdoer/specs/product_experience/tasks.md",
+      "state": "pass",
+      "total": 33
+    }
+  ]
+}

@@ -53,25 +53,35 @@ async function load(){
     const r=await fetch("progress.json",{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status);
     const d=await r.json();
     const rel=d.release||{done:0,total:0,pct:0,items:[]}, tk=d.tasks||{done:0,total:0,pct:0};
+    const readiness=d.readiness||{status:"未核实",schema_version:""};
+    const readinessSupported=readiness.schema_version==="1";
+    const lists=d.task_lists||{};
     el("rpct").innerHTML=esc(rel.pct)+"<small>%</small>"; el("ring").style.setProperty("--p",rel.pct);
     if(rel.total>0 && rel.done===rel.total) el("ring").classList.add("ok");
     el("rdone").textContent=rel.done; el("rtotal").textContent=rel.total;
-    const tag=el("reltag"); tag.textContent=d.released?"已发布":"未发布（进行中）"; tag.className="tag "+(d.released?"yes":"no");
+    const tag=el("reltag"); tag.textContent=readinessSupported?readiness.status:"未核实（评估快照缺失或版本不支持）"; tag.className="tag "+(readinessSupported&&readiness.status==="released"?"yes":"no");
     el("tdone").textContent=tk.done; el("t-total").textContent=tk.total; el("tpct").textContent=tk.pct;
     el("commit").textContent=d.commit; el("branch").textContent=d.branch; el("updated").textContent=d.updated_at;
-    el("sub").textContent="生产就绪 "+rel.done+"/"+rel.total+"（"+rel.pct+"%）· 主分支 commit "+d.commit+" · 更新 "+d.updated_at;
+    el("sub").textContent="发布状态 "+(readinessSupported?readiness.status:"未核实")+" · 评估时间 "+(readiness.generated_at||"未知")+" · 任务清单分别统计 · 主分支 commit "+d.commit+" · 更新 "+d.updated_at;
     const ib=el("items"); ib.innerHTML="";
     (rel.items||[]).forEach(it=>{
       const row=document.createElement("div"); row.className="ri "+(it.done?"done":"todo");
       row.innerHTML='<div class="b">'+(it.done?"✓":"○")+'</div><div>'+esc(it.name)+'</div>'; ib.appendChild(row);
     });
-    const box=el("groups"); box.innerHTML="";
-    (d.groups||[]).forEach(g=>{
-      const row=document.createElement("div"); row.className="g";
+     const box=el("groups"); box.innerHTML="";
+     const sources=[
+       ["compliance_gate", lists.compliance_gate||{groups:d.groups||[]}],
+       ["product_experience", lists.product_experience||{groups:[]}]
+     ];
+     sources.forEach(([source,list])=>{
+       const title=document.createElement("div"); title.className="g"; title.innerHTML='<div class="n"><b>'+esc(source)+'</b></div><div></div><div class="p">'+esc(list.done||0)+'/'+esc(list.total||0)+'</div>'; box.appendChild(title);
+       (list.groups||[]).forEach(g=>{
+       const row=document.createElement("div"); row.className="g";
       row.innerHTML='<div class="n" title="'+esc(g.name)+'">'+esc(g.name)+'</div>'+
         '<div class="bar"><i class="'+(g.pct>=100?"full":"")+'" style="width:'+esc(g.pct)+'%"></i></div>'+
         '<div class="p">'+esc(g.done)+'/'+esc(g.total)+'</div>'; box.appendChild(row);
-    });
+       });
+     });
   }catch(e){ el("sub").textContent="加载 progress.json 失败："+e+"（先运行 just progress）"; }
 }
 load();
