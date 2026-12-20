@@ -84,7 +84,8 @@
   .proofgrid .pg span{color:var(--mut);font-size:12px}
   .cmdline{margin-top:12px;font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--mut);border-top:1px dashed var(--line);padding-top:10px}
   .cmdline b{color:#c9caff}
-  @media(max-width:900px){.proofgrid{grid-template-columns:1fr 1fr}.statusboard{grid-template-columns:1fr 1fr}}@media(max-width:620px){.guide{grid-template-columns:1fr}.statusboard{grid-template-columns:1fr}}
+  @media(max-width:900px){.proofgrid{grid-template-columns:1fr 1fr}.statusboard{grid-template-columns:1fr 1fr}.scroll,.invoice{grid-column:span 12}}
+  @media(max-width:620px){.wrap{padding:12px}.hero{gap:12px}.guide{grid-template-columns:1fr}.statusboard{grid-template-columns:1fr}.scenarios,.cols3{grid-template-columns:1fr}.tabbar{overflow-x:auto}.tabbar button{white-space:nowrap}}
 </style>
 </head>
 <body>
@@ -120,10 +121,10 @@
     </section>
 
     <section class="card tabs">
-      <div class="tabbar">
-        <button class="on" data-tab="policy">策略</button>
-        <button data-tab="guard">守卫台</button>
-        <button data-tab="audit">审计链</button>
+      <div class="tabbar" role="tablist" aria-label="功能面板">
+        <button class="on" data-tab="policy" type="button" role="tab" aria-selected="true">策略</button>
+        <button data-tab="guard" type="button" role="tab" aria-selected="false">守卫台</button>
+        <button data-tab="audit" type="button" role="tab" aria-selected="false">审计链</button>
       </div>
       <div class="pane on" id="pane-policy">
         <div class="cols3">
@@ -196,6 +197,9 @@ function renderScenarios() {
   SCEN.forEach((s, i) => {
     const b = document.createElement("button");
     b.className = "scn" + (i === cur ? " sel" : "");
+    b.type = "button";
+    b.setAttribute("aria-label", "选择场景：" + s.nl);
+    b.setAttribute("aria-pressed", String(i === cur));
     b.innerHTML = "<b>场景</b>" + esc(s.k);
     b.onclick = () => { cur = i; renderScenarios(); $("narr").textContent = s.nl; };
     box.appendChild(b);
@@ -340,7 +344,9 @@ $("demoBtn").addEventListener("click", async () => {
 });
 document.querySelectorAll(".tabbar button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabbar button").forEach(x => x.classList.remove("on"));
+  document.querySelectorAll(".tabbar button").forEach(x => x.setAttribute("aria-selected", "false"));
   b.classList.add("on");
+  b.setAttribute("aria-selected", "true");
   document.querySelectorAll(".pane").forEach(p => p.classList.remove("on"));
   $("pane-" + b.dataset.tab).classList.add("on");
 });

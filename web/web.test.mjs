@@ -41,6 +41,10 @@ test("前端纯壳：index.html 无业务算法、只 import WASM", () => {
   assert.ok(html.includes("gate_decide_cap"), "策略判定必须调用 WASM 导出");
   assert.ok(html.includes("gate_receipt_json_cap"), "收据必须使用同一策略上限");
   assert.ok(html.includes("prefers-reduced-motion: reduce"), "减少动效偏好必须关闭动画过渡");
+  assert.ok(html.includes("role=\"status\" aria-live=\"polite\""), "判定结果必须可被辅助技术播报");
+  assert.ok(html.includes("role=\"tablist\""), "功能面板必须声明 tab 语义");
+  assert.ok(html.includes("focus-visible"), "键盘焦点必须可见");
+  assert.ok(html.includes("@media(max-width:620px)"), "窄屏布局必须有回退规则");
   assert.ok(!html.includes("fetch(\"https://"), "不得向外部地址发送数据");
   assert.ok(!html.includes("sendBeacon"), "不得使用埋点发送接口");
   assert.ok(!html.includes("analytics"), "不得引入分析埋点");
