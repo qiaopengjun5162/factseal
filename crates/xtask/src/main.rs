@@ -1161,6 +1161,314 @@ fn gaps_check() -> ExitCode {
     }
 }
 
+fn read_json_rel(r: &Path, rel: &str) -> Value {
+    fs::read_to_string(r.join(rel))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn walk_rs(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk_rs(&p));
+        } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// 提取 docs/PROOF_CHAIN.md 的 proof-chain fenced JSON 的 chain 数组。
+fn extract_proof_chain(r: &Path) -> Vec<Value> {
+    let Ok(t) = fs::read_to_string(r.join("docs/PROOF_CHAIN.md")) else {
+        return vec![];
+    };
+    let Some(b) = t.find("<!-- proof-chain:begin -->") else {
+        return vec![];
+    };
+    let rest = &t[b..];
+    let Some(e) = rest.find("<!-- proof-chain:end -->") else {
+        return vec![];
+    };
+    let block = &rest[..e];
+    let Some(jb) = block.find("```json") else {
+        return vec![];
+    };
+    let after = &block[jb + 7..];
+    let Some(je) = after.find("```") else {
+        return vec![];
+    };
+    serde_json::from_str::<Value>(after[..je].trim())
+        .ok()
+        .and_then(|v| v.get("chain").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+}
+
+fn scan_pub_fn(t: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let b = t.as_bytes();
+    let mut i = 0;
+    while let Some(pos) = t[i..].find("pub fn ") {
+        let start = i + pos + 7;
+        let mut j = start;
+        while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
+            j += 1;
+        }
+        if j > start {
+            if let Ok(s) = std::str::from_utf8(&b[start..j]) {
+                out.push(s.to_string());
+            }
+        }
+        i = if j > start { j } else { start };
+    }
+    out
+}
+
+fn kani_reach_build(r: &Path) -> Value {
+    let mut hs: Vec<String> = Vec::new();
+    if let Some(o) = read_json_rel(r, "crates/core/kani-list.json")
+        .get("harnesses")
+        .and_then(Value::as_object)
+    {
+        for arr in o.values() {
+            for h in arr.as_array().into_iter().flatten() {
+                if let Some(s) = h.as_str() {
+                    hs.push(s.to_string());
+                }
+            }
+        }
+    }
+    let mut fns: Vec<(String, String)> = Vec::new();
+    for p in walk_rs(&r.join("crates/core/src")) {
+        let text = fs::read_to_string(&p).unwrap_or_default();
+        let rel = p
+            .strip_prefix(r)
+            .map(|x| x.to_string_lossy().to_string())
+            .unwrap_or_default();
+        for name in scan_pub_fn(&text) {
+            if !fns.iter().any(|(n, _)| n == &name) {
+                fns.push((name, rel.clone()));
+            }
+        }
+    }
+    let ledger = fs::read_to_string(r.join("proofs/ledger.tsv")).unwrap_or_default();
+    let blob = format!("{}\n{}", hs.join(" "), ledger);
+    let mut referenced: Vec<String> = fns
+        .iter()
+        .filter(|(n, _)| blob.contains(n.as_str()))
+        .map(|(n, _)| n.clone())
+        .collect();
+    referenced.sort();
+    let mut unreferenced: Vec<String> = fns
+        .iter()
+        .filter(|(n, _)| !blob.contains(n.as_str()))
+        .map(|(n, _)| n.clone())
+        .collect();
+    unreferenced.sort();
+    json!({
+        "public_fns": fns.len(),
+        "referenced": referenced.len(),
+        "unreferenced_count": unreferenced.len(),
+        "unreferenced": unreferenced,
+        "note": "启发式：源码 pub fn 名是否出现在 harness 名或 ledger 文本中；仅作可达性线索，非精确调用图",
+    })
+}
+
+fn render_reach_md(d: &Value) -> String {
+    let mut s = String::new();
+    s.push_str("# Kani 覆盖 / 可达性 gap map\n\n| 指标 | 值 |\n|---|---|\n");
+    s.push_str(&format!("| 源码 pub fn 总数 | {} |\n", d["public_fns"]));
+    s.push_str(&format!("| 在证据中出现的 | {} |\n", d["referenced"]));
+    s.push_str(&format!(
+        "| 未出现的（可达性待审候选） | {} |\n\n",
+        d["unreferenced_count"]
+    ));
+    s.push_str("> 启发式线索，非精确调用图。未出现者需人工判断是否有 harness/测试覆盖。\n\n");
+    let unref = d["unreferenced"].as_array().cloned().unwrap_or_default();
+    if !unref.is_empty() {
+        s.push_str("待审候选（前 30）：\n\n");
+        for f in unref.iter().take(30) {
+            if let Some(x) = f.as_str() {
+                s.push_str(&format!("- `{x}`\n"));
+            }
+        }
+        s.push('\n');
+    }
+    s.push_str("<!-- reachability:begin -->\n```json\n");
+    s.push_str(&serde_json::to_string_pretty(d).unwrap_or_default());
+    s.push_str("\n```\n<!-- reachability:end -->\n");
+    s
+}
+
+fn kani_reach_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let d = kani_reach_build(&r);
+    if sub.first().map(String::as_str) == Some("--write") {
+        let _ = fs::write(
+            r.join("proofs/reachability.json"),
+            format!("{}\n", serde_json::to_string_pretty(&d).unwrap_or_default()),
+        );
+        let _ = fs::write(r.join("proofs/KANI_COVERAGE.md"), render_reach_md(&d));
+        println!("[reach] wrote proofs/KANI_COVERAGE.md + reachability.json");
+        return ExitCode::SUCCESS;
+    }
+    if !r.join("proofs/reachability.json").exists() {
+        println!("[reach][FAIL] 缺 proofs/reachability.json（先 --write）");
+        return ExitCode::FAILURE;
+    }
+    let old = read_json_rel(&r, "proofs/reachability.json");
+    let keys = [
+        "public_fns",
+        "referenced",
+        "unreferenced_count",
+        "unreferenced",
+    ];
+    let stale: Vec<&str> = keys
+        .iter()
+        .copied()
+        .filter(|k| old.get(*k) != d.get(*k))
+        .collect();
+    if !stale.is_empty() {
+        println!("[reach][FAIL] 陈旧（需重生成）：{stale:?}");
+        return ExitCode::FAILURE;
+    }
+    println!(
+        "[reach][ok] 可达性报告最新（pub_fns={}, 待审={}）",
+        d["public_fns"], d["unreferenced_count"]
+    );
+    ExitCode::SUCCESS
+}
+
+fn proof_roadmap_build(r: &Path) -> Value {
+    let mut counts: serde_json::Map<String, Value> = serde_json::Map::new();
+    let ledger = fs::read_to_string(r.join("proofs/ledger.tsv")).unwrap_or_default();
+    let mut lines = ledger.lines();
+    let hdr = lines.next().unwrap_or("").trim_start_matches('\u{feff}');
+    let hdrc: Vec<&str> = hdr.split('\t').collect();
+    if let Some(ki) = hdrc.iter().position(|c| *c == "kind") {
+        for line in lines {
+            let c: Vec<&str> = line.split('\t').collect();
+            if c.len() > ki {
+                let k = c[ki].trim();
+                if !k.is_empty() {
+                    let e = counts.get(k).and_then(Value::as_u64).unwrap_or(0);
+                    counts.insert(k.to_string(), Value::from(e + 1));
+                }
+            }
+        }
+    }
+    let total: u64 = counts.values().filter_map(Value::as_u64).sum();
+    let kp = fs::read_to_string(r.join("proofs/kani_results.tsv"))
+        .map(|t| {
+            t.lines()
+                .skip(1)
+                .filter(|l| {
+                    let c: Vec<&str> = l.split('\t').collect();
+                    c.len() >= 2 && c[1] == "PASS"
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    let gaps = read_json_rel(r, "proofs/gaps.json")
+        .get("gaps")
+        .and_then(Value::as_array)
+        .map(|a| a.len())
+        .unwrap_or(0);
+    let layers: Vec<Value> = extract_proof_chain(r)
+        .iter()
+        .map(|l| {
+            json!({
+                "layer": l.get("layer").cloned().unwrap_or(Value::Null),
+                "name": l.get("name").cloned().unwrap_or(Value::Null),
+                "quantification": l.get("quantification").and_then(|q| q.get("scope")).cloned().unwrap_or(Value::Null),
+                "per": l.get("per").cloned().unwrap_or(Value::String(String::new())),
+            })
+        })
+        .collect();
+    json!({
+        "evidence_counts": Value::Object(counts),
+        "total_evidence": total,
+        "kani_pass": kp,
+        "gaps": gaps,
+        "layers": layers,
+    })
+}
+
+fn render_roadmap_md(d: &Value) -> String {
+    let mut s = String::new();
+    s.push_str("# 证明进度路线图（ROADMAP）\n\n证据类型计数（来自 `proofs/ledger.tsv`）：\n\n| kind | 数量 |\n|---|---|\n");
+    if let Some(o) = d["evidence_counts"].as_object() {
+        let mut keys: Vec<&String> = o.keys().collect();
+        keys.sort();
+        for k in keys {
+            s.push_str(&format!("| {} | {} |\n", k, o[k]));
+        }
+    }
+    s.push_str(&format!("| **合计** | **{}** |\n\n", d["total_evidence"]));
+    s.push_str(&format!(
+        "Kani PASS 记录：**{}** 条；gap 登记：**{}** 条。\n\n",
+        d["kani_pass"], d["gaps"]
+    ));
+    s.push_str("证明链分层（量化范围如实标注，见 `docs/PROOF_CHAIN.md`）：\n\n| 层 | 名称 | 量化范围 | per |\n|---|---|---|---|\n");
+    for l in d["layers"].as_array().into_iter().flatten() {
+        let g = |k: &str| l.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        s.push_str(&format!(
+            "| {} | {} | {} | {} |\n",
+            g("layer"),
+            g("name"),
+            g("quantification"),
+            g("per")
+        ));
+    }
+    s.push_str("\n<!-- roadmap:begin -->\n```json\n");
+    s.push_str(&serde_json::to_string_pretty(d).unwrap_or_default());
+    s.push_str("\n```\n<!-- roadmap:end -->\n");
+    s
+}
+
+fn proof_roadmap_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let d = proof_roadmap_build(&r);
+    if sub.first().map(String::as_str) == Some("--write") {
+        let _ = fs::write(
+            r.join("proofs/roadmap.json"),
+            format!("{}\n", serde_json::to_string_pretty(&d).unwrap_or_default()),
+        );
+        let _ = fs::write(r.join("proofs/ROADMAP.md"), render_roadmap_md(&d));
+        println!("[roadmap] wrote proofs/ROADMAP.md + roadmap.json");
+        return ExitCode::SUCCESS;
+    }
+    if !r.join("proofs/roadmap.json").exists() {
+        println!("[roadmap][FAIL] 缺 proofs/roadmap.json（先 --write）");
+        return ExitCode::FAILURE;
+    }
+    let old = read_json_rel(&r, "proofs/roadmap.json");
+    let keys = [
+        "evidence_counts",
+        "total_evidence",
+        "kani_pass",
+        "gaps",
+        "layers",
+    ];
+    let stale: Vec<&str> = keys
+        .iter()
+        .copied()
+        .filter(|k| old.get(*k) != d.get(*k))
+        .collect();
+    if !stale.is_empty() {
+        println!("[roadmap][FAIL] 陈旧（需重生成）：{stale:?}");
+        return ExitCode::FAILURE;
+    }
+    println!("[roadmap][ok] 路线图与台账/证明链一致");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1175,6 +1483,8 @@ fn main() -> ExitCode {
         Some("po-check") => po_check(),
         Some("expected-check") => expected_check(),
         Some("gaps-check") => gaps_check(),
+        Some("kani-reach") => kani_reach_cmd(&args[2..]),
+        Some("proof-roadmap") => proof_roadmap_cmd(&args[2..]),
         _ => {
             eprintln!(
                 "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"
