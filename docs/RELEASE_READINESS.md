@@ -23,7 +23,7 @@
 - [ ] workflow `run_id` 绑定 steps 指纹（防同租户缓存复用绕过）
 - [ ] Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）
 - [ ] 部署方加固：HIDS/WAF/强口令/集中日志（**移交部署方**，需在部署验收单确认）
-- [ ] 文档收尾：`SECURITY.md`(披露) / `ARCHITECTURE.md` / `VERSIONING` / `COMPETITIVE` 客观基准数据
+- [x] 文档收尾：`SECURITY.md`（披露/范围/边界）/ `ARCHITECTURE.md` / `VERSIONING.md` / `COMPETITIVE.md` 实测基准
 - [ ] 第三方等保测评（授权范围）复测通过
 
 ## 出口标准（何时 `released = true`）

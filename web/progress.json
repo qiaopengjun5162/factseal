@@ -172,7 +172,7 @@
     }
   ],
   "release": {
-    "done": 10,
+    "done": 11,
     "items": [
       {
         "done": true,
@@ -239,15 +239,15 @@
         "name": "部署方加固：HIDS/WAF/强口令/集中日志（移交部署方，需在部署验收单确认）"
       },
       {
-        "done": false,
-        "name": "文档收尾：`SECURITY.md`(披露) / `ARCHITECTURE.md` / `VERSIONING` / `COMPETITIVE` 客观基准数据"
+        "done": true,
+        "name": "文档收尾：`SECURITY.md`（披露/范围/边界）/ `ARCHITECTURE.md` / `VERSIONING.md` / `COMPETITIVE.md` 实测基准"
       },
       {
         "done": false,
         "name": "第三方等保测评（授权范围）复测通过"
       }
     ],
-    "pct": 55.6,
+    "pct": 61.1,
     "total": 18
   },
   "released": false,
@@ -256,5 +256,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 14:37"
+  "updated_at": "2026-12-20 14:38"
 }
