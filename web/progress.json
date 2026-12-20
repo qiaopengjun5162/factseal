@@ -1,244 +1,256 @@
 {
-  "tasks": {
-    "done": 156,
-    "total": 156,
-    "pct": 100.0
-  },
-  "release": {
-    "done": 4,
-    "total": 14,
-    "pct": 28.6,
-    "items": [
-      {
-        "name": "安全审查 HIGH/MEDIUM 全部修复（`docs/SECURITY_REVIEW_FINAL.pdf`）+ curve25519 CVE 修复",
-        "done": true
-      },
-      {
-        "name": "PostgreSQL 实例集成实测通过（`pg_it` 3/3 + server `readyz backend=postgres`）",
-        "done": true
-      },
-      {
-        "name": "一键验收 `scripts/acceptance.sh` PASS + 真实性能入 `docs/PERFORMANCE.md`（P50/P99）",
-        "done": true
-      },
-      {
-        "name": "双语 README / 部署规格 / 等保预评估报告 / 管理制度文档",
-        "done": true
-      },
-      {
-        "name": "工具体 Python→Rust 全量（`xtask` 现 11/20；剩 proof/evidence/运维 9 个）",
-        "done": false
-      },
-      {
-        "name": "docker compose up + `nginx -t` + TLS 端到端实测（当前仅 `compose config` 语法通过，未真起）",
-        "done": false
-      },
-      {
-        "name": "并发/QPS 压测 + 百万级审计链性能（实测入 `docs/PERFORMANCE.md`）",
-        "done": false
-      },
-      {
-        "name": "libsqlite3 CVE 依赖治理（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）",
-        "done": false
-      },
-      {
-        "name": "Capability 细粒度授权（主体/对象范围/动作/约束交集，读·建议·改分权）",
-        "done": false
-      },
-      {
-        "name": "workflow `run_id` 绑定 steps 指纹（防同租户缓存复用绕过）",
-        "done": false
-      },
-      {
-        "name": "Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）",
-        "done": false
-      },
-      {
-        "name": "部署方加固：HIDS/WAF/强口令/集中日志（移交部署方，需在部署验收单确认）",
-        "done": false
-      },
-      {
-        "name": "文档收尾：`SECURITY.md`(披露) / `ARCHITECTURE.md` / `VERSIONING` / `COMPETITIVE` 客观基准数据",
-        "done": false
-      },
-      {
-        "name": "第三方等保测评（授权范围）复测通过",
-        "done": false
-      }
-    ]
-  },
   "branch": "main",
   "commit": "1f497f4",
-  "released": false,
-  "updated_at": "2026-12-20 13:49",
   "groups": [
     {
+      "done": 7,
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
-      "done": 7,
-      "total": 7,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 7
     },
     {
-      "name": "1A. P0 修正：Web 逻辑迁 WASM —— 前端纯壳化（高优先级 · 最先执行）",
       "done": 10,
-      "total": 10,
-      "pct": 100.0
+      "name": "1A. P0 修正：Web 逻辑迁 WASM —— 前端纯壳化（高优先级 · 最先执行）",
+      "pct": 100.0,
+      "total": 10
     },
     {
+      "done": 6,
       "name": "2. P1-① 输入模型补齐与服务层骨架",
-      "done": 6,
-      "total": 6,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 6
     },
     {
+      "done": 5,
       "name": "3. P1-② 身份鉴权与多租户（`auth` + `store`）",
-      "done": 5,
-      "total": 5,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 5
     },
     {
+      "done": 6,
       "name": "4. P1-③ 持久化审计存储与检索/导出（`store`）",
-      "done": 6,
-      "total": 6,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 6
     },
     {
-      "name": "5. P1-④ 策略管理（`rules` 状态机 + 在线编辑）",
       "done": 7,
-      "total": 7,
-      "pct": 100.0
+      "name": "5. P1-④ 策略管理（`rules` 状态机 + 在线编辑）",
+      "pct": 100.0,
+      "total": 7
     },
     {
+      "done": 4,
       "name": "6. P1-⑤ 配置中心与结构化可观测",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
+      "done": 4,
       "name": "7. P2-① 一键安装（`install`，写配置+备份+diff+撤销）",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
+      "done": 4,
       "name": "8. P2-② 真实客户端联调（非 printf 模拟）",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
+      "done": 5,
       "name": "9. P2-③ HTTP/OpenAPI 服务端 + 客户端 SDK",
-      "done": 5,
-      "total": 5,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 5
     },
     {
+      "done": 4,
       "name": "10. P3-① 更多规则纳入 Lean + 对账扩展（可与 P1/P2 并行）",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
+      "done": 8,
       "name": "11. P3-② Kani harness 扩展（独立 `kani/`）",
-      "done": 8,
-      "total": 8,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 8
     },
     {
-      "name": "12. P3-③ CI 化证明 + 机器可读 proof receipt",
       "done": 12,
-      "total": 12,
-      "pct": 100.0
+      "name": "12. P3-③ CI 化证明 + 机器可读 proof receipt",
+      "pct": 100.0,
+      "total": 12
     },
     {
+      "done": 4,
       "name": "13. P4-① 危险命令规则库数据化（`cmdguard` 改造）",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
+      "done": 3,
       "name": "14. P4-② 跨会话行为追踪（`flow-state`，承接 guard-flow）",
-      "done": 3,
-      "total": 3,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 3
     },
     {
+      "done": 4,
       "name": "15. P4-③ PII 脱敏 + 防绕过解码",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
+      "done": 4,
       "name": "16. P4-④ 前端加固 + Ed25519 证据签名 + 边界加固",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
+      "done": 6,
       "name": "17. P5-① 容器化 + 可复现构建 + 部署脚本/文档",
-      "done": 6,
-      "total": 6,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 6
     },
     {
+      "done": 6,
       "name": "18. P5-② 健康检查 / 限流 / 超时 + P99 基准 + 故障演练",
-      "done": 6,
-      "total": 6,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 6
     },
     {
-      "name": "19. 横切：验证证据与门禁可信度（贯穿 P1–P5）",
       "done": 9,
-      "total": 9,
-      "pct": 100.0
+      "name": "19. 横切：验证证据与门禁可信度（贯穿 P1–P5）",
+      "pct": 100.0,
+      "total": 9
     },
     {
+      "done": 4,
       "name": "20. 最终验收与需求覆盖对照",
-      "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 4
     },
     {
-      "name": "21. P1 MVP · A0：引入 `Storage` 抽象，消除「每请求 open Connection」（最高优先 · P1 首个落地）",
       "done": 5,
-      "total": 5,
-      "pct": 100.0
+      "name": "21. P1 MVP · A0：引入 `Storage` 抽象，消除「每请求 open Connection」（最高优先 · P1 首个落地）",
+      "pct": 100.0,
+      "total": 5
     },
     {
+      "done": 8,
       "name": "22. P1 MVP · B0：WorkflowGuard 3 步闭环（按序逐步判 + 整链留痕 + 整体收据）",
-      "done": 8,
-      "total": 8,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 8
     },
     {
+      "done": 8,
       "name": "23. P1 MVP · A1：PostgreSQL 后端落地（`sqlx-postgres` 池 + migrations + fail-closed）",
-      "done": 8,
-      "total": 8,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 8
     },
     {
+      "done": 3,
       "name": "24. P1 MVP 收尾（A0/B0/A1 收尾，可选增强）",
-      "done": 3,
-      "total": 3,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 3
     },
     {
+      "done": 3,
       "name": "25. 组件 registry / 包契约 / 变更路由 / 运维边界（R-QOS-1~4 · 横切工程纪律）",
-      "done": 3,
-      "total": 3,
-      "pct": 100.0
+      "pct": 100.0,
+      "total": 3
     },
     {
-      "name": "附录 C：架构决策新增任务",
       "done": 4,
-      "total": 4,
-      "pct": 100.0
+      "name": "附录 C：架构决策新增任务",
+      "pct": 100.0,
+      "total": 4
     },
     {
-      "name": "附录 D：来源补充任务（simple-zanzibar / qintopia-agent-os）",
       "done": 3,
-      "total": 3,
-      "pct": 100.0
+      "name": "附录 D：来源补充任务（simple-zanzibar / qintopia-agent-os）",
+      "pct": 100.0,
+      "total": 3
     }
-  ]
+  ],
+  "release": {
+    "done": 7,
+    "items": [
+      {
+        "done": true,
+        "name": "安全审查 HIGH/MEDIUM 全部修复（`docs/SECURITY_REVIEW_FINAL.pdf`）+ curve25519 CVE 修复"
+      },
+      {
+        "done": true,
+        "name": "PostgreSQL 实例集成实测通过（`pg_it` 3/3 + server `readyz backend=postgres`）"
+      },
+      {
+        "done": true,
+        "name": "一键验收 `scripts/acceptance.sh` PASS + 真实性能入 `docs/PERFORMANCE.md`（P50/P99）"
+      },
+      {
+        "done": true,
+        "name": "双语 README / 部署规格 / 等保预评估报告 / 管理制度文档"
+      },
+      {
+        "done": true,
+        "name": "门禁主链 Rust 化（`xtask gates` driver + file_hygiene/promise_strength/deploy_manifest/registry_"
+      },
+      {
+        "done": true,
+        "name": "证明/证据工具 Rust 化（coverage_check/po_check/expected_check/gaps_check/kani_reach/proof_roadmap/"
+      },
+      {
+        "done": true,
+        "name": "进度看板 Rust 化（progress，tasks/release 双口径，逐字对拍一致）"
+      },
+      {
+        "done": false,
+        "name": "剩余工具 Rust 化（evidence_receipt / proof_check / axiom_audit / mcp_conformance / md2docx，5/20 "
+      },
+      {
+        "done": false,
+        "name": "docker compose up + `nginx -t` + TLS 端到端实测（当前仅 `compose config` 语法通过，未真起）"
+      },
+      {
+        "done": false,
+        "name": "并发/QPS 压测 + 百万级审计链性能（实测入 `docs/PERFORMANCE.md`）"
+      },
+      {
+        "done": false,
+        "name": "libsqlite3 CVE 依赖治理（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）"
+      },
+      {
+        "done": false,
+        "name": "Capability 细粒度授权（主体/对象范围/动作/约束交集，读·建议·改分权）"
+      },
+      {
+        "done": false,
+        "name": "workflow `run_id` 绑定 steps 指纹（防同租户缓存复用绕过）"
+      },
+      {
+        "done": false,
+        "name": "Lean `GateSpec` 负金额语义与 Rust 对齐（规格 + parity 扩域）"
+      },
+      {
+        "done": false,
+        "name": "部署方加固：HIDS/WAF/强口令/集中日志（移交部署方，需在部署验收单确认）"
+      },
+      {
+        "done": false,
+        "name": "文档收尾：`SECURITY.md`(披露) / `ARCHITECTURE.md` / `VERSIONING` / `COMPETITIVE` 客观基准数据"
+      },
+      {
+        "done": false,
+        "name": "第三方等保测评（授权范围）复测通过"
+      }
+    ],
+    "pct": 41.2,
+    "total": 17
+  },
+  "released": false,
+  "tasks": {
+    "done": 156,
+    "pct": 100.0,
+    "total": 156
+  },
+  "updated_at": "2026-12-20 13:51"
 }

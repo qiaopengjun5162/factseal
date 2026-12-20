@@ -11,7 +11,10 @@
 - [x] 双语 README / 部署规格 / 等保预评估报告 / 管理制度文档
 
 ## 未完成（发布前必须处理；按优先级）
-- [ ] **工具体 Python→Rust 全量**（`xtask` 现 11/20；剩 proof/evidence/运维 9 个）
+- [x] 门禁主链 Rust 化（`xtask gates` driver + file_hygiene/promise_strength/deploy_manifest/registry_check/blast_radius/provenance；hook/CI/Justfile 已切）
+- [x] 证明/证据工具 Rust 化（coverage_check/po_check/expected_check/gaps_check/kani_reach/proof_roadmap/proof_receipt，均逐项对拍一致）
+- [x] 进度看板 Rust 化（progress，tasks/release 双口径，逐字对拍一致）
+- [ ] **剩余工具 Rust 化**（evidence_receipt / proof_check / axiom_audit / mcp_conformance / md2docx，5/20 未完成）
 - [ ] **docker compose up + `nginx -t` + TLS 端到端实测**（当前仅 `compose config` 语法通过，未真起）
 - [ ] **并发/QPS 压测 + 百万级审计链性能**（实测入 `docs/PERFORMANCE.md`）
 - [ ] **libsqlite3 CVE 依赖治理**（弃 `sqlx` metapackage → `sqlx-core+sqlx-postgres` + 升 `rusqlite`）
