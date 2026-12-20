@@ -1,9 +1,9 @@
 {
-  "done": 151,
+  "done": 155,
   "total": 156,
-  "pct": 96.8,
-  "commit": "e7f164c",
-  "updated_at": "2026-12-20 09:16",
+  "pct": 99.4,
+  "commit": "f40a110",
+  "updated_at": "2026-12-20 09:17",
   "groups": [
     {
       "name": "1. P0 基线守护与固化（已完成 · 保持零退步）",
@@ -55,9 +55,9 @@
     },
     {
       "name": "8. P2-② 真实客户端联调（非 printf 模拟）",
-      "done": 0,
+      "done": 4,
       "total": 4,
-      "pct": 0.0
+      "pct": 100.0
     },
     {
       "name": "9. P2-③ HTTP/OpenAPI 服务端 + 客户端 SDK",

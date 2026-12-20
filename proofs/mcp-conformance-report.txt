@@ -1,0 +1,39 @@
+=== MCP stdio 真实联调验收物（非模拟进程；8.1-8.4）===
+1) Proof passed: OK（proof_receipt verify）
+2) 钩子生效: guard_cmd 'rm -rf /' -> isError=True
+   放行对照: guard_cmd 'echo hi' -> isError=False
+   敏感路径: guard_file read .env -> isError=True
+3) 红拦同框: CLI decide refund 5000000 -> BLOCK
+
+--- Claude 集成配置 ---
+# 集成到 claude — 写入项目 .mcp.json 或 ~/.claude.json 的 mcpServers
+{
+  "mcpServers": {
+    "factseal-gate": {
+      "command": "/Users/qiaopengjun/Code/Rust/factseal/target/debug/factseal",
+      "args": ["mcp"]
+    }
+  }
+}
+--- Cursor 集成配置 ---
+# 集成到 cursor — 写入项目 .cursor/mcp.json 的 mcpServers
+{
+  "mcpServers": {
+    "factseal-gate": {
+      "command": "/Users/qiaopengjun/Code/Rust/factseal/target/debug/factseal",
+      "args": ["mcp"]
+    }
+  }
+}
+--- 码道 集成配置 ---
+# 集成到 codearts — 在码道 MCP 设置里添加 stdio server（命令如下）
+{
+  "mcpServers": {
+    "factseal-gate": {
+      "command": "/Users/qiaopengjun/Code/Rust/factseal/target/debug/factseal",
+      "args": ["mcp"]
+    }
+  }
+}
+
+RESULT: PASS
