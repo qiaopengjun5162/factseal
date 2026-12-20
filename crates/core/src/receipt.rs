@@ -13,7 +13,8 @@ pub fn decision_tag(d: &Decision) -> &'static str {
 }
 
 /// 完整 JSON 字符串转义（覆盖 " \ \b \f \n \r \t 及所有 <0x20 控制字符）。
-fn json_escape(s: &str) -> String {
+/// 供 receipt / CLI / MCP / WASM 共用，全项目 JSON 转义唯一权威实现。
+pub fn json_escape(s: &str) -> String {
     let mut o = String::new();
     for c in s.chars() {
         match c {
@@ -28,6 +29,14 @@ fn json_escape(s: &str) -> String {
             _ => o.push(c),
         }
     }
+    o
+}
+
+/// 带引号的 JSON 字符串字面量（内部复用 json_escape）。
+pub fn json_quote(s: &str) -> String {
+    let mut o = String::from("\"");
+    o.push_str(&json_escape(s));
+    o.push('"');
     o
 }
 

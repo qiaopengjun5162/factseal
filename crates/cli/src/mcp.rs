@@ -207,28 +207,7 @@ fn get<'a>(o: &'a J, key: &str) -> Option<&'a J> {
     }
 }
 
-fn jstr(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            _ => {
-                let u = c as u32;
-                if u < 0x20 {
-                    o.push_str(&format!("\\u{:04x}", u));
-                } else {
-                    o.push(c);
-                }
-            }
-        }
-    }
-    o.push('"');
-    o
-}
+use factseal_core::receipt::json_quote as jstr;
 
 fn id_json(id: &Option<J>) -> String {
     match id {

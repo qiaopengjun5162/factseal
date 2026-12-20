@@ -626,22 +626,8 @@ fn cmd_guard_file(args: &[String]) -> ExitCode {
     }
 }
 
-/// 最小 JSON 字符串转义（用于把任意路径安全写入 JSON 输出）。
-fn json_escape(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-            _ => o.push(c),
-        }
-    }
-    o
-}
+// JSON 转义统一复用 core 权威实现（消除重复）。
+use factseal_core::receipt::json_escape;
 
 fn cmd_integrate(args: &[String]) -> ExitCode {
     let target = args.first().map(String::as_str).unwrap_or("");

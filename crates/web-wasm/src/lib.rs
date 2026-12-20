@@ -36,24 +36,7 @@ fn code(d: &Decision) -> i32 {
     }
 }
 
-fn json_str(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '\t' => o.push_str("\\t"),
-            '\u{08}' => o.push_str("\\b"),
-            '\u{0c}' => o.push_str("\\f"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-            _ => o.push(c),
-        }
-    }
-    o.push('"');
-    o
-}
+use factseal_core::receipt::json_quote as json_str;
 
 /// 判定：0 allow / 1 block / 2 review。
 #[wasm_bindgen]
