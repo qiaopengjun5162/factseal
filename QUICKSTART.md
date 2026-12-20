@@ -27,25 +27,30 @@ cd web && python3 -m http.server 8765
 # 浏览器打开 http://127.0.0.1:8765 （策略台 / 拦截台 / 审计链）
 ```
 
-## 4. 服务端（权威判定，单机 SQLite）
+## 4. 服务端（权威判定，默认 PostgreSQL）
 ```bash
-# 本地/测试用 header 鉴权模式：身份 tenant=default / user=alice（服务端 seed 的 member）
-FACTSEAL_STORAGE=sqlite FACTSEAL_DB=/tmp/factseal.db \
+# 首次：本机建库（生产请用强口令与独立账号）
+createdb -h 127.0.0.1 -U postgres factseal
+
+# 生产口径：PostgreSQL + header 本地鉴权（生产改 credential，见下文）
+DATABASE_URL='postgres://postgres@127.0.0.1:5432/factseal' \
 FACTSEAL_ADDR=127.0.0.1:8099 FACTSEAL_AUTH_MODE=header \
   ./target/release/factseal-server &
 
 curl -s http://127.0.0.1:8099/healthz ; echo
-curl -s http://127.0.0.1:8099/readyz  ; echo
+curl -s http://127.0.0.1:8099/readyz  ; echo   # 期望 {"backend":"postgres",...}
 curl -s -X POST http://127.0.0.1:8099/decide -H 'content-type: application/json' \
   -H 'x-tenant: default' -H 'x-user: alice' \
   -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}' ; echo
 ```
-> **生产**：必须用 `credential` 模式（`FACTSEAL_CREDENTIALS=deploy/credentials.json`），置于 TLS 反代之后；见 `docs/DEPLOY.md` / `docs/DEPLOY_SPEC.md`。
+> 本地无 PostgreSQL 时，可显式回退 SQLite（**仅本地/离线演示，生产不用**）：
+> `FACTSEAL_STORAGE=sqlite FACTSEAL_DB=/tmp/factseal.db FACTSEAL_ADDR=127.0.0.1:8099 FACTSEAL_AUTH_MODE=header ./target/release/factseal-server &`
+>
+> **生产**：必须用 `credential` 模式（`FACTSEAL_CREDENTIALS` + `FACTSEAL_CAPABILITIES`），置于 TLS 反代之后；见 `docs/DEPLOY.md` / `docs/DEPLOY_SPEC.md`。
 
 ## 5. Docker（可选，含 TLS）
 ```bash
-docker compose -f deploy/docker-compose.yml up -d                         # server(sqlite)
-docker compose -f deploy/docker-compose.yml --profile pg up -d            # + postgres
+docker compose -f deploy/docker-compose.yml up -d                         # 默认 server + postgres
 docker compose -f deploy/docker-compose.yml --profile nginx up -d         # + nginx(443)
 # 证书放 deploy/certs/{fullchain.pem,privkey.pem}（.gitignore 已忽略私钥）
 ```

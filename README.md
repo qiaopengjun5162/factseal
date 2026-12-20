@@ -7,7 +7,7 @@ A **formally-verified compliance / safety gate** placed in front of every sensit
 ## Architecture (zero-dep core · service may use deps · pure-shell frontend)
 ```
 core (core/evidence, zero-dep): decision gate + guard(cmd/flow/file) + policy + canonical seal + audit chain + anchoring
-service: auth (ReBAC / simple-zanzibar) · audit store (SQLite) · HTTP server (axum) · one-click install · Ed25519 signing · observability
+service: auth (ReBAC / simple-zanzibar + Capability) · audit store (PostgreSQL; SQLite optional local) · HTTP server (axum) · one-click install · Ed25519 signing · observability
 interfaces: CLI · MCP (5 tools) · Web (Rust→WASM, pure-shell frontend that only calls)
 ```
 `just check-arch` enforces the boundaries: zero-dep core / web-wasm only depends on wasm-bindgen / core never depends on the service layer.
@@ -16,7 +16,7 @@ interfaces: CLI · MCP (5 tools) · Web (Rust→WASM, pure-shell frontend that o
 - **P0 decision**: `decide` / `receipt [--json]` (mechanically-verified / assumptions / out-of-scope + seal) / `guard-cmd` (semantic parse, command chains) / `guard-flow` (data-exfiltration flow) / `guard-file` (sensitive paths) / `decide-policy` (policy.toml) / `seal` / `verify` / `demo`
 - **MCP**: `factseal mcp` with 5 tools (gate_decide / guard_cmd / flow / file / gate_receipt); `integrate` prints client config
 - **Web**: `web/` three screens + local Rust→WASM decision + receipt card (copy JSON) + evidence badge (pure shell; all logic in Rust/WASM)
-- **P1 service**: multi-tenant auth (ReBAC) · persistent audit (SQLite) · policy/config/observability skeleton
+- **P1 service**: multi-tenant auth (ReBAC + Capability) · persistent audit (PostgreSQL; SQLite optional local) · policy/config/observability skeleton
 - **P2 integration**: axum HTTP/OpenAPI server (authoritative decision) · one-click install · SDK
 - **P4 security**: audit-chain **anchoring** · Ed25519 **evidence signing** · command **anti-bypass** (base64/xxd/eval) · WASM integrity hash
 - **P5 deploy**: `factseal-server` binary · Dockerfile · health checks
