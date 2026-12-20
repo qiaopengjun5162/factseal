@@ -1,6 +1,6 @@
 {
-  "commit": "cb210b806b0f7292caac498d7e56bd8199cd1a4a",
-  "cargo_lock": "5206bfb7bd42bc5f12244a06463dcf1dddd51ef56b89344c918593641bb0522f",
+  "commit": "7478bf17046a3bcc86deae7a9b61e7788de34953",
+  "cargo_lock": "65198e90aba6d0cbdf3600af1fffc215e937c2d10ce37a21999762460c75cafc",
   "toolchain": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "lean": "leanprover/lean4:v4.27.0"

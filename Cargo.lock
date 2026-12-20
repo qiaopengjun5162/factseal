@@ -450,6 +450,10 @@ name = "factseal-evidence"
 version = "0.1.0"
 
 [[package]]
+name = "factseal-rules"
+version = "0.1.0"
+
+[[package]]
 name = "factseal-sdk"
 version = "0.1.0"
 dependencies = [
