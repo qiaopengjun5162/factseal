@@ -1758,6 +1758,167 @@ fn progress_cmd(_sub: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn walk_exts(dir: &Path, exts: &[&str]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if p.is_dir() {
+            if name == "target" || name == ".lake" {
+                continue;
+            }
+            out.extend(walk_exts(&p, exts));
+        } else if p
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|x| exts.contains(&x))
+            .unwrap_or(false)
+        {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn evidence_source_hash(r: &Path) -> String {
+    sha_files_paths(r, &walk_exts(r, &["rs", "lean", "toml"]))
+}
+
+fn test_count_scan(r: &Path) -> u64 {
+    let mut n = 0u64;
+    for p in walk_exts(r, &["rs"]) {
+        if p.to_string_lossy().contains("/xtask/") {
+            continue;
+        }
+        let t = fs::read_to_string(&p).unwrap_or_default();
+        n += t.matches("#[test]").count() as u64;
+        n += t.matches("#[tokio::test]").count() as u64;
+        n += t.matches("#[kani::proof").count() as u64;
+    }
+    n
+}
+
+/// 证据收据（等价 scripts/evidence_receipt.py）：source_hash + test_count + 单调性(+base 理由)。
+fn evidence_receipt_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let ev_path = r.join("web/evidence.json");
+    let base_path = r.join("proofs/evidence_baseline.json");
+    let env_reason = std::env::var("FACTSEAL_TEST_DECREASE_REASON")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let coverage_floor: f64 = std::env::var("FACTSEAL_COVERAGE_FLOOR")
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0.0);
+    let write = sub.first().map(|s| s == "--write").unwrap_or(false);
+    let sh = evidence_source_hash(&r);
+    let tc = test_count_scan(&r);
+    let base = read_json_rel(&r, "proofs/evidence_baseline.json");
+    let peak = base
+        .get("peak_test_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if write {
+        let mut ev = read_json_rel(&r, "web/evidence.json");
+        if !ev.is_object() {
+            ev = json!({});
+        }
+        let ev_reason = ev
+            .get("test_decrease_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let base_reason = base
+            .get("test_decrease_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let reason = if !env_reason.is_empty() {
+            env_reason.clone()
+        } else if !ev_reason.is_empty() {
+            ev_reason
+        } else {
+            base_reason
+        };
+        if tc < peak && reason.is_empty() {
+            println!("[evidence][FAIL] 测试数下降 {peak}->{tc} 且未声明理由(FACTSEAL_TEST_DECREASE_REASON)，拒绝签发");
+            return ExitCode::FAILURE;
+        }
+        let new_peak = peak.max(tc);
+        let prev_sh = ev
+            .get("source_hash")
+            .and_then(Value::as_str)
+            .map(String::from);
+        let stale = prev_sh.as_deref().map(|p| p != sh).unwrap_or(false);
+        if let Value::Object(o) = &mut ev {
+            o.insert("source_hash".into(), Value::String(sh.clone()));
+            o.insert("test_count".into(), Value::from(tc));
+            o.insert("coverage_floor".into(), json!(coverage_floor));
+            o.insert("stale".into(), Value::Bool(stale));
+            o.insert("test_decrease_reason".into(), Value::String(reason.clone()));
+        }
+        let _ = fs::write(
+            &ev_path,
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&ev).unwrap_or_default()
+            ),
+        );
+        let base_new = json!({"peak_test_count": new_peak, "test_decrease_reason": reason});
+        let _ = fs::write(
+            &base_path,
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&base_new).unwrap_or_default()
+            ),
+        );
+        println!("[evidence] 写入 source_hash / test_count={tc} / coverage_floor / stale；峰值={new_peak}");
+        return ExitCode::SUCCESS;
+    }
+    let ev = read_json_rel(&r, "web/evidence.json");
+    if ev.get("source_hash").is_none() {
+        println!("[evidence][FAIL] 证据收据缺 source_hash（先 --write）");
+        return ExitCode::FAILURE;
+    }
+    let mut err = false;
+    if ev.get("source_hash").and_then(Value::as_str) != Some(sh.as_str()) {
+        println!("[evidence][FAIL] source_hash 陈旧（源码已变更，需重签）");
+        err = true;
+    }
+    let ev_reason = ev
+        .get("test_decrease_reason")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let base_reason = base
+        .get("test_decrease_reason")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let stored = if !ev_reason.is_empty() {
+        ev_reason
+    } else {
+        base_reason
+    };
+    if tc < peak && env_reason.is_empty() && stored.is_empty() {
+        println!("[evidence][FAIL] 测试数 {tc} 低于峰值 {peak}（删测未声明理由）");
+        err = true;
+    }
+    if err {
+        return ExitCode::FAILURE;
+    }
+    println!("[evidence][ok] source_hash 最新、测试数不低于峰值");
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -1776,6 +1937,7 @@ fn main() -> ExitCode {
         Some("proof-roadmap") => proof_roadmap_cmd(&args[2..]),
         Some("proof-receipt") => proof_receipt_cmd(&args[2..]),
         Some("progress") => progress_cmd(&args[2..]),
+        Some("evidence-receipt") => evidence_receipt_cmd(&args[2..]),
         _ => {
             eprintln!(
                 "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze]"

@@ -36,7 +36,7 @@ def source_hash():
 def test_count():
     n = 0
     for p in ROOT.rglob("*.rs"):
-        if "target" in p.parts:
+        if "target" in p.parts or "xtask" in p.parts:
             continue
         t = p.read_text(encoding="utf-8", errors="replace")
         n += len(re.findall(r"#\[(?:tokio::)?test\]", t))
