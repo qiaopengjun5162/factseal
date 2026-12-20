@@ -1,5 +1,5 @@
 # 单一门禁事实源（19.8 / E10）
-# 本地 pre-commit 钩子 / `just check` / CI 全部通过 `scripts/gates.py` 从此文件派生，消除命令集漂移。
+# 本地 pre-commit 钩子 / `just check` / CI 全部通过 `./target/debug/factseal-xtask gates` 从此文件派生，消除命令集漂移。
 # 字段：name, cmd, stage(pre-commit|ci|both), scope(staged|all-files), required, desc, slow?
 # 反模式治理：本地钩子只做快速反馈（--no-verify 可绕过）；CI 以 --all-files 无条件兜底，绕过者仍被拦。
 
@@ -29,8 +29,8 @@ required = true
 
 [[gate]]
 name = "typos"
-desc = "拼写检查（未安装则 SKIP，不阻断）"
-cmd = "bash -c 'command -v typos >/dev/null 2>&1 && typos crates web scripts Justfile || echo \"[skip] typos 未安装\"'"
+desc = "拼写检查（未安装则 SKIP；已安装则发现拼写错误即失败，fail-closed）"
+cmd = "bash -c 'if ! command -v typos >/dev/null 2>&1; then echo \"[skip] typos 未安装\"; exit 0; fi; typos crates web scripts Justfile'"
 stage = "both"
 scope = "all-files"
 required = true

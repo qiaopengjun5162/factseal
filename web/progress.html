@@ -34,7 +34,7 @@ h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bot
   <div class="ring" id="ring" style="--p:0"><b id="rpct">—<small>%</small></b><span class="lab">生产就绪</span></div>
   <div class="big">
     <div>生产就绪：<span class="k" id="rdone">—</span> / <span class="k" id="rtotal">—</span> 项 · 状态：<span id="reltag" class="tag">—</span></div>
-    <div>任务清单（tasks.md，<b>仅供参考，不等于完成</b>）：<span class="k" id="tdone">—</span> / <span class="k" id="ttotal">—</span>（<span class="k" id="tpct">—</span>%）</div>
+    <div>任务清单（tasks.md，<b>仅供参考，不等于完成</b>）：<span class="k" id="tdone">—</span> / <span class="k" id="t-total">—</span>（<span class="k" id="tpct">—</span>%）</div>
     <div>主分支 commit：<span class="k" id="commit">—</span>（<span class="k" id="branch">—</span>）</div>
     <div>更新时间：<span class="k" id="updated">—</span> · 跑 <code>just progress</code> 重算</div>
   </div>
@@ -57,7 +57,7 @@ async function load(){
     if(rel.total>0 && rel.done===rel.total) el("ring").classList.add("ok");
     el("rdone").textContent=rel.done; el("rtotal").textContent=rel.total;
     const tag=el("reltag"); tag.textContent=d.released?"已发布":"未发布（进行中）"; tag.className="tag "+(d.released?"yes":"no");
-    el("tdone").textContent=tk.done; el("ttotal").textContent=tk.total; el("tpct").textContent=tk.pct;
+    el("tdone").textContent=tk.done; el("t-total").textContent=tk.total; el("tpct").textContent=tk.pct;
     el("commit").textContent=d.commit; el("branch").textContent=d.branch; el("updated").textContent=d.updated_at;
     el("sub").textContent="生产就绪 "+rel.done+"/"+rel.total+"（"+rel.pct+"%）· 主分支 commit "+d.commit+" · 更新 "+d.updated_at;
     const ib=el("items"); ib.innerHTML="";

@@ -17,9 +17,9 @@
 | 现象 | 处理 |
 |---|---|
 | `cargo build --offline` 失败（缺依赖） | 先联网 `cargo fetch` 或去掉 `--offline` 预取一次 |
-| `proof_honesty` 报 stale（改了 core/evidence） | 重签：`proof_receipt.py write`、`provenance.py write`、`evidence_receipt.py --write`、`kani_reach.py --write`、`proof_roadmap.py --write`、`proof_check.py --write-readme` |
+| `proof_honesty` 报 stale（改了 core/evidence） | 重签：`./target/debug/factseal-xtask proof-receipt write`、`./target/debug/factseal-xtask provenance write`、`./target/debug/factseal-xtask evidence-receipt --write`、`./target/debug/factseal-xtask kani-reach --write`、`./target/debug/factseal-xtask proof-roadmap --write`、`./target/debug/factseal-xtask proof-check --write-readme` |
 | `pure_shell`/wasm 完整性失败 | `bash scripts/gen_integrity.sh`（写 `web/integrity.json`）后重跑；重建 wasm：`wasm-pack build crates/web-wasm --target web --out-dir ../../web/pkg --release` |
-| `gates.lock` 校验失败（改了 gates.toml 的 required/stage/scope） | 显式 `python3 scripts/gates.py --freeze` 重新冻结，并走 CODEOWNERS 复核 |
+| `gates.lock` 校验失败（改了 gates.toml 的 required/stage/scope） | 显式 `./target/debug/factseal-xtask gates --freeze` 重新冻结，并走 CODEOWNERS 复核 |
 
 ## 前端
 | 现象 | 处理 |

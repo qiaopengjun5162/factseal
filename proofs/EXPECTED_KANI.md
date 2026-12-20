@@ -1,6 +1,6 @@
 # Expected Kani Results
 
-本表登记每个 Kani harness 的**期望结论**（机读：`proofs/expected_kani.json`；校验：`scripts/expected_check.py`）。
+本表登记每个 Kani harness 的**期望结论**（机读：`proofs/expected_kani.json`；校验：`./target/debug/factseal-xtask expected-check`）。
 
 ## 规则（fail-closed）
 

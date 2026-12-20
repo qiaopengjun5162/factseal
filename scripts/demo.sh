@@ -22,9 +22,9 @@ echo "=== 3) 服务端判定 + 审计 ==="
 curl -s -X POST "$API/v1/decide" -H 'content-type: application/json' \
   -H 'x-tenant: default' -H 'x-user: alice' \
   -d '{"op_type":"refund","amount_cents":5000000,"contains_pii":false}' \
-  | python3 -c "import sys,json;d=json.load(sys.stdin);print('decide: verdict=',d.get('verdict'),'seal=',d.get('seal'))" 2>/dev/null || echo "decide: (解析失败)"
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const d=JSON.parse(s);console.log("decide: verdict="+d.verdict+" seal="+d.seal)}catch(e){process.exit(1)}})' 2>/dev/null || echo "decide: (解析失败)"
 curl -s "$API/v1/audit" -H 'x-tenant: default' \
-  | python3 -c "import sys,json;d=json.load(sys.stdin);print('audit: count=',d.get('count'),'verified=',d.get('verified'))" 2>/dev/null || echo "audit: (解析失败)"
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const d=JSON.parse(s);console.log("audit: count="+d.count+" verified="+d.verified)}catch(e){process.exit(1)}})' 2>/dev/null || echo "audit: (解析失败)"
 
 FACTSEAL_ADDR=127.0.0.1:$PORT bash scripts/stop.sh
 echo

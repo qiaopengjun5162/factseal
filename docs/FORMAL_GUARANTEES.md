@@ -32,7 +32,7 @@
 - S6 L4/L5 为 golden/样例级验证（非穷举全称）。
 - S7 SHA-256 实现与 DB 引擎语义作为 trusted base。
 
-**版本增量**：后续如引入 CU 计量或新建模，须在本文与 `scripts/proof_receipt.py::SIMPLIFICATIONS` 同步增补条目（同源维护）。
+**版本增量**：后续如引入 CU 计量或新建模，须在本文与 `crates/xtask/src/main.rs::SIMPLIFICATIONS` 同步增补条目（同源维护）。
 
 ## 4. 停机性 / 资源
 

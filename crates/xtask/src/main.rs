@@ -4,7 +4,8 @@
 //! 已移植：file-hygiene · promise-strength · deploy-manifest · registry-check · blast-radius ·
 //! provenance(write|verify|bind) · gates(<stage> [--list] [--freeze]) · coverage-check · po-check ·
 //! expected-check · gaps-check · kani-reach · proof-roadmap · proof-receipt · progress ·
-//! evidence-receipt · axiom-audit · mcp-conformance · proof-check([--selftest|--write-readme])。
+//! evidence-receipt · axiom-audit · mcp-conformance · proof-check([--selftest|--write-readme]) ·
+//! md2docx(<in.md> <out.docx>) · kani-harnesses（供 kani*.sh 解析清单） · axiom-scan（Lean sorry/未登记公理静态扫描）。
 //! 说明：registry/gates 的 TOML 用手写最小子集解析（仅本项目格式），避免引入 toml crate。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -757,7 +758,7 @@ fn gates_verify(r: &Path, gates: &[Gate]) -> bool {
     let lock = r.join("gates.lock");
     if !lock.is_file() {
         println!(
-            "[gates][FAIL] 缺 gates.lock（运行 python3 scripts/gates.py --freeze 生成；变更 gates.toml cmd 须显式重生成，配合 CODEOWNERS 防 PR 注入）"
+            "[gates][FAIL] 缺 gates.lock（运行 ./target/debug/factseal-xtask gates --freeze 生成；变更 gates.toml cmd 须显式重生成，配合 CODEOWNERS 防 PR 注入）"
         );
         return false;
     }
@@ -883,7 +884,7 @@ fn parse_coverage(path: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// 门禁 ↔ 负向样本双向对账（等价 scripts/coverage_check.py）。
+/// 门禁 ↔ 负向样本双向对账（Rust 实现替代 scripts/coverage_check.py）。
 fn coverage_check() -> ExitCode {
     let r = root();
     let gates: Vec<String> = parse_gates(&r.join("gates.toml"))
@@ -920,7 +921,7 @@ fn coverage_check() -> ExitCode {
     }
 }
 
-/// panic/溢出 PO 清单校验（等价 scripts/po_check.py）。
+/// panic/溢出 PO 清单校验（Rust 实现替代 scripts/po_check.py）。
 fn po_check() -> ExitCode {
     let r = root();
     let doc: Value = fs::read_to_string(r.join("proofs/po.json"))
@@ -985,7 +986,7 @@ fn po_check() -> ExitCode {
     }
 }
 
-/// Expected Kani 校验（等价 scripts/expected_check.py）。
+/// Expected Kani 校验（Rust 实现替代 scripts/expected_check.py）。
 fn expected_check() -> ExitCode {
     let r = root();
     let read_json = |p: &str| -> Value {
@@ -1091,7 +1092,7 @@ fn expected_check() -> ExitCode {
     }
 }
 
-/// gaps 机读登记校验（等价 scripts/gaps_check.py）。
+/// gaps 机读登记校验（Rust 实现替代 scripts/gaps_check.py）。
 fn gaps_check() -> ExitCode {
     let r = root();
     let gaps_path = r.join("proofs/gaps.json");
@@ -1566,7 +1567,7 @@ fn proof_receipt_build(r: &Path) -> Value {
         "proof_chain": extract_proof_chain(r),
         "simplifications": SIMPLIFICATIONS,
         "promise_strength": promise_strength_list(r),
-        "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale",
+        "generated_note": "由 factseal-xtask proof-receipt 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale",
     })
 }
 
@@ -1628,7 +1629,7 @@ fn pct(d: usize, t: usize) -> f64 {
     }
 }
 
-/// 进度看板计算（等价 scripts/progress.py）：tasks 与 release 双口径 -> web/progress.json。
+/// 进度看板计算（Rust 实现替代 scripts/progress.py）：tasks 与 release 双口径 -> web/progress.json。
 fn progress_cmd(_sub: &[String]) -> ExitCode {
     let r = root();
     let mut groups: Vec<Value> = Vec::new();
@@ -1803,7 +1804,7 @@ fn test_count_scan(r: &Path) -> u64 {
     n
 }
 
-/// 证据收据（等价 scripts/evidence_receipt.py）：source_hash + test_count + 单调性(+base 理由)。
+/// 证据收据（Rust 实现替代 scripts/evidence_receipt.py）：source_hash + test_count + 单调性(+base 理由)。
 fn evidence_receipt_cmd(sub: &[String]) -> ExitCode {
     let r = root();
     let ev_path = r.join("web/evidence.json");
@@ -1931,7 +1932,7 @@ fn py_set(items: &[String]) -> String {
         .join(", ")
 }
 
-/// 定理级公理依赖审计（等价 scripts/axiom_audit.py）：lake env lean 跑 #print axioms，依赖 ⊆ 白名单。
+/// 定理级公理依赖审计（Rust 实现替代 scripts/axiom_audit.py）：lake env lean 跑 #print axioms，依赖 ⊆ 白名单。
 fn axiom_audit_cmd(sub: &[String]) -> ExitCode {
     let r = root();
     let lean = r.join("lean");
@@ -2081,7 +2082,7 @@ fn py_bool(v: Option<bool>) -> String {
     }
 }
 
-/// MCP stdio 真实联调（等价 scripts/mcp_conformance.py）：驱动真实 factseal mcp 进程。
+/// MCP stdio 真实联调（Rust 实现替代 scripts/mcp_conformance.py）：驱动真实 factseal mcp 进程。
 fn mcp_conformance_cmd(_sub: &[String]) -> ExitCode {
     use std::io::Write as _;
     use std::process::Stdio;
@@ -2243,7 +2244,7 @@ fn mcp_conformance_cmd(_sub: &[String]) -> ExitCode {
     }
 }
 
-// ---------------- proof-check（等价 scripts/proof_check.py：证据反注水门禁） ----------------
+// ---------------- proof-check（Rust 实现替代 scripts/proof_check.py：证据反注水门禁） ----------------
 
 const LEDGER_KINDS: &[&str] = &["kani", "lean", "parity", "test", "gate"];
 const LEVELS: &[&str] = &["kernel", "spec", "system", "rule"];
@@ -2269,6 +2270,9 @@ struct Promised {
     promise: String,
     evidence_list: Vec<String>,
 }
+
+type TsvTable = (Vec<String>, Vec<HashMap<String, String>>);
+type Mutation = (&'static str, fn(&mut World), &'static str);
 
 #[derive(Clone)]
 struct World {
@@ -2328,7 +2332,7 @@ fn skip_ws(text: &str, mut k: usize) -> usize {
 }
 
 /// 读 TSV（支持 BOM；跳过空行与 `#` 注释行），列数不符即报错。
-fn proof_read_tsv(path: &Path) -> Result<(Vec<String>, Vec<HashMap<String, String>>), String> {
+fn proof_read_tsv(path: &Path) -> Result<TsvTable, String> {
     let raw = fs::read_to_string(path)
         .map_err(|e| format!("[FAIL] 读取 {} 失败: {e}", path.display()))?;
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
@@ -2374,9 +2378,7 @@ fn kani_fn_after(text: &str, start: usize) -> Option<String> {
         if !text[k..].starts_with("#[") {
             break;
         }
-        let Some(rel_end) = text[k + 2..].find(']') else {
-            return None;
-        };
+        let rel_end = text[k + 2..].find(']')?;
         k = skip_ws(text, k + 2 + rel_end + 1);
     }
     let rest = text.get(k..)?;
@@ -2628,7 +2630,7 @@ fn proof_load_world(root: &Path) -> Result<World, String> {
 
 fn proof_render_status(w: &World) -> String {
     let mut lines: Vec<String> = vec![
-        "<!-- proofs:begin (generated from proofs/promises.tsv + proofs/ledger.tsv by scripts/proof_check.py --write-readme; do not edit by hand) -->".to_string(),
+        "<!-- proofs:begin (generated from proofs/promises.tsv + proofs/ledger.tsv by factseal-xtask proof-check --write-readme; do not edit by hand) -->".to_string(),
         "## 用户承诺与证明台账（自动生成 · `just proof-honesty` 机器核对）".to_string(),
         String::new(),
         "| ID | 用户承诺 | 层级 | 状态 | 证据 |".to_string(),
@@ -2883,7 +2885,7 @@ fn proof_validate(w: &World) -> Vec<String> {
         Some(cur) => {
             if cur != proof_render_status(w) {
                 errs.push(
-                    "README.md 证明状态块已过期：跑 python3 scripts/proof_check.py --write-readme"
+                    "README.md 证明状态块已过期：跑 ./target/debug/factseal-xtask proof-check --write-readme"
                         .to_string(),
                 );
             }
@@ -2938,7 +2940,7 @@ fn m_missing_doc(x: &mut World) {
 }
 
 fn proof_selftest(w: &World) -> usize {
-    let mutations: [(&str, fn(&mut World), &str); 7] = [
+    let mutations: [Mutation; 7] = [
         (
             "PROVED 只给 gate 证据必须拒",
             m_proved_without_formal,
@@ -3023,6 +3025,382 @@ fn proof_check_cmd(sub: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+// ---------------- md2docx（Rust 实现替代 scripts/md2docx.py：极简 Markdown -> .docx，零依赖） ----------------
+
+fn md_zip_crc32(data: &[u8]) -> u32 {
+    let mut table = [0u32; 256];
+    for (i, slot) in table.iter_mut().enumerate() {
+        let mut c = i as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+        }
+        *slot = c;
+    }
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc = table[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
+    }
+    crc ^ 0xFFFF_FFFF
+}
+
+fn md_zip_stored(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    let push16 = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
+    let push32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    for (name, data) in entries {
+        let nb = name.as_bytes();
+        let crc = md_zip_crc32(data);
+        let offset = out.len() as u32;
+        push32(&mut out, 0x0403_4b50);
+        push16(&mut out, 20);
+        push16(&mut out, 0x0800); // UTF-8 文件名
+        push16(&mut out, 0); // STORED
+        push16(&mut out, 0); // time
+        push16(&mut out, 0x0021); // 1980-01-01
+        push32(&mut out, crc);
+        push32(&mut out, data.len() as u32);
+        push32(&mut out, data.len() as u32);
+        push16(&mut out, nb.len() as u16);
+        push16(&mut out, 0);
+        out.extend_from_slice(nb);
+        out.extend_from_slice(data);
+
+        push32(&mut central, 0x0201_4b50);
+        push16(&mut central, 20);
+        push16(&mut central, 20);
+        push16(&mut central, 0x0800);
+        push16(&mut central, 0);
+        push16(&mut central, 0);
+        push16(&mut central, 0x0021);
+        push32(&mut central, crc);
+        push32(&mut central, data.len() as u32);
+        push32(&mut central, data.len() as u32);
+        push16(&mut central, nb.len() as u16);
+        push16(&mut central, 0);
+        push16(&mut central, 0);
+        push16(&mut central, 0);
+        push16(&mut central, 0);
+        push32(&mut central, 0);
+        push32(&mut central, offset);
+        central.extend_from_slice(nb);
+    }
+    let cd_offset = out.len() as u32;
+    let cd_size = central.len() as u32;
+    out.extend_from_slice(&central);
+    push32(&mut out, 0x0605_4b50);
+    push16(&mut out, 0);
+    push16(&mut out, 0);
+    push16(&mut out, entries.len() as u16);
+    push16(&mut out, entries.len() as u16);
+    push32(&mut out, cd_size);
+    push32(&mut out, cd_offset);
+    push16(&mut out, 0);
+    out
+}
+
+fn md_esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn md_clean(s: &str) -> String {
+    s.replace("**", "").replace('`', "")
+}
+
+struct MdPara {
+    text: String,
+    bold: bool,
+    italic: bool,
+    mono: bool,
+    indent: bool,
+    sz: u32,
+    color: Option<&'static str>,
+}
+
+fn md_para(p: &MdPara) -> String {
+    let mut rpr = String::from("<w:rPr>");
+    if p.mono {
+        rpr.push_str("<w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\"/>");
+    }
+    if p.bold {
+        rpr.push_str("<w:b/>");
+    }
+    if p.italic {
+        rpr.push_str("<w:i/>");
+    }
+    rpr.push_str(&format!("<w:sz w:val=\"{}\"/>", p.sz));
+    if let Some(c) = p.color {
+        rpr.push_str(&format!("<w:color w:val=\"{c}\"/>"));
+    }
+    rpr.push_str("</w:rPr>");
+    let ppr = if p.indent {
+        "<w:pPr><w:ind w:left=\"420\"/></w:pPr>"
+    } else {
+        ""
+    };
+    format!(
+        "<w:p>{ppr}<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
+        md_esc(&p.text)
+    )
+}
+
+fn md_para_of(text: String, sz: u32) -> MdPara {
+    MdPara {
+        text,
+        bold: false,
+        italic: false,
+        mono: false,
+        indent: false,
+        sz,
+        color: None,
+    }
+}
+
+fn md_render_document(md: &str) -> (String, usize) {
+    let mut body: Vec<String> = Vec::new();
+    let mut in_code = false;
+    let mut buf: Vec<String> = Vec::new();
+    for raw in md.lines() {
+        let line = raw.trim_end_matches('\n');
+        if line.trim_start().starts_with("```") {
+            if !in_code {
+                in_code = true;
+                buf.clear();
+            } else {
+                in_code = false;
+                for c in &buf {
+                    let mut p = md_para_of(md_clean(c), 18);
+                    p.mono = true;
+                    p.color = Some("555555");
+                    body.push(md_para(&p));
+                }
+                buf.clear();
+            }
+            continue;
+        }
+        if in_code {
+            buf.push(line.to_string());
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("### ") {
+            let mut p = md_para_of(md_clean(rest), 24);
+            p.bold = true;
+            p.color = Some("2E5496");
+            body.push(md_para(&p));
+        } else if let Some(rest) = line.strip_prefix("## ") {
+            let mut p = md_para_of(md_clean(rest), 28);
+            p.bold = true;
+            p.color = Some("1F4E79");
+            body.push(md_para(&p));
+        } else if let Some(rest) = line.strip_prefix("# ") {
+            let mut p = md_para_of(md_clean(rest), 40);
+            p.bold = true;
+            p.color = Some("1F3864");
+            body.push(md_para(&p));
+        } else if let Some(rest) = line.strip_prefix("> ") {
+            let mut p = md_para_of(md_clean(rest), 20);
+            p.italic = true;
+            p.color = Some("666666");
+            body.push(md_para(&p));
+        } else if line.trim().is_empty() {
+            continue;
+        } else if line.trim_start().starts_with("- ") {
+            let mut p = md_para_of(format!("• {}", md_clean(&line.trim_start()[2..])), 21);
+            p.indent = true;
+            body.push(md_para(&p));
+        } else {
+            body.push(md_para(&md_para_of(md_clean(line), 21)));
+        }
+    }
+    let doc = format!(
+        "{}{}{}{}",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>",
+        body.join(""),
+        "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:body></w:document>",
+        ""
+    );
+    (doc, body.len())
+}
+
+fn md2docx_cmd(sub: &[String]) -> ExitCode {
+    let (Some(inp), Some(outp)) = (sub.first(), sub.get(1)) else {
+        eprintln!("用法: factseal-xtask md2docx <in.md> <out.docx>");
+        return ExitCode::from(2);
+    };
+    let md = match fs::read_to_string(inp) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("[FAIL] 读取 {inp} 失败: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (doc, paras) = md_render_document(&md);
+    let content_types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+    let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+    let zip = md_zip_stored(&[
+        ("[Content_Types].xml", content_types.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
+        ("word/document.xml", doc.as_bytes()),
+    ]);
+    if let Err(e) = fs::write(outp, &zip) {
+        eprintln!("[FAIL] 写 {outp} 失败: {e}");
+        return ExitCode::FAILURE;
+    }
+    println!("wrote {outp} paras {paras}");
+    ExitCode::SUCCESS
+}
+
+/// 打印 kani-list.json 中登记的 harness（一行一条），供 scripts/kani{,_ci}.sh 使用（替代内联 Python）。
+/// `--exclude-file <suffix>`：跳过文件名以该后缀结尾的条目（CI 拆 plain / contracts 两组）。
+fn kani_harnesses_cmd(sub: &[String]) -> ExitCode {
+    let r = root();
+    let exclude = sub
+        .iter()
+        .position(|s| s == "--exclude-file")
+        .and_then(|i| sub.get(i + 1))
+        .cloned();
+    let man = read_json_rel(&r, "crates/core/kani-list.json");
+    let mut n = 0usize;
+    if let Some(h) = man.get("harnesses").and_then(Value::as_object) {
+        for (file, v) in h {
+            if let Some(ex) = &exclude {
+                if file.ends_with(ex.as_str()) {
+                    continue;
+                }
+            }
+            if let Some(a) = v.as_array() {
+                for x in a {
+                    if let Some(s) = x.as_str() {
+                        println!("{s}");
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    if n == 0 {
+        eprintln!("[FAIL] crates/core/kani-list.json 中没有 harness");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// 静态 Lean 卫生扫描（Rust 实现替代 scripts/proof_honesty.sh 的内联 Python）：
+/// 递归 lean/（跳过 .lake）查 sorry/admit 与未登记 axiom（manifest.allowed_axioms 之外）。
+fn axiom_scan_cmd(_sub: &[String]) -> ExitCode {
+    let r = root();
+    let man = read_json_rel(&r, "proof-manifest.json");
+    let mut allowed: HashSet<String> = HashSet::new();
+    if let Some(a) = man.get("allowed_axioms").and_then(Value::as_array) {
+        for x in a.iter().filter_map(Value::as_str) {
+            allowed.insert(x.to_string());
+        }
+    }
+    let mut files: Vec<PathBuf> = Vec::new();
+    collect_lean_files(&r.join("lean"), &mut files);
+    files.sort();
+    let mut bad: Vec<String> = Vec::new();
+    let mut unreg: Vec<String> = Vec::new();
+    for f in &files {
+        let rel = f
+            .strip_prefix(&r)
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let text = fs::read_to_string(f).unwrap_or_default();
+        for (i, line) in text.lines().enumerate() {
+            let mut hit = false;
+            for kw in ["sorry", "admit"] {
+                let b = kw.as_bytes();
+                let t = line.as_bytes();
+                let mut pos = 0;
+                while pos + b.len() <= t.len() {
+                    if &t[pos..pos + b.len()] == b {
+                        let prev = if pos == 0 {
+                            None
+                        } else {
+                            line[..pos].chars().next_back()
+                        };
+                        let next = line[pos + b.len()..].chars().next();
+                        let p_ok = prev.map(|c| !(wc_word(c))).unwrap_or(true);
+                        let n_ok = next.map(|c| !(wc_word(c))).unwrap_or(true);
+                        if p_ok && n_ok {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    pos += 1;
+                }
+                if hit {
+                    break;
+                }
+            }
+            if hit {
+                let trimmed: String = line.trim().chars().take(60).collect();
+                bad.push(format!("{rel}:{}: {trimmed}", i + 1));
+            }
+            let l = line.trim_start();
+            if let Some(rest) = l.strip_prefix("axiom") {
+                if rest.starts_with(|c: char| c.is_whitespace()) {
+                    let name: String = rest
+                        .trim_start()
+                        .chars()
+                        .take_while(|c| {
+                            c.is_ascii_alphanumeric()
+                                || *c == '_'
+                                || ('\u{4e00}'..='\u{9fff}').contains(c)
+                        })
+                        .collect();
+                    if !name.is_empty() && !allowed.contains(&name) {
+                        unreg.push(format!("{rel}: {name}"));
+                    }
+                }
+            }
+        }
+    }
+    if !bad.is_empty() {
+        println!("[honesty] Lean 源码含 sorry/admit：");
+        for b in &bad {
+            println!("   {b}");
+        }
+    }
+    if !unreg.is_empty() {
+        println!("[honesty] 未登记 axiom（不在 manifest.allowed_axioms）：");
+        for u in &unreg {
+            println!("   {u}");
+        }
+    }
+    if bad.is_empty() && unreg.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn collect_lean_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if p.is_dir() {
+            if name == ".lake" {
+                continue;
+            }
+            collect_lean_files(&p, out);
+        } else if p.extension().and_then(|s| s.to_str()) == Some("lean") {
+            out.push(p);
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -3045,9 +3423,12 @@ fn main() -> ExitCode {
         Some("axiom-audit") => axiom_audit_cmd(&args[2..]),
         Some("mcp-conformance") => mcp_conformance_cmd(&args[2..]),
         Some("proof-check") => proof_check_cmd(&args[2..]),
+        Some("md2docx") => md2docx_cmd(&args[2..]),
+        Some("kani-harnesses") => kani_harnesses_cmd(&args[2..]),
+        Some("axiom-scan") => axiom_scan_cmd(&args[2..]),
         _ => {
             eprintln!(
-                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze] | proof-check [--selftest|--write-readme]"
+                "用法: factseal-xtask <subcommand>\n  当前: file-hygiene | promise-strength | deploy-manifest [--reviewed] | registry-check | blast-radius | provenance [write|verify|bind --artifact <p>] | gates <stage> [--list] [--freeze] | proof-check [--selftest|--write-readme] | md2docx <in.md> <out.docx> | kani-harnesses [--exclude-file <suffix>] | axiom-scan"
             );
             ExitCode::from(2)
         }

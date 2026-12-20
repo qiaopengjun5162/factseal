@@ -1,6 +1,6 @@
 # 包契约模板（PACKAGE CONTRACT · 25.2）
 
-每个组件（见 `registry/components.toml`）应满足以下契约；`scripts/registry_check.py` 机读校验关键项。
+每个组件（见 `registry/components.toml`）应满足以下契约；`./target/debug/factseal-xtask registry-check` 机读校验关键项。
 
 ## 契约项
 

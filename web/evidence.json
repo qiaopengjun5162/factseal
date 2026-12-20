@@ -1,5 +1,5 @@
 {
-  "commit": "1f497f4",
+  "commit": "16f1071",
   "coverage_floor": 0.0,
   "gates": [
     {
@@ -43,10 +43,10 @@
       "status": "pass"
     }
   ],
-  "generated_at": "2026-12-20T05:11:38Z",
+  "generated_at": "2026-12-20T06:16:15Z",
   "required_all_pass": true,
-  "source_hash": "91ba4fe9dd9c44bf0bb016850849a5f7c0db1ca4edafe895f68647a78a9ec4a5",
-  "stale": true,
+  "source_hash": "038cb560d6da9dcefc24b0aa89d32b0c2f4a7723db418eac4c6cb664a72a2b7a",
+  "stale": false,
   "test_count": 214,
   "test_decrease_reason": "历史多轮重构合并重复实现/删除空 service/sdk.rs 模块使测试定义从峰值240降至214；#47以来测试定义0增0删，当前194 test+20 Kani全绿，功能覆盖不降(另由golden/e2e/proof-honesty门禁覆盖)"
 }

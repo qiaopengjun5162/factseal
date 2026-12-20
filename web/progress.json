@@ -172,7 +172,7 @@
     }
   ],
   "release": {
-    "done": 7,
+    "done": 8,
     "items": [
       {
         "done": true,
@@ -196,15 +196,15 @@
       },
       {
         "done": true,
-        "name": "证明/证据工具 Rust 化（coverage_check/po_check/expected_check/gaps_check/kani_reach/proof_roadmap/"
+        "name": "证明/证据工具 Rust 化（coverage-check/po-check/expected-check/gaps-check/kani-reach/proof-roadmap/"
       },
       {
         "done": true,
         "name": "进度看板 Rust 化（progress，tasks/release 双口径，逐字对拍一致）"
       },
       {
-        "done": false,
-        "name": "剩余工具 Rust 化（evidence_receipt / proof_check / axiom_audit / mcp_conformance / md2docx，5/20 "
+        "done": true,
+        "name": "工具全 Rust 化（20/20：`scripts/*.py` 归零、脚本内联 Python 归零；正负例逐项对拍一致）"
       },
       {
         "done": false,
@@ -243,7 +243,7 @@
         "name": "第三方等保测评（授权范围）复测通过"
       }
     ],
-    "pct": 41.2,
+    "pct": 47.1,
     "total": 17
   },
   "released": false,
@@ -252,5 +252,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-20 13:51"
+  "updated_at": "2026-12-20 14:15"
 }

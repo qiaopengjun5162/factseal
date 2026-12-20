@@ -88,7 +88,7 @@ ci: build test-cargo check-arch guard-e2e pure-shell web-test proof-honesty
 
 # 本地起 Web 控制台（浏览器开 127.0.0.1:8765）
 web-serve:
-	cd web && python3 -m http.server 8765
+	node scripts/serve.mjs 8765 web
 
 # CLI 演示：一拦一放 + 审计链
 demo:
@@ -126,7 +126,7 @@ bench:
 
 # 从 tasks.md 勾选重新计算进度 -> web/progress.json（刷新看板即最新）
 progress:
-	python3 scripts/progress.py
+	cargo run -q -p factseal-xtask -- progress
 
 # 交付验收（一键 PASS/FAIL）
 accept:

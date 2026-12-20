@@ -2,7 +2,7 @@
 
 > 写法借鉴 `aeyakovenko/percolator-antt` 的 **User Promises** 与 `aeyakovenko/percolator` 的 **proof ledger**：
 > 把「我们向用户承诺什么」逐条写成可核对命题，并为每条挂上**真实存在**的证据；
-> 由 `scripts/proof_check.py`（`just proof-honesty`）机器核对——**没有证据的承诺过不了门禁**。
+> 由 `./target/debug/factseal-xtask proof-check`（`just proof-honesty`）机器核对——**没有证据的承诺过不了门禁**。
 > 机读账本：`proofs/promises.tsv`（承诺）+ `proofs/ledger.tsv`（证据）；状态总表见 `README.md` 自动生成块。
 
 ## 一、四层证据（诚实分层，不混用）
@@ -68,8 +68,8 @@
 bash scripts/kani.sh                         # 12 条 Kani harness 逐条隔离运行 -> proofs/kani_results.tsv
 cd lean && lake build && lake exe parity > parity_table.csv && cd ..   # Lean 一般定理 + 50 组合对账表
 cargo nextest run --offline                  # 含参考模型差分测试 / 证据链属性测试
-python3 scripts/proof_check.py               # 反注水门禁：承诺↔证据↔源码 三方核对 + README 状态块
-python3 scripts/proof_check.py --selftest    # 门禁自测：7 个变异体必须全部被拦住
+./target/debug/factseal-xtask proof-check               # 反注水门禁：承诺↔证据↔源码 三方核对 + README 状态块
+./target/debug/factseal-xtask proof-check --selftest    # 门禁自测：7 个变异体必须全部被拦住
 ```
 
 - **P24（kernel, PROVED）**：判定内核函数契约 `decide_code`/`decide_with_cap_code` 返回值恒 ∈{0,1,2}（Kani function contracts，证据 K13,K14）。

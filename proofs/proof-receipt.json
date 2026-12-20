@@ -1,6 +1,6 @@
 {
-  "generated_note": "由 scripts/proof_receipt.py 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale",
-  "manifest_hash": "652bba3813ac1c4f93637d45a8ff6935951897883e4659de569f81a8cd9f07a5",
+  "generated_note": "由 factseal-xtask proof-receipt 生成；改动 core/evidence/规则/工具/manifest 后需重生成，否则 verify 判 stale",
+  "manifest_hash": "7b97be1cd3bd60469a246bb0b36106fd6c6dc668fd26aaf768bbe5348dde92ee",
   "policy_version": "1",
   "promise_strength": [
     {

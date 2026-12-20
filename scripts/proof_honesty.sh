@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 形式化一键门禁（12.8 / R-SVMA-3）：无洞(sorry/admit)、无未登记公理、证据反注水、Lean 编译。
 # fail-closed：任一步失败即非零退出（CI 红）。--selftest：注入一条 sorry，证明门禁能红。
-# 注：已移植的工具走 Rust factseal-xtask（本脚本全部步骤已切 Rust，不再依赖 Python）。
+# 注：全部步骤走 Rust factseal-xtask（无 Python 依赖；light_check = axiom-scan 静态扫描）。
 set -u
 cd "$(dirname "$0")/.." || exit 2
 cargo build -q -p factseal-xtask 2>/dev/null || true
@@ -10,31 +10,7 @@ MANIFEST="proof-manifest.json"
 fail=0
 
 light_check() {
-  python3 - "$MANIFEST" <<'PY'
-import json, pathlib, re, sys
-man = json.load(open(sys.argv[1], encoding="utf-8"))
-allowed = set(man.get("allowed_axioms", []))
-bad, unreg = [], []
-for p in pathlib.Path("lean").rglob("*.lean"):
-    if ".lake" in p.parts:
-        continue
-    text = p.read_text(encoding="utf-8", errors="replace")
-    for i, line in enumerate(text.splitlines(), 1):
-        if re.search(r"\b(sorry|admit)\b", line):
-            bad.append(f"{p}:{i}: {line.strip()[:60]}")
-    for m in re.finditer(r"^\s*axiom\s+([A-Za-z0-9_\u4e00-\u9fff]+)", text, re.M):
-        if m.group(1) not in allowed:
-            unreg.append(f"{p}: {m.group(1)}")
-if bad:
-    print("[honesty] Lean 源码含 sorry/admit：")
-    for b in bad:
-        print("   " + b)
-if unreg:
-    print("[honesty] 未登记 axiom（不在 manifest.allowed_axioms）：")
-    for u in unreg:
-        print("   " + u)
-sys.exit(1 if (bad or unreg) else 0)
-PY
+  "$XT" axiom-scan
 }
 
 if [ "${1:-}" = "--selftest" ]; then
