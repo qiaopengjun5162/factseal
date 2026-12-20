@@ -1,0 +1,92 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#eef1f6;padding:24px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.canvas{width:1180px;background:#ffffff;border:1px solid #e2e6ee;border-radius:16px;padding:30px 34px 26px;box-shadow:0 8px 26px rgba(24,39,75,.10)}
+h1{font-size:24px;color:#12203a;letter-spacing:.5px}
+h1 .en{color:#6b7688;font-size:13px;font-weight:500;margin-left:10px}
+.sub{color:#8a93a6;font-size:13px;margin:6px 0 20px}
+.layer{position:relative;border-radius:12px;padding:16px 16px 14px;margin:0 0 2px;border:1px solid transparent}
+.layer .tag{position:absolute;top:-11px;left:16px;background:#fff;padding:1px 10px;border-radius:9px;font-size:12px;font-weight:700;border:1px solid}
+.acc{background:#f3f7ff;border-color:#cfe0ff}.acc .tag{color:#2563eb;border-color:#bcd3ff}
+.core{background:#f5fbf6;border-color:#cfe9d6}.core .tag{color:#15803d;border-color:#bfe3ca}
+.ev{background:#fbf7ff;border-color:#e2d5ff}.ev .tag{color:#7c3aed;border-color:#ddc9ff}
+.svc{background:#fff8f1;border-color:#fbe0c8}.svc .tag{color:#c2620b;border-color:#f6d6b8}
+.store{background:#f7f8fb;border-color:#e3e7f0}.store .tag{color:#475569;border-color:#d8dee9}
+.deploy{background:#f7f8fb;border-color:#e3e7f0}.deploy .tag{color:#475569;border-color:#d8dee9}
+.row{display:flex;gap:12px}
+.box{flex:1;background:#fff;border:1px solid #d9e0ec;border-radius:10px;padding:11px 12px;text-align:center;font-size:14px;font-weight:700;color:#1f2a44;box-shadow:0 1px 2px rgba(24,39,75,.04)}
+.box small{display:block;font-weight:500;color:#7b869c;font-size:11.5px;margin-top:3px}
+.box.k{background:#fff;border-color:#c9d6ea}
+.arrow{display:flex;align-items:center;justify-content:center;color:#8893a8;font-size:12.5px;padding:7px 0}
+.arrow b{color:#2563eb}
+.side{display:flex;gap:12px;margin:8px 0}
+.side .pill{flex:1;background:#f6f8fc;border:1px dashed #cdd7e6;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#41506b}
+.side .pill b{color:#12203a}
+.foot{margin-top:16px;padding-top:14px;border-top:1px solid #e6eaf2;color:#5f6b82;font-size:12.5px;line-height:1.7}
+.foot b{color:#12203a}
+</style></head><body>
+<div class="canvas" id="canvas">
+  <h1>鉴真 · 合规闸门 <span class="en">FactSeal Gate — AI 执行前的合规判定闸门</span></h1>
+  <div class="sub">AI 动手前先过闸门：违规当场拦截、合规放行、全程可复核留痕 · 一份判定核，三端同源同封签</div>
+
+  <div class="layer acc"><span class="tag">接入层 clients</span>
+    <div class="row">
+      <div class="box">CLI<small>本地判定 · 离线可用</small></div>
+      <div class="box">MCP<small>执行前钩子 · isError 拦截</small></div>
+      <div class="box">Web (WASM)<small>纯壳前端 · 判定在 WASM</small></div>
+      <div class="box">HTTP (REST)<small>服务端权威判定</small></div>
+    </div>
+  </div>
+  <div class="arrow">↓ <b>同源调用</b>（同一份 core 编成 CLI / MCP / WASM / 服务端）</div>
+
+  <div class="layer core"><span class="tag">判定核 core · 零依赖纯函数</span>
+    <div class="row">
+      <div class="box k">三态判定<small>allow / block / review（fail-closed）</small></div>
+      <div class="box k">护栏<small>guard-cmd / flow / file</small></div>
+      <div class="box k">策略<small>policy / 上限 / 白名单</small></div>
+    </div>
+  </div>
+  <div class="arrow">↓ <b>生成</b></div>
+
+  <div class="layer ev"><span class="tag">证据层 evidence</span>
+    <div class="row">
+      <div class="box">封签<small>SHA-256 · canonical 字节单射</small></div>
+      <div class="box">审计链<small>prev_seal 哈希链 · 防篡改</small></div>
+      <div class="box">收据<small>已机械验证/依赖假设/不覆盖</small></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="pill"><b>验证网：</b>Kani 有界证明 + Lean 独立规格 50 组穷举对账 + <b>proof-honesty</b> 反注水门禁</div>
+    <div class="pill"><b>门禁工程：</b>gates.toml → factseal-xtask（单一事实源，pre-commit / CI 三处同源）</div>
+  </div>
+
+  <div class="layer svc"><span class="tag">服务层 service</span>
+    <div class="row">
+      <div class="box">axum HTTP<small>:8099 · 超时/限流/熔断</small></div>
+      <div class="box">认证<small>ReBAC 多租户 · 凭据摘要</small></div>
+      <div class="box">存储<small>SQLite / PostgreSQL</small></div>
+      <div class="box">Ed25519<small>证据签名 · 链锚定</small></div>
+    </div>
+  </div>
+  <div class="arrow">↓ <b>持久化</b></div>
+
+  <div class="layer store"><span class="tag">存储 storage</span>
+    <div class="row">
+      <div class="box">PostgreSQL<small>事务 + advisory lock（多实例）</small></div>
+      <div class="box">SQLite<small>单机 / 演示</small></div>
+    </div>
+  </div>
+
+  <div class="layer deploy"><span class="tag">部署 deploy</span>
+    <div class="row">
+      <div class="box">nginx<small>TLS 1.3 · limit_req / limit_conn</small></div>
+      <div class="box">docker-compose<small>server / pg / nginx</small></div>
+      <div class="box">可观测<small>/healthz /readyz /metrics</small></div>
+    </div>
+  </div>
+
+  <div class="foot"><b>三端一致：</b>CLI / MCP / Web(WASM) 同判定、同封签，可逐字节对拍；<b>诚实边界：</b>形式化只保证「规则定好后实现忠实、执行无漏、代码健壮」，不证规则本身合法（归合规官/法务）。</div>
+</div>
+</body></html>
