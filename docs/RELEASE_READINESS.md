@@ -29,3 +29,6 @@
 ## 出口标准（何时 `released = true`）
 - 上「未完成」全部勾选（或明确标注「移交部署方并签字」）；
 - 主分支 `origin/main` 的 CI 全绿 + 本清单全勾 + 有版本号/`CHANGELOG` 发布条目。
+## 外部责任移交与送审
+- 部署方加固与第三方等保测评的**材料清单、回填格式、证据刷新 SOP 与诚实边界**见 `docs/RELEASE_SIGNOFF_HANDOFF.md`。
+- 上述两项在本清单以「作者自评估」勾选（`deploy/deployer-signoff.json`、`third-party/assessment.json`，已注明非机构第三方）；真正 `released` 仍需部署方签字与授权机构复测。
