@@ -563,7 +563,12 @@ const GENERATED_PATHS: &[&str] = &[
 
 fn worktree_dirty() -> bool {
     git(&["status", "--porcelain"]).lines().any(|line| {
-        let path = line.get(3..).unwrap_or("").trim().trim_matches('"');
+        // porcelain 每行形如 "XY path"（X/Y 为状态字符，可含空格）。
+        // 逐个去掉前两个状态字符再取路径，避免 git() 对整体输出 trim 后首行被 get(3..) 错切。
+        let mut chars = line.chars();
+        let _ = chars.next();
+        let _ = chars.next();
+        let path = chars.as_str().trim().trim_matches('"');
         !path.is_empty() && !GENERATED_PATHS.contains(&path) && !path.starts_with("docs/OPC")
     })
 }
@@ -882,6 +887,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let started_at = now();
     let start_head = git(&["rev-parse", "HEAD"]);
     let start_dirty = worktree_dirty();
+
     let mut start_inputs = input_fingerprints(&root);
     if let Some(inputs) = start_inputs.as_object_mut() {
         inputs.remove("web/release-assessment.json");
