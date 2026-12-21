@@ -1,7 +1,8 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'">
 <title>鉴真·合规闸门 · 生产就绪度（实时）</title>
 <style>
-:root{--bg:#050506;--fg:#EDEDEF;--mut:#8A8F98;--line:rgba(255,255,255,.08);--acc:#6366F1;--acc2:#A855F7;--ok:#22C55E;--warn:#F59E0B;--panel:rgba(12,12,15,.66)}
+:root{--bg:#050506;--fg:#EDEDEF;--mut:#8A8F98;--line:rgba(255,255,255,.08);--acc:#6366F1;--acc2:#A855F7;--ok:#22C55E;--warn:#F59E0B;--bad:#F87171;--panel:rgba(12,12,15,.66)}
 *{box-sizing:border-box}body{margin:0;color:var(--fg);font:14px/1.55 Inter,-apple-system,"PingFang SC",sans-serif;
  background:radial-gradient(900px 500px at 10% -10%,rgba(99,102,241,.15),transparent 60%),radial-gradient(800px 460px at 96% 0,rgba(168,85,247,.12),transparent 60%),var(--bg)}
 .wrap{max-width:1080px;margin:0 auto;padding:26px}
@@ -26,21 +27,40 @@ h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bot
 .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
 .bar i.full{background:linear-gradient(90deg,#22C55E,#4ade80)}
 .g .p{text-align:right;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line);text-transform:uppercase;letter-spacing:.02em}
+.badge.pass{color:var(--ok);border-color:rgba(34,197,94,.4)}
+.badge.fail{color:var(--bad);border-color:rgba(248,113,113,.5)}
+.badge.unknown{color:var(--mut)}
+.badge.stale{color:var(--warn);border-color:rgba(245,158,11,.4)}
+.chk{display:grid;grid-template-columns:170px 92px 1fr;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px;align-items:start}
+.chk:last-child{border-bottom:0}.chk .id{color:var(--fg);font-weight:600}.chk .why{color:var(--mut)}
+.rk{padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}.rk:last-child{border-bottom:0}
+.rk .lv{color:var(--bad);font-weight:600}.rk .cc{color:var(--mut)}
+.sum{display:flex;gap:14px;flex-wrap:wrap;margin:2px 0 8px;font-size:12px}
+.sum span b{font-variant-numeric:tabular-nums}
 </style></head><body><div class="wrap">
 <h1>鉴真 · 合规闸门 — 生产就绪度（实时）</h1>
 <div class="sub" id="sub">加载 progress.json…（数据源：docs/RELEASE_READINESS.md，以主分支/发布为准）</div>
 
 <div class="top">
-  <div class="ring" id="ring" style="--p:0"><b id="rpct">—<small>%</small></b><span class="lab">生产就绪</span></div>
-  <div class="big">
-    <div>生产就绪：<span class="k" id="rdone">—</span> / <span class="k" id="rtotal">—</span> 项 · 状态：<span id="reltag" class="tag">—</span></div>
-    <div>任务清单（tasks.md，<b>仅供参考，不等于完成</b>）：<span class="k" id="tdone">—</span> / <span class="k" id="t-total">—</span>（<span class="k" id="tpct">—</span>%）</div>
-    <div>主分支 commit：<span class="k" id="commit">—</span>（<span class="k" id="branch">—</span>）</div>
-    <div>更新时间：<span class="k" id="updated">—</span> · 跑 <code>just progress</code> 重算</div>
-  </div>
+ <div class="ring" id="ring" style="--p:0"><b id="rpct">—<small>%</small></b><span class="lab">生产就绪</span></div>
+ <div class="big">
+  <div>生产就绪：<span class="k" id="rdone">—</span> / <span class="k" id="rtotal">—</span> 项 · 状态：<span id="reltag" class="tag">—</span></div>
+  <div>任务清单（tasks.md，<b>仅供参考，不等于完成</b>）：<span class="k" id="tdone">—</span> / <span class="k" id="t-total">—</span>（<span class="k" id="tpct">—</span>%）</div>
+  <div>主分支 commit：<span class="k" id="commit">—</span>（<span class="k" id="branch">—</span>）</div>
+  <div>更新时间：<span class="k" id="updated">—</span> · 跑 <code>just progress</code> 重算</div>
+ </div>
 </div>
 
 <div class="panel"><h2>发布就绪清单（未勾=发布前必须处理）</h2><div id="items"></div></div>
+
+<div class="panel"><h2>权威评估（release-assessment.json）</h2>
+ <div class="sum" id="assess-sum"></div>
+ <div class="big" id="assess-head" style="font-size:12px"></div>
+ <div id="checks" style="margin-top:8px"></div>
+</div>
+
+<div class="panel"><h2>风险与关闭条件（P0 阻断须解除才可发布）</h2><div id="risks"></div></div>
 
 <div class="panel"><h2>任务清单分组（tasks.md 勾选）</h2><div class="note" style="color:var(--mut);font-size:12px;margin-bottom:6px">说明：分项 100% 仅表示任务清单已勾，**不代表生产就绪**。</div></div>
 <div class="groups" id="groups"></div>
@@ -69,10 +89,7 @@ async function load(){
       row.innerHTML='<div class="b">'+(it.done?"✓":"○")+'</div><div>'+esc(it.name)+'</div>'; ib.appendChild(row);
     });
      const box=el("groups"); box.innerHTML="";
-     const sources=[
-       ["compliance_gate", lists.compliance_gate||{groups:d.groups||[]}],
-       ["product_experience", lists.product_experience||{groups:[]}]
-     ];
+     const sources=[["compliance_gate", lists.compliance_gate||{groups:d.groups||[]}],["product_experience", lists.product_experience||{groups:[]}]];
      sources.forEach(([source,list])=>{
        const title=document.createElement("div"); title.className="g"; title.innerHTML='<div class="n"><b>'+esc(source)+'</b></div><div></div><div class="p">'+esc(list.done||0)+'/'+esc(list.total||0)+'</div>'; box.appendChild(title);
        (list.groups||[]).forEach(g=>{
@@ -83,6 +100,45 @@ async function load(){
        });
      });
   }catch(e){ el("sub").textContent="加载 progress.json 失败："+e+"（先运行 just progress）"; }
+  await loadAssessment();
+}
+async function loadAssessment(){
+  const el=id=>document.getElementById(id);
+  try{
+    const r=await fetch("release-assessment.json",{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status);
+    const a=await r.json();
+    const checks=a.checks||[];
+    const risks=a.risks||[];
+    const count=res=>checks.filter(c=>c.result===res).length;
+    el("assess-sum").innerHTML=
+      '<span><b class="badge pass">pass</b> '+count("pass")+'</span>'+
+      '<span><b class="badge fail">fail</b> '+count("fail")+'</span>'+
+      '<span><b class="badge unknown">unknown</b> '+count("unknown")+'</span>'+
+      '<span><b class="badge stale">stale</b> '+count("stale")+'</span>';
+    el("assess-head").innerHTML=
+      '状态：<span class="k">'+esc(a.status)+'</span> · 快照一致：<span class="k">'+esc(a.snapshot_consistent)+'</span>'+
+      ' · 规则 <span class="k">'+esc(a.assessment_rule_version||"—")+'</span> · schema <span class="k">'+esc(a.schema_version||"—")+'</span>'+
+      ' · 生成 <span class="k">'+esc(a.generated_at||a.started_at||"—")+'</span>';
+    const cb=el("checks"); cb.innerHTML="";
+    checks.forEach(c=>{
+      const row=document.createElement("div"); row.className="chk";
+      row.innerHTML='<div class="id">'+esc(c.check_id)+'</div>'+
+        '<div><span class="badge '+esc(c.result)+'">'+esc(c.result)+'</span></div>'+
+        '<div class="why">'+esc(c.reason||"")+' <span style="color:var(--mut)">· 责任：'+esc(c.owner||"—")+'</span></div>';
+      cb.appendChild(row);
+    });
+    const rb=el("risks"); rb.innerHTML="";
+    if(!risks.length){ rb.innerHTML='<div class="why" style="color:var(--mut);font-size:12px">无记录风险</div>'; }
+    risks.forEach(k=>{
+      const row=document.createElement("div"); row.className="rk";
+      row.innerHTML='<span class="lv">'+esc(k.risk_id)+' · '+esc(k.level||"")+'</span>'+
+        ' <span style="color:var(--mut)">· 责任：'+esc(k.owner||"—")+'</span>'+
+        '<div class="cc">关闭条件：'+esc(k.close_condition||"—")+'</div>';
+      rb.appendChild(row);
+    });
+  }catch(e){
+    document.getElementById("assess-head").textContent="加载 release-assessment.json 失败："+e+"（先运行 release-assess）";
+  }
 }
 load();
 </script></body></html>
