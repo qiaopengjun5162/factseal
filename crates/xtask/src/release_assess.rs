@@ -134,6 +134,61 @@ fn classify_version_changelog(has_entry: bool) -> ResultState {
     }
 }
 
+fn compute_local_demo(
+    local_state: ResultState,
+    binding_state: ResultState,
+    gates_state: ResultState,
+) -> ResultState {
+    if local_state != ResultState::Pass || binding_state != ResultState::Pass {
+        if local_state == ResultState::Fail || binding_state == ResultState::Stale {
+            if binding_state == ResultState::Stale {
+                ResultState::Stale
+            } else {
+                local_state
+            }
+        } else {
+            ResultState::Unknown
+        }
+    } else {
+        gates_state
+    }
+}
+
+fn compute_limited_trial_ready(
+    local_demo_ready: bool,
+    experience_pass: bool,
+    experience_done: usize,
+    experience_total: usize,
+    trial_evidence_pass: bool,
+) -> bool {
+    local_demo_ready
+        && experience_pass
+        && experience_total > 0
+        && experience_done == experience_total
+        && trial_evidence_pass
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_production_project_ready(
+    local_demo_ready: bool,
+    release_pass: bool,
+    ci_pass: bool,
+    artifact_digest_match: bool,
+    changelog_entry: bool,
+    runtime_pass: bool,
+) -> bool {
+    local_demo_ready
+        && release_pass
+        && ci_pass
+        && artifact_digest_match
+        && changelog_entry
+        && runtime_pass
+}
+
+fn compute_external_ready(deployer_pass: bool, thirdparty_pass: bool) -> bool {
+    deployer_pass && thirdparty_pass
+}
+
 impl ResultState {
     fn as_str(self) -> &'static str {
         match self {
@@ -684,20 +739,7 @@ pub fn run(args: &[String]) -> ExitCode {
         .map(|name| gate_state(name))
         .collect::<Vec<_>>(),
     );
-    let local_demo_state = if local_state != ResultState::Pass || binding_state != ResultState::Pass
-    {
-        if local_state == ResultState::Fail || binding_state == ResultState::Stale {
-            if binding_state == ResultState::Stale {
-                ResultState::Stale
-            } else {
-                local_state
-            }
-        } else {
-            ResultState::Unknown
-        }
-    } else {
-        local_demo_gates_state
-    };
+    let local_demo_state = compute_local_demo(local_state, binding_state, local_demo_gates_state);
     let trial_evidence_state = all_pass(
         &[
             "privacy-review",
@@ -873,19 +915,24 @@ pub fn run(args: &[String]) -> ExitCode {
         && binding_state == ResultState::Pass
         && local_demo_state == ResultState::Pass
         && !start_dirty;
-    let limited_trial_ready = local_demo_ready
-        && experience.state == ResultState::Pass
-        && experience.total > 0
-        && experience.done == experience.total
-        && trial_evidence_state == ResultState::Pass;
-    let production_project_ready = local_demo_ready
-        && release_state == ResultState::Pass
-        && ci_state == ResultState::Pass
-        && artifact_digest_match
-        && changelog_entry
-        && checks.iter().any(|item| {
-            item["check_id"] == "production-runtime-readiness" && item["result"] == "pass"
-        });
+    let limited_trial_ready = compute_limited_trial_ready(
+        local_demo_ready,
+        experience.state == ResultState::Pass,
+        experience.done,
+        experience.total,
+        trial_evidence_state == ResultState::Pass,
+    );
+    let runtime_pass = checks
+        .iter()
+        .any(|item| item["check_id"] == "production-runtime-readiness" && item["result"] == "pass");
+    let production_project_ready = compute_production_project_ready(
+        local_demo_ready,
+        release_state == ResultState::Pass,
+        ci_state == ResultState::Pass,
+        artifact_digest_match,
+        changelog_entry,
+        runtime_pass,
+    );
     let production_p0_ready = all_pass(
         &[
             "local-evidence",
@@ -912,12 +959,14 @@ pub fn run(args: &[String]) -> ExitCode {
         })
         .collect::<Vec<_>>(),
     ) == ResultState::Pass;
-    let external_ready = checks
-        .iter()
-        .any(|item| item["check_id"] == "deployer-signoff" && item["result"] == "pass")
-        && checks
+    let external_ready = compute_external_ready(
+        checks
             .iter()
-            .any(|item| item["check_id"] == "third-party-assessment" && item["result"] == "pass");
+            .any(|item| item["check_id"] == "deployer-signoff" && item["result"] == "pass"),
+        checks
+            .iter()
+            .any(|item| item["check_id"] == "third-party-assessment" && item["result"] == "pass"),
+    );
     let status = readiness_status(decide_status(
         consistent,
         local_demo_ready,
@@ -1007,7 +1056,9 @@ mod tests {
     use super::{
         all_pass, classify_binding_state, classify_consistency, classify_evidence_state,
         classify_release_state, classify_version_changelog, classify_worktree,
-        count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus, ResultState,
+        compute_external_ready, compute_limited_trial_ready, compute_local_demo,
+        compute_production_project_ready, count_task_checkboxes, decide_status, task_group_counts,
+        ReadinessStatus, ResultState,
     };
 
     #[test]
@@ -1185,5 +1236,47 @@ mod tests {
         assert_eq!(classify_worktree(true), Fail);
         assert_eq!(classify_version_changelog(true), Pass);
         assert_eq!(classify_version_changelog(false), Unknown);
+    }
+
+    #[test]
+    fn local_demo_requires_all_core_gates_and_fresh_binding() {
+        use ResultState::*;
+        assert_eq!(compute_local_demo(Pass, Pass, Pass), Pass);
+        assert_eq!(compute_local_demo(Pass, Pass, Fail), Fail);
+        assert_eq!(compute_local_demo(Pass, Stale, Pass), Stale);
+        assert_eq!(compute_local_demo(Fail, Pass, Pass), Fail);
+        assert_eq!(compute_local_demo(Unknown, Pass, Pass), Unknown);
+        assert_eq!(compute_local_demo(Pass, Unknown, Pass), Unknown);
+    }
+
+    #[test]
+    fn limited_trial_requires_experience_complete_and_trial_evidence() {
+        assert!(compute_limited_trial_ready(true, true, 33, 33, true));
+        assert!(!compute_limited_trial_ready(true, true, 32, 33, true));
+        assert!(!compute_limited_trial_ready(true, true, 33, 33, false));
+        assert!(!compute_limited_trial_ready(false, true, 33, 33, true));
+        assert!(!compute_limited_trial_ready(true, true, 0, 0, true));
+    }
+
+    #[test]
+    fn production_and_external_gates_require_all_hard_conditions() {
+        assert!(compute_production_project_ready(
+            true, true, true, true, true, true
+        ));
+        assert!(!compute_production_project_ready(
+            true, true, true, true, true, false
+        ));
+        assert!(!compute_production_project_ready(
+            true, false, true, true, true, true
+        ));
+        assert!(!compute_production_project_ready(
+            true, true, false, true, true, true
+        ));
+        assert!(!compute_production_project_ready(
+            true, true, true, false, true, true
+        ));
+        assert!(compute_external_ready(true, true));
+        assert!(!compute_external_ready(true, false));
+        assert!(!compute_external_ready(false, true));
     }
 }
