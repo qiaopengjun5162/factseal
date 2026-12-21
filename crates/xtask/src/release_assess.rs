@@ -291,6 +291,27 @@ fn read_runtime_evidence(root: &Path, head: &str) -> ResultState {
     classify_runtime_evidence(true, true, production_scope, commit_bound, all_checks_pass)
 }
 
+const SECRET_PATTERNS: &[&str] = &[
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "AKIA",
+    "ASIA",
+    "AIza",
+    "sk-",
+    "sk_live_",
+    "-----BEGIN PRIVATE KEY-----",
+    "-----BEGIN RSA PRIVATE KEY-----",
+    "-----BEGIN OPENSSH PRIVATE KEY-----",
+];
+
+fn contains_secret(text: &str) -> bool {
+    SECRET_PATTERNS.iter().any(|pattern| text.contains(pattern))
+}
+
 impl ResultState {
     fn as_str(self) -> &'static str {
         match self {
@@ -1118,6 +1139,10 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if contains_secret(&serialized) {
+        eprintln!("[release-assess][失败] 快照内容疑似包含凭据/密钥，拒绝写入输出");
+        return ExitCode::FAILURE;
+    }
     if let Some(parent) = output.parent() {
         if let Err(error) = fs::create_dir_all(parent) {
             eprintln!("[release-assess][失败] 创建输出目录: {error}");
@@ -1160,7 +1185,8 @@ mod tests {
         classify_external_material, classify_release_state, classify_runtime_evidence,
         classify_version_changelog, classify_worktree, compute_external_ready,
         compute_limited_trial_ready, compute_local_demo, compute_production_project_ready,
-        count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus, ResultState,
+        contains_secret, count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus,
+        ResultState,
     };
 
     #[test]
@@ -1438,5 +1464,18 @@ mod tests {
             classify_runtime_evidence(true, true, true, true, true),
             Pass
         );
+    }
+
+    #[test]
+    fn secret_scan_flags_tokens_and_passes_clean_snapshot() {
+        assert!(contains_secret("ghp_abcdefghijklmnopqrstuvwxyz"));
+        assert!(contains_secret("AKIAIOSFODNN7EXAMPLE"));
+        assert!(contains_secret("-----BEGIN PRIVATE KEY-----"));
+        assert!(!contains_secret(
+            "容器端到端实测（探针免凭据、Bearer 判定）"
+        ));
+        assert!(!contains_secret(
+            "{\"status\":\"未就绪\",\"result\":\"unknown\"}"
+        ));
     }
 }
