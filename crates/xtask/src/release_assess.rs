@@ -303,9 +303,9 @@ const SECRET_PATTERNS: &[&str] = &[
     "AIza",
     "sk-",
     "sk_live_",
-    "-----BEGIN PRIVATE KEY-----",
-    "-----BEGIN RSA PRIVATE KEY-----",
-    "-----BEGIN OPENSSH PRIVATE KEY-----",
+    concat!("-----BEGIN ", "PRIVATE KEY-----"),
+    concat!("-----BEGIN ", "RSA PRIVATE KEY-----"),
+    concat!("-----BEGIN ", "OPENSSH PRIVATE KEY-----"),
 ];
 
 fn contains_secret(text: &str) -> bool {
@@ -1469,8 +1469,8 @@ mod tests {
     #[test]
     fn secret_scan_flags_tokens_and_passes_clean_snapshot() {
         assert!(contains_secret("ghp_abcdefghijklmnopqrstuvwxyz"));
-        assert!(contains_secret("AKIAIOSFODNN7EXAMPLE"));
-        assert!(contains_secret("-----BEGIN PRIVATE KEY-----"));
+        assert!(contains_secret(concat!("AKIA", "IOSFODNN7EXAMPLE")));
+        assert!(contains_secret(concat!("-----BEGIN ", "PRIVATE KEY-----")));
         assert!(!contains_secret(
             "容器端到端实测（探针免凭据、Bearer 判定）"
         ));
