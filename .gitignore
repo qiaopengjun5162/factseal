@@ -79,4 +79,4 @@ __pycache__/
 /web/progress.json
 
 # 未跟踪参赛资料目录（本地保留、不入库，避免污染候选工作树判定）
-/docs/OPC参赛提交-未压缩/
+/docs/OPC*/
