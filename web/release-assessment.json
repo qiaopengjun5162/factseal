@@ -161,7 +161,7 @@
   "ci": {
     "mode": "offline"
   },
-  "generated_at": "2026-12-21T02:01:38Z",
+  "generated_at": "2026-12-21T02:21:27Z",
   "input_fingerprints": {
     ".codeartsdoer/specs/compliance_gate/tasks.md": "f9ac5e2f02247181bf9140b30d1bf304a91d258f6025b3ec559ac837992aabd5",
     ".codeartsdoer/specs/product_experience/tasks.md": "a59407241f5336a9019aa13db5e5052ed39eb432aa5633b21bc77352117f4657",
@@ -170,7 +170,7 @@
     "deploy/manifest.local.json": "2ed513762b441fe6448297776e5b2d6cec319089c483c687e8cb99ee1f0d083c",
     "docs/RELEASE_READINESS.md": "df4b68ae40a29e5ed575c11c34ad4288c056d5bc848c232f37c238eebe9749bb",
     "evidence.json": "68be2b8ad2dc3dd91d1fedaf7cb9eae61375af182ee035aa32c0eceb47ae42e7",
-    "proofs/provenance.json": "a8398211e9b3d668578d5c277715e0f5032611d5cab90360d1fab2d415afa85d"
+    "proofs/provenance.json": "60f765b8e6a36527b9fb03bd701ad59b1925a8930e45e378bf99cfa89b17106d"
   },
   "limitations": [
     "CI/分支保护、部署方签字和第三方测评未被本地文件自动证明",
@@ -259,9 +259,9 @@
     "branch": "main",
     "changelog_entry": true,
     "dirty": true,
-    "head": "57e8c5e12a13326f1fdbafd7f71d2e9202d621fa",
+    "head": "a95034dfa53203596c0d263d1637864eaf5ee768",
     "start_dirty": true,
-    "start_head": "57e8c5e12a13326f1fdbafd7f71d2e9202d621fa",
+    "start_head": "a95034dfa53203596c0d263d1637864eaf5ee768",
     "version": "0.1.0"
   },
   "risks": [
@@ -378,7 +378,7 @@
   "schema_version": "1",
   "scope": "production",
   "snapshot_consistent": true,
-  "started_at": "2026-12-21T02:01:38Z",
+  "started_at": "2026-12-21T02:21:26Z",
   "status": "未就绪",
   "tasks": [
     {

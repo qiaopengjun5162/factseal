@@ -1478,4 +1478,38 @@ mod tests {
             "{\"status\":\"未就绪\",\"result\":\"unknown\"}"
         ));
     }
+
+    #[test]
+    fn p0_hard_gate_matrix_blocks_release_and_review() {
+        use ReadinessStatus::*;
+        // 全部满足 → released
+        assert_eq!(decide_status(true, true, true, true, true, true), Released);
+        // 每个生产工程 P0 硬门槛单独缺失（发布清单/CI/产物/changelog/运行期）
+        let missing_engine = [
+            compute_production_project_ready(true, false, true, true, true, true),
+            compute_production_project_ready(true, true, false, true, true, true),
+            compute_production_project_ready(true, true, true, false, true, true),
+            compute_production_project_ready(true, true, true, true, false, true),
+            compute_production_project_ready(true, true, true, true, true, false),
+        ];
+        for production_project_ready in missing_engine {
+            let status = decide_status(true, true, true, true, production_project_ready, true);
+            assert_ne!(status, Released);
+            assert_ne!(status, ProductionReview);
+        }
+        // 外部责任（部署签字/第三方）缺一 → 最多停在生产发布复核
+        let missing_external = [
+            compute_external_ready(false, true),
+            compute_external_ready(true, false),
+        ];
+        for external_ready in missing_external {
+            let status = decide_status(true, true, true, true, true, external_ready);
+            assert_ne!(status, Released);
+            assert_eq!(status, ProductionReview);
+        }
+        // production P0 未过（绑定/工作树/运行期等）→ 不晋级生产
+        let status = decide_status(true, true, false, true, true, true);
+        assert_ne!(status, Released);
+        assert_ne!(status, ProductionReview);
+    }
 }
