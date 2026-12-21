@@ -233,6 +233,64 @@ fn read_external_material(root: &Path, relative: &str, head: &str) -> ResultStat
     )
 }
 
+const RUNTIME_REQUIRED_CHECKS: &[&str] = &[
+    "postgres_fail_closed",
+    "credential_identity",
+    "tls_proxy",
+    "tenant_isolation",
+    "healthz_readyz",
+    "audit_write",
+    "upgrade_rollback",
+    "backup_restore",
+    "alerting",
+    "failure_drill",
+];
+
+fn classify_runtime_evidence(
+    present: bool,
+    parse_ok: bool,
+    production_scope: bool,
+    commit_bound: bool,
+    all_checks_pass: bool,
+) -> ResultState {
+    if !present {
+        ResultState::Unknown
+    } else if !parse_ok {
+        ResultState::Fail
+    } else if production_scope && commit_bound && all_checks_pass {
+        ResultState::Pass
+    } else {
+        ResultState::Fail
+    }
+}
+
+fn read_runtime_evidence(root: &Path, head: &str) -> ResultState {
+    let path = root.join("deploy/runtime-evidence.json");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return ResultState::Unknown;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return ResultState::Fail;
+    };
+    let production_scope = value
+        .get("environment")
+        .and_then(Value::as_str)
+        .is_some_and(|env| env.contains("production"));
+    let commit_bound = value
+        .get("commit")
+        .and_then(Value::as_str)
+        .is_some_and(|commit| !commit.is_empty() && head.starts_with(commit));
+    let all_checks_pass = value
+        .get("checks")
+        .and_then(Value::as_object)
+        .is_some_and(|map| {
+            RUNTIME_REQUIRED_CHECKS
+                .iter()
+                .all(|key| map.get(*key).and_then(Value::as_str) == Some("pass"))
+        });
+    classify_runtime_evidence(true, true, production_scope, commit_bound, all_checks_pass)
+}
+
 impl ResultState {
     fn as_str(self) -> &'static str {
         match self {
@@ -910,10 +968,10 @@ pub fn run(args: &[String]) -> ExitCode {
         ),
         check(
             "production-runtime-readiness",
-            ResultState::Unknown,
-            "docs/DEPLOY_SPEC.md + docs/DEPLOYER_HARDENING.md + runtime records",
+            read_runtime_evidence(&root, &head),
+            "deploy/runtime-evidence.json",
             "联合责任",
-            "未提供目标环境的 PostgreSQL fail-closed、credential、TLS/反代、租户隔离、探针、审计、回滚和备份恢复实测记录",
+            "读取目标环境运行期实测记录（生产环境 + 绑定当前提交 + PostgreSQL fail-closed/credential/TLS/租户隔离/探针/审计/回滚/备份恢复/告警/故障演练 全 pass）；缺失则为 unknown",
         ),
     ];
     let mut risks = Vec::new();
@@ -1099,10 +1157,10 @@ pub fn run(args: &[String]) -> ExitCode {
 mod tests {
     use super::{
         all_pass, classify_binding_state, classify_consistency, classify_evidence_state,
-        classify_external_material, classify_release_state, classify_version_changelog,
-        classify_worktree, compute_external_ready, compute_limited_trial_ready, compute_local_demo,
-        compute_production_project_ready, count_task_checkboxes, decide_status, task_group_counts,
-        ReadinessStatus, ResultState,
+        classify_external_material, classify_release_state, classify_runtime_evidence,
+        classify_version_changelog, classify_worktree, compute_external_ready,
+        compute_limited_trial_ready, compute_local_demo, compute_production_project_ready,
+        count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus, ResultState,
     };
 
     #[test]
@@ -1349,6 +1407,35 @@ mod tests {
         );
         assert_eq!(
             classify_external_material(true, true, true, true, true),
+            Pass
+        );
+    }
+
+    #[test]
+    fn runtime_evidence_requires_scope_binding_and_all_checks() {
+        use ResultState::*;
+        assert_eq!(
+            classify_runtime_evidence(false, true, true, true, true),
+            Unknown
+        );
+        assert_eq!(
+            classify_runtime_evidence(true, false, true, true, true),
+            Fail
+        );
+        assert_eq!(
+            classify_runtime_evidence(true, true, false, true, true),
+            Fail
+        );
+        assert_eq!(
+            classify_runtime_evidence(true, true, true, false, true),
+            Fail
+        );
+        assert_eq!(
+            classify_runtime_evidence(true, true, true, true, false),
+            Fail
+        );
+        assert_eq!(
+            classify_runtime_evidence(true, true, true, true, true),
             Pass
         );
     }
