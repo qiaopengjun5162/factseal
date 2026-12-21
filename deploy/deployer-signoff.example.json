@@ -1,0 +1,8 @@
+{
+  "conclusion": "pending",
+  "scope": "production",
+  "commit": "0000000",
+  "signer": "部署方负责人（姓名/职务）",
+  "date": "YYYY-MM-DD",
+  "notes": "完成 HIDS/WAF/强口令/集中日志加固并由部署方签字后：将 conclusion 改为 pass、scope 保留 production、commit 改为候选提交 SHA，另存为 deploy/deployer-signoff.json（评估器只读该真实文件，example 不生效）。"
+}

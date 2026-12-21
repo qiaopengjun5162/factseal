@@ -1,0 +1,18 @@
+{
+  "environment": "production",
+  "commit": "0000000",
+  "recorded_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "checks": {
+    "postgres_fail_closed": "pending",
+    "credential_identity": "pending",
+    "tls_proxy": "pending",
+    "tenant_isolation": "pending",
+    "healthz_readyz": "pending",
+    "audit_write": "pending",
+    "upgrade_rollback": "pending",
+    "backup_restore": "pending",
+    "alerting": "pending",
+    "failure_drill": "pending"
+  },
+  "notes": "在目标生产环境完成各项实测后：将对应 checks 改为 pass、environment 保留 production、commit 改为候选 SHA，另存为 deploy/runtime-evidence.json（评估器只读该真实文件）。"
+}
