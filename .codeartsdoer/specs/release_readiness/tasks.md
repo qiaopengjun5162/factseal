@@ -19,9 +19,9 @@
 
 ## 3. 收集并核验证据新鲜度与仓库绑定
 
-- [ ] **3.1 采集仓库提交、工作树、版本及发布材料状态**｜依赖：1.3｜验证：干净/脏工作树、缺版本信息和不同提交样例均显示正确状态｜风险：采集期间仓库变化导致快照混合多个版本。检查 HEAD、工作树、分支、版本号、CHANGELOG 发布条目和候选提交；记录采集开始与结束指纹。Done：无法确定或采集前后不一致均标记 unknown/stale 并阻止高阶段结论。
-- [ ] **3.2 校验证据、manifest、provenance 与产物摘要一致性**｜依赖：3.1｜验证：复用现有 receipt/provenance/deploy-manifest 校验入口，并用旧提交/错摘要样例验证阻断｜风险：某个门禁 pass 被泛化为整体发布通过。复用 `evidence.json`、`deploy/manifest.local.json`、`proofs/provenance.json` 现有校验能力，核对适用提交、产物 SHA-256、策略/工具版本及生成时间。Done：每项有 pass/fail/unknown/stale 和来源引用；任何必需字段缺失或绑定不一致均不能通过。
-- [ ] **3.3 建立快照一致性与证据引用记录**｜依赖：3.1、3.2｜验证：模拟评估中 HEAD/工件变化，确认快照不一致且不能 released｜风险：旧快照被误认为当前结论。记录证据定位、采集时间、提交/产物绑定和失效原因；结束时复核 HEAD/工作树。Done：所有通过及阻断判据可追溯；采集过程中发生变更时明确标记快照不一致。
+- [x] **3.1 采集仓库提交、工作树、版本及发布材料状态**｜依赖：1.3｜验证：干净/脏工作树、缺版本信息和不同提交样例均显示正确状态｜风险：采集期间仓库变化导致快照混合多个版本。检查 HEAD、工作树、分支、版本号、CHANGELOG 发布条目和候选提交；记录采集开始与结束指纹。Done：无法确定或采集前后不一致均标记 unknown/stale 并阻止高阶段结论。已抽 `classify_evidence_state`/`classify_worktree`/`classify_version_changelog`/`classify_consistency` 纯函数并加样例测试：evidence 缺失→unknown、解析失败→fail、绑定旧提交→stale、要求未全通过→fail；脏工作树→fail；缺 CHANGELOG 条目→unknown；采集不一致→stale。
+- [x] **3.2 校验证据、manifest、provenance 与产物摘要一致性**｜依赖：3.1｜验证：复用现有 receipt/provenance/deploy-manifest 校验入口，并用旧提交/错摘要样例验证阻断｜风险：某个门禁 pass 被泛化为整体发布通过。复用 `evidence.json`、`deploy/manifest.local.json`、`proofs/provenance.json` 现有校验能力，核对适用提交、产物 SHA-256、策略/工具版本及生成时间。Done：每项有 pass/fail/unknown/stale 和来源引用；任何必需字段缺失或绑定不一致均不能通过。已抽 `classify_binding_state` 并加样例测试：manifest/provenance 缺失→unknown；提交绑定不一致或产物摘要不符→stale；三方一致→pass。
+- [x] **3.3 建立快照一致性与证据引用记录**｜依赖：3.1、3.2｜验证：模拟评估中 HEAD/工件变化，确认快照不一致且不能 released｜风险：旧快照被误认为当前结论。记录证据定位、采集时间、提交/产物绑定和失效原因；结束时复核 HEAD/工作树。Done：所有通过及阻断判据可追溯；采集过程中发生变更时明确标记快照不一致。consistency 由 `classify_consistency` 覆盖：采集开始/结束 HEAD、工作树与输入指纹一致才 pass，否则 stale。
 
 ## 4. 核验 CI、分支保护与外部责任材料
 

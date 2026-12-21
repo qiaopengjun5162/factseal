@@ -66,6 +66,74 @@ fn decide_status(
     }
 }
 
+fn classify_evidence_state(
+    readable: bool,
+    parsed: bool,
+    commit_matches: bool,
+    required_all_pass: bool,
+) -> ResultState {
+    if !readable {
+        ResultState::Unknown
+    } else if !parsed {
+        ResultState::Fail
+    } else if !commit_matches {
+        ResultState::Stale
+    } else if required_all_pass {
+        ResultState::Pass
+    } else {
+        ResultState::Fail
+    }
+}
+
+fn classify_binding_state(
+    manifest_present: bool,
+    provenance_present: bool,
+    commits_bound: bool,
+    artifact_digest_match: bool,
+) -> ResultState {
+    if !manifest_present || !provenance_present {
+        ResultState::Unknown
+    } else if !commits_bound || !artifact_digest_match {
+        ResultState::Stale
+    } else {
+        ResultState::Pass
+    }
+}
+
+fn classify_release_state(total: usize, done: usize) -> ResultState {
+    if total == 0 {
+        ResultState::Unknown
+    } else if done != total {
+        ResultState::Fail
+    } else {
+        ResultState::Pass
+    }
+}
+
+fn classify_consistency(consistent: bool) -> ResultState {
+    if consistent {
+        ResultState::Pass
+    } else {
+        ResultState::Stale
+    }
+}
+
+fn classify_worktree(dirty: bool) -> ResultState {
+    if dirty {
+        ResultState::Fail
+    } else {
+        ResultState::Pass
+    }
+}
+
+fn classify_version_changelog(has_entry: bool) -> ResultState {
+    if has_entry {
+        ResultState::Pass
+    } else {
+        ResultState::Unknown
+    }
+}
+
 impl ResultState {
     fn as_str(self) -> &'static str {
         match self {
@@ -528,13 +596,7 @@ pub fn run(args: &[String]) -> ExitCode {
             .lines()
             .any(|line| line.starts_with(&format!("## [{version}]")))
     });
-    let release_state = if release_items.is_empty() {
-        ResultState::Unknown
-    } else if release_done != release_items.len() {
-        ResultState::Fail
-    } else {
-        ResultState::Pass
-    };
+    let release_state = classify_release_state(release_items.len(), release_done);
     let evidence_path = root.join("evidence.json");
     let evidence_text = fs::read_to_string(&evidence_path);
     let evidence = evidence_text
@@ -555,17 +617,12 @@ pub fn run(args: &[String]) -> ExitCode {
         .as_ref()
         .and_then(|value| value.get("commit"))
         .and_then(Value::as_str);
-    let local_state = if evidence_text.is_err() {
-        ResultState::Unknown
-    } else if evidence.is_none() {
-        ResultState::Fail
-    } else if evidence_commit.is_none_or(|commit| !head.starts_with(commit)) {
-        ResultState::Stale
-    } else if evidence_pass {
-        ResultState::Pass
-    } else {
-        ResultState::Fail
-    };
+    let local_state = classify_evidence_state(
+        evidence_text.is_ok(),
+        evidence.is_some(),
+        evidence_commit.is_some_and(|commit| head.starts_with(commit)),
+        evidence_pass,
+    );
     let manifest = json_file(&root.join("deploy/manifest.local.json"));
     let provenance = json_file(&root.join("proofs/provenance.json"));
     let manifest_commit = manifest
@@ -589,19 +646,17 @@ pub fn run(args: &[String]) -> ExitCode {
                 .and_then(Value::as_str),
         )
         .is_some_and(|(left, right)| !left.is_empty() && left == right);
-    let binding_state = if manifest.is_none() || provenance.is_none() {
-        ResultState::Unknown
-    } else if manifest_commit != provenance_commit
-        || manifest_commit.is_empty()
-        || provenance_commit.is_empty()
-        || !head.starts_with(manifest_commit)
-        || !head.starts_with(provenance_commit)
-        || !artifact_digest_match
-    {
-        ResultState::Stale
-    } else {
-        ResultState::Pass
-    };
+    let commits_bound = !manifest_commit.is_empty()
+        && !provenance_commit.is_empty()
+        && manifest_commit == provenance_commit
+        && head.starts_with(manifest_commit)
+        && head.starts_with(provenance_commit);
+    let binding_state = classify_binding_state(
+        manifest.is_some(),
+        provenance.is_some(),
+        commits_bound,
+        artifact_digest_match,
+    );
     let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"]);
     let (ci_state, ci_details, ci_reason) = remote_check(&head, &branch, offline);
     let gate_state = |name: &str| {
@@ -736,11 +791,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ),
         check(
             "candidate-worktree",
-            if start_dirty {
-                ResultState::Fail
-            } else {
-                ResultState::Pass
-            },
+            classify_worktree(start_dirty),
             "git status --porcelain",
             "项目方",
             if start_dirty {
@@ -751,11 +802,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ),
         check(
             "version-changelog",
-            if changelog_entry {
-                ResultState::Pass
-            } else {
-                ResultState::Unknown
-            },
+            classify_version_changelog(changelog_entry),
             "Cargo.toml + CHANGELOG.md",
             "项目方",
             if changelog_entry {
@@ -819,11 +866,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let consistent =
         start_head == end_head && start_dirty == end_dirty && start_inputs == end_inputs;
-    let consistency_state = if consistent {
-        ResultState::Pass
-    } else {
-        ResultState::Stale
-    };
+    let consistency_state = classify_consistency(consistent);
     let dirty = end_dirty;
     let mut checks = checks;
     let local_demo_ready = local_state == ResultState::Pass
@@ -962,8 +1005,9 @@ pub fn run(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        all_pass, count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus,
-        ResultState,
+        all_pass, classify_binding_state, classify_consistency, classify_evidence_state,
+        classify_release_state, classify_version_changelog, classify_worktree,
+        count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus, ResultState,
     };
 
     #[test]
@@ -1107,5 +1151,39 @@ mod tests {
             .sum();
         assert!(gtotal > 0, "compliance 应有可归属到分组标题下的任务");
         assert!(gdone <= c1.0 && gtotal <= c1.1, "分组计数不得超过总计数");
+    }
+
+    #[test]
+    fn evidence_state_covers_missing_invalid_stale_pass_fail() {
+        use ResultState::*;
+        assert_eq!(classify_evidence_state(false, false, false, false), Unknown);
+        assert_eq!(classify_evidence_state(true, false, false, false), Fail);
+        assert_eq!(classify_evidence_state(true, true, false, true), Stale);
+        assert_eq!(classify_evidence_state(true, true, true, true), Pass);
+        assert_eq!(classify_evidence_state(true, true, true, false), Fail);
+    }
+
+    #[test]
+    fn binding_state_covers_missing_stale_pass() {
+        use ResultState::*;
+        assert_eq!(classify_binding_state(false, true, true, true), Unknown);
+        assert_eq!(classify_binding_state(true, false, true, true), Unknown);
+        assert_eq!(classify_binding_state(true, true, false, true), Stale);
+        assert_eq!(classify_binding_state(true, true, true, false), Stale);
+        assert_eq!(classify_binding_state(true, true, true, true), Pass);
+    }
+
+    #[test]
+    fn release_consistency_worktree_version_classification() {
+        use ResultState::*;
+        assert_eq!(classify_release_state(0, 0), Unknown);
+        assert_eq!(classify_release_state(18, 16), Fail);
+        assert_eq!(classify_release_state(18, 18), Pass);
+        assert_eq!(classify_consistency(true), Pass);
+        assert_eq!(classify_consistency(false), Stale);
+        assert_eq!(classify_worktree(false), Pass);
+        assert_eq!(classify_worktree(true), Fail);
+        assert_eq!(classify_version_changelog(true), Pass);
+        assert_eq!(classify_version_changelog(false), Unknown);
     }
 }
