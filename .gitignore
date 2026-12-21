@@ -77,3 +77,6 @@ __pycache__/
 # 看板/评估快照（生成物，含 commit）也本地生成
 /web/release-assessment.json
 /web/progress.json
+
+# 未跟踪参赛资料目录（本地保留、不入库，避免污染候选工作树判定）
+/docs/OPC参赛提交-未压缩/
