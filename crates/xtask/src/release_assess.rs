@@ -333,6 +333,35 @@ struct TaskProgress {
     reason: Option<String>,
 }
 
+struct EvidenceRef {
+    source: String,
+    locator: String,
+}
+
+struct ReleaseCheck {
+    check_id: String,
+    result: ResultState,
+    evidence: Vec<EvidenceRef>,
+    owner: String,
+    reason: String,
+}
+
+impl ReleaseCheck {
+    fn to_value(&self) -> Value {
+        json!({
+            "check_id": self.check_id,
+            "result": self.result.as_str(),
+            "evidence": self
+                .evidence
+                .iter()
+                .map(|item| json!({"source": item.source, "locator": item.locator}))
+                .collect::<Vec<_>>(),
+            "owner": self.owner,
+            "reason": self.reason,
+        })
+    }
+}
+
 fn root() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
@@ -695,7 +724,17 @@ fn task_json(progress: &TaskProgress) -> Value {
 }
 
 fn check(id: &str, state: ResultState, locator: &str, owner: &str, reason: &str) -> Value {
-    json!({"check_id": id, "result": state.as_str(), "evidence": [{"source": "repository", "locator": locator}], "owner": owner, "reason": reason})
+    ReleaseCheck {
+        check_id: id.to_string(),
+        result: state,
+        evidence: vec![EvidenceRef {
+            source: "repository".to_string(),
+            locator: locator.to_string(),
+        }],
+        owner: owner.to_string(),
+        reason: reason.to_string(),
+    }
+    .to_value()
 }
 
 fn json_file(path: &Path) -> Option<Value> {
@@ -1207,7 +1246,7 @@ pub fn run(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        all_pass, classify_binding_state, classify_ci_protection, classify_consistency,
+        all_pass, check, classify_binding_state, classify_ci_protection, classify_consistency,
         classify_evidence_state, classify_external_material, classify_release_state,
         classify_runtime_evidence, classify_version_changelog, classify_worktree,
         compute_external_ready, compute_limited_trial_ready, compute_local_demo,
@@ -1566,5 +1605,23 @@ mod tests {
     fn offline_remote_check_reports_unknown() {
         let (state, _details, _reason) = remote_check("deadbeefdeadbeef", "main", true);
         assert_eq!(state, ResultState::Unknown);
+    }
+
+    #[test]
+    fn release_check_contract_is_strongly_typed() {
+        use ResultState::*;
+        // 四态枚举可区分
+        assert_eq!(Pass.as_str(), "pass");
+        assert_eq!(Fail.as_str(), "fail");
+        assert_eq!(Unknown.as_str(), "unknown");
+        assert_eq!(Stale.as_str(), "stale");
+        // ReleaseCheck 序列化含证据引用与缺证原因
+        let value = check("x", Stale, "evidence.json", "项目方", "缺少完整证据");
+        assert_eq!(value["check_id"], "x");
+        assert_eq!(value["result"], "stale");
+        assert_eq!(value["owner"], "项目方");
+        assert_eq!(value["evidence"][0]["source"], "repository");
+        assert_eq!(value["evidence"][0]["locator"], "evidence.json");
+        assert!(!value["reason"].as_str().unwrap().is_empty());
     }
 }
