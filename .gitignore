@@ -73,3 +73,7 @@ __pycache__/
 /deploy/runtime-evidence.json
 /deploy/deployer-signoff.json
 /third-party/assessment.json
+
+# 看板/评估快照（生成物，含 commit）也本地生成
+/web/release-assessment.json
+/web/progress.json
