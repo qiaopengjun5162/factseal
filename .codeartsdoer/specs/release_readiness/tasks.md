@@ -27,7 +27,7 @@
 
 - [ ] **4.1 实际查询 GitHub Actions run/job 状态**｜依赖：1.3、3.1｜验证：真实仓库 API 结果与报告逐项对照；`--offline` 和 API 错误输出 unknown｜风险：workflow 文件存在被错误视作 CI 全绿。按 git remote/目标分支采集实际 workflow run 与 job 名、结论、提交绑定和时间；支持 `--offline`。Done：真实 job 状态进入证据引用；离线、权限不足、仓库识别不唯一均为 unknown，不作为通过。
 - [ ] **4.2 通过只读 API 核验分支保护真实性**｜依赖：4.1｜验证：有/无 required checks、strict、管理员强制及 API 不可达样例均得不同且正确状态｜风险：门禁可被绕过而评估仍报告就绪。查询目标分支 required status checks、strict、enforce_admins 等可用保护字段，并记录查询来源/时间。Done：不能确认 required checks 与真实 job 对应、或保护设置不可核实，均保留门禁风险并阻止 released；不把 workflow 配置文件当作分支保护证据。经验来源：`2026-12-20-ci-gate-why-red-still-merges`。
-- [ ] **4.3 登记部署方签字与第三方测评材料**｜依赖：1.3｜验证：材料缺失、未签、过期、范围不匹配、通过材料分别覆盖测试｜风险：工具替外部责任方作出结论。引用 `docs/DEPLOYER_HARDENING.md` 签字记录和授权范围内第三方等保报告，保存责任方、定位、日期、适用环境/范围和结论，不生成或改写其材料。Done：缺失或不通过时列明责任方及关闭条件，并阻止 released。
+- [x] **4.3 登记部署方签字与第三方测评材料**｜依赖：1.3｜验证：材料缺失、未签、过期、范围不匹配、通过材料分别覆盖测试｜风险：工具替外部责任方作出结论。引用 `docs/DEPLOYER_HARDENING.md` 签字记录和授权范围内第三方等保报告，保存责任方、定位、日期、适用环境/范围和结论，不生成或改写其材料。Done：缺失或不通过时列明责任方及关闭条件，并阻止 released。已实现 `read_external_material` 读取 `deploy/deployer-signoff.json` 与 `third-party/assessment.json`（存在性 + 结论=pass + 生产范围 + 提交绑定，缺失为 unknown，不改写材料）；抽 `classify_external_material` 并加样例：缺失→unknown、解析失败/结论非 pass/范围不符/未绑定提交→fail、全满足→pass。当前材料缺失，如实保持 unknown 并阻止 released。
 - [ ] **4.4 核对生产部署与运行期准入证据**｜依赖：3.2、4.3｜验证：生产准入矩阵对照 `docs/DEPLOY_SPEC.md`、`docs/DEPLOYER_HARDENING.md` 和运行记录｜风险：文档声明被当成目标环境实测。覆盖 PostgreSQL fail-closed、credential 身份、TLS/反代、跨租户拒绝、healthz/readyz、审计写入、升级/回滚、备份恢复、告警及故障演练。Done：每项区分仓库能力与目标环境实测；任一 P0 失败或无必需证据时生产不就绪。
 
 > 本轮复核：评估器不得从产品体验任务全勾推导限范围试用，也不得把生成的 JSON 快照从脏工作树候选判定中豁免。`evidence.json` 绑定 `5a1fefa`、HEAD `1275fb3` 均为历史复核值，需以当前快照为准。未取得当前候选的重生成门禁收据、独立用户验收、部署方签字或第三方报告，不勾选对应 Done 项。

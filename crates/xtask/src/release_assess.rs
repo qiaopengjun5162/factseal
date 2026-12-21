@@ -189,6 +189,50 @@ fn compute_external_ready(deployer_pass: bool, thirdparty_pass: bool) -> bool {
     deployer_pass && thirdparty_pass
 }
 
+fn classify_external_material(
+    present: bool,
+    parse_ok: bool,
+    conclusion_pass: bool,
+    in_production_scope: bool,
+    commit_bound: bool,
+) -> ResultState {
+    if !present {
+        ResultState::Unknown
+    } else if !parse_ok {
+        ResultState::Fail
+    } else if conclusion_pass && in_production_scope && commit_bound {
+        ResultState::Pass
+    } else {
+        ResultState::Fail
+    }
+}
+
+fn read_external_material(root: &Path, relative: &str, head: &str) -> ResultState {
+    let path = root.join(relative);
+    let Ok(text) = fs::read_to_string(&path) else {
+        return ResultState::Unknown;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return ResultState::Fail;
+    };
+    let conclusion_pass = value.get("conclusion").and_then(Value::as_str) == Some("pass");
+    let in_production_scope = value
+        .get("scope")
+        .and_then(Value::as_str)
+        .is_some_and(|scope| scope.contains("production"));
+    let commit_bound = value
+        .get("commit")
+        .and_then(Value::as_str)
+        .is_some_and(|commit| !commit.is_empty() && head.starts_with(commit));
+    classify_external_material(
+        true,
+        true,
+        conclusion_pass,
+        in_production_scope,
+        commit_bound,
+    )
+}
+
 impl ResultState {
     fn as_str(self) -> &'static str {
         match self {
@@ -808,17 +852,17 @@ pub fn run(args: &[String]) -> ExitCode {
         ),
         check(
             "deployer-signoff",
-            ResultState::Unknown,
-            "docs/DEPLOYER_HARDENING.md",
+            read_external_material(&root, "deploy/deployer-signoff.json", &head),
+            "deploy/deployer-signoff.json",
             "部署方",
-            "未发现可核验的部署方签字材料",
+            "读取部署方加固签字材料（需 conclusion=pass、含生产范围且绑定当前提交）；缺失则为 unknown",
         ),
         check(
             "third-party-assessment",
-            ResultState::Unknown,
-            "third-party assessment record",
+            read_external_material(&root, "third-party/assessment.json", &head),
+            "third-party/assessment.json",
             "第三方",
-            "未提供授权范围内的第三方复测结论",
+            "读取第三方等保复测材料（需 conclusion=pass、含生产范围且绑定当前提交）；缺失则为 unknown",
         ),
         check(
             "artifact-binding",
@@ -1055,8 +1099,8 @@ pub fn run(args: &[String]) -> ExitCode {
 mod tests {
     use super::{
         all_pass, classify_binding_state, classify_consistency, classify_evidence_state,
-        classify_release_state, classify_version_changelog, classify_worktree,
-        compute_external_ready, compute_limited_trial_ready, compute_local_demo,
+        classify_external_material, classify_release_state, classify_version_changelog,
+        classify_worktree, compute_external_ready, compute_limited_trial_ready, compute_local_demo,
         compute_production_project_ready, count_task_checkboxes, decide_status, task_group_counts,
         ReadinessStatus, ResultState,
     };
@@ -1278,5 +1322,34 @@ mod tests {
         assert!(compute_external_ready(true, true));
         assert!(!compute_external_ready(true, false));
         assert!(!compute_external_ready(false, true));
+    }
+
+    #[test]
+    fn external_material_requires_present_pass_scope_and_binding() {
+        use ResultState::*;
+        assert_eq!(
+            classify_external_material(false, true, true, true, true),
+            Unknown
+        );
+        assert_eq!(
+            classify_external_material(true, false, true, true, true),
+            Fail
+        );
+        assert_eq!(
+            classify_external_material(true, true, false, true, true),
+            Fail
+        );
+        assert_eq!(
+            classify_external_material(true, true, true, false, true),
+            Fail
+        );
+        assert_eq!(
+            classify_external_material(true, true, true, true, false),
+            Fail
+        );
+        assert_eq!(
+            classify_external_material(true, true, true, true, true),
+            Pass
+        );
     }
 }
