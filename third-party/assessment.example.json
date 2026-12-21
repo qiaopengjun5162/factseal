@@ -1,0 +1,9 @@
+{
+  "conclusion": "pending",
+  "scope": "production",
+  "commit": "0000000",
+  "org": "测评机构名称",
+  "report_id": "报告编号",
+  "date": "YYYY-MM-DD",
+  "notes": "取得授权范围内的第三方等保复测通过结论并绑定候选版本后：将 conclusion 改为 pass、commit 改为候选提交 SHA，另存为 third-party/assessment.json（评估器只读该真实文件）。"
+}
