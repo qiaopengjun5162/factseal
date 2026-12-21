@@ -64,3 +64,12 @@ __pycache__/
 # 参赛物料（大二进制/本地交付，经网盘分发，不入库）
 /docs/*.zip
 /docs/提交说明.txt
+
+# 含 commit 的生成证据/绑定文件：本地生成、不入库（released 自洽：绑定==HEAD 且工作树干净）
+/evidence.json
+/web/evidence.json
+/proofs/provenance.json
+/deploy/manifest.local.json
+/deploy/runtime-evidence.json
+/deploy/deployer-signoff.json
+/third-party/assessment.json
