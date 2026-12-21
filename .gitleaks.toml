@@ -18,6 +18,9 @@ paths = [
   '''\.codeartsdoer/specs/.*''',
   # 本地平台临时产物（.codeartsdoer/.gitignore 已忽略，不会入库）
   '''\.codeartsdoer/temp/.*''',
+  # 发布就绪评估工具源码：contains_secret 内含密钥「检测模式」字面量（非真实凭据，
+  # 且已用 concat! 拆分避免误报）；排除该文件以避免 private-key/AWS 规则自指误报。
+  '''crates/xtask/src/release_assess\.rs''',
 ]
 regexes = [
   # 示例 secret（文档/脚本注释均声明仅本地；真实 secret 仍会被扫出）
