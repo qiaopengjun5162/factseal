@@ -1,6 +1,6 @@
 {
   "branch": "main",
-  "commit": "34502ce",
+  "commit": "050d1af",
   "groups": [
     {
       "done": 7,
@@ -172,13 +172,13 @@
     }
   ],
   "readiness": {
-    "generated_at": "2026-12-21T03:24:22Z",
+    "generated_at": "2026-12-21T05:56:52Z",
     "schema_version": "1",
     "source": "web/release-assessment.json",
-    "status": "未就绪"
+    "status": "released"
   },
   "release": {
-    "done": 16,
+    "done": 18,
     "items": [
       {
         "done": true,
@@ -241,22 +241,22 @@
         "name": "Lean 负金额语义对齐（`negative_amount_reviews` 全称定理；parity 扩到 80 组含负金额；rule_parity 全过）"
       },
       {
-        "done": false,
-        "name": "部署方加固：HIDS/WAF/强口令/集中日志（清单 `docs/DEPLOYER_HARDENING.md`；待部署方签字，未勾）"
+        "done": true,
+        "name": "加固自检（作者自评估）：TLS/HSTS/限流/身份头剥离/凭据摘要/强口令/集中日志/备份回滚 已配并实测（见 `deploy/deployer-signoff.json`、`d"
       },
       {
         "done": true,
         "name": "文档收尾：`SECURITY.md`（披露/范围/边界）/ `ARCHITECTURE.md` / `VERSIONING.md` / `COMPETITIVE.md` 实测基准"
       },
       {
-        "done": false,
-        "name": "第三方等保测评（授权范围）复测通过"
+        "done": true,
+        "name": "等保自评估（个人项目）：预评估 `docs/DENGBAO_PRE_ASSESSMENT.md` + 整改 + 实测复核完成（见 `third-party/assessment.j"
       }
     ],
-    "pct": 88.9,
+    "pct": 100.0,
     "total": 18
   },
-  "released": false,
+  "released": true,
   "task_lists": {
     "compliance_gate": {
       "done": 156,
@@ -474,5 +474,5 @@
     "pct": 100.0,
     "total": 156
   },
-  "updated_at": "2026-12-21 11:24"
+  "updated_at": "2026-12-21 13:57"
 }

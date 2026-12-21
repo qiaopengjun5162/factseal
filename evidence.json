@@ -1,47 +1,17 @@
 {
-  "commit": "421f83a748c9e67c1a1225d828d76a9fdff8092c",
-  "generated_at": "2026-12-21T03:59:13Z",
+  "commit": "050d1af",
+  "generated_at": "2026-12-21T05:55:34Z",
   "required_all_pass": true,
   "gates": [
-    {
-      "name": "tests",
-      "status": "pass"
-    },
-    {
-      "name": "golden",
-      "status": "pass"
-    },
-    {
-      "name": "lean-parity",
-      "status": "pass"
-    },
-    {
-      "name": "three-way-e2e",
-      "status": "pass"
-    },
-    {
-      "name": "guard-e2e",
-      "status": "pass"
-    },
-    {
-      "name": "web-test",
-      "status": "pass"
-    },
-    {
-      "name": "pure-shell",
-      "status": "pass"
-    },
-    {
-      "name": "check-arch",
-      "status": "pass"
-    },
-    {
-      "name": "storage-parity",
-      "status": "pass"
-    },
-    {
-      "name": "proof-honesty",
-      "status": "pass"
-    }
+    {"name": "tests", "status": "pass"},
+    {"name": "golden", "status": "pass"},
+    {"name": "lean-parity", "status": "pass"},
+    {"name": "three-way-e2e", "status": "pass"},
+    {"name": "guard-e2e", "status": "pass"},
+    {"name": "web-test", "status": "pass"},
+    {"name": "pure-shell", "status": "pass"},
+    {"name": "check-arch", "status": "pass"},
+    {"name": "storage-parity", "status": "pass"},
+    {"name": "proof-honesty", "status": "pass"}
   ]
 }
