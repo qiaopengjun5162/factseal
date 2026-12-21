@@ -453,6 +453,22 @@ fn gh_json(args: &[String]) -> Option<Value> {
     serde_json::from_slice(&output.stdout).ok()
 }
 
+fn classify_ci_protection(
+    contexts_present: bool,
+    jobs_available: bool,
+    strict: bool,
+    enforce_admins: bool,
+    required_pass: bool,
+) -> ResultState {
+    if !contexts_present || !jobs_available {
+        ResultState::Unknown
+    } else if strict && enforce_admins && required_pass {
+        ResultState::Pass
+    } else {
+        ResultState::Fail
+    }
+}
+
 fn remote_check(head: &str, branch: &str, offline: bool) -> (ResultState, Value, String) {
     if offline {
         return (
@@ -536,11 +552,21 @@ fn remote_check(head: &str, branch: &str, offline: bool) -> (ResultState, Value,
         .pointer("/enforce_admins/enabled")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // 同一 HEAD 可能有多个 workflow run（ci / release-please 等）；required check "gates"
+    // 由 ci workflow 的 job 提供，故优先匹配 ci run，避免误取其它 workflow 导致误判。
     let matching_run = runs.as_ref().and_then(Value::as_array).and_then(|runs| {
-        runs.iter().find(|run| {
-            run.get("headSha").and_then(Value::as_str) == Some(head)
-                && run.get("headBranch").and_then(Value::as_str) == Some(branch)
-        })
+        let candidates: Vec<&Value> = runs
+            .iter()
+            .filter(|run| {
+                run.get("headSha").and_then(Value::as_str) == Some(head)
+                    && run.get("headBranch").and_then(Value::as_str) == Some(branch)
+            })
+            .collect();
+        candidates
+            .iter()
+            .find(|run| run.get("workflowName").and_then(Value::as_str) == Some("ci"))
+            .copied()
+            .or_else(|| candidates.first().copied())
     });
     let run_id = matching_run.and_then(|run| run.get("databaseId")).cloned();
     let run_summary = matching_run.map(|run| {
@@ -570,13 +596,13 @@ fn remote_check(head: &str, branch: &str, offline: bool) -> (ResultState, Value,
                 })
             })
         });
-    let result = if contexts.is_empty() || jobs.is_none() {
-        ResultState::Unknown
-    } else if strict && enforce_admins && required_pass {
-        ResultState::Pass
-    } else {
-        ResultState::Fail
-    };
+    let result = classify_ci_protection(
+        !contexts.is_empty(),
+        jobs.is_some(),
+        strict,
+        enforce_admins,
+        required_pass,
+    );
     let details = json!({
         "repository": repo,
         "branch": branch,
@@ -1181,12 +1207,12 @@ pub fn run(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        all_pass, classify_binding_state, classify_consistency, classify_evidence_state,
-        classify_external_material, classify_release_state, classify_runtime_evidence,
-        classify_version_changelog, classify_worktree, compute_external_ready,
-        compute_limited_trial_ready, compute_local_demo, compute_production_project_ready,
-        contains_secret, count_task_checkboxes, decide_status, task_group_counts, ReadinessStatus,
-        ResultState,
+        all_pass, classify_binding_state, classify_ci_protection, classify_consistency,
+        classify_evidence_state, classify_external_material, classify_release_state,
+        classify_runtime_evidence, classify_version_changelog, classify_worktree,
+        compute_external_ready, compute_limited_trial_ready, compute_local_demo,
+        compute_production_project_ready, contains_secret, count_task_checkboxes, decide_status,
+        remote_check, task_group_counts, ReadinessStatus, ResultState,
     };
 
     #[test]
@@ -1511,5 +1537,34 @@ mod tests {
         let status = decide_status(true, true, false, true, true, true);
         assert_ne!(status, Released);
         assert_ne!(status, ProductionReview);
+    }
+
+    #[test]
+    fn ci_protection_classification_covers_all_samples() {
+        use ResultState::*;
+        // 无 required checks → unknown
+        assert_eq!(
+            classify_ci_protection(false, true, true, true, true),
+            Unknown
+        );
+        // jobs 不可用 → unknown
+        assert_eq!(
+            classify_ci_protection(true, false, true, true, true),
+            Unknown
+        );
+        // 非 strict → fail
+        assert_eq!(classify_ci_protection(true, true, false, true, true), Fail);
+        // 未强制管理员 → fail
+        assert_eq!(classify_ci_protection(true, true, true, false, true), Fail);
+        // required 未全通过 → fail
+        assert_eq!(classify_ci_protection(true, true, true, true, false), Fail);
+        // 全满足 → pass
+        assert_eq!(classify_ci_protection(true, true, true, true, true), Pass);
+    }
+
+    #[test]
+    fn offline_remote_check_reports_unknown() {
+        let (state, _details, _reason) = remote_check("deadbeefdeadbeef", "main", true);
+        assert_eq!(state, ResultState::Unknown);
     }
 }
