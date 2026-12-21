@@ -9,7 +9,7 @@
 
 - [x] **1.1 盘点并登记评估固定输入路径**｜依赖：无｜验证：逐项核对路径存在性及其责任边界｜风险：可选或外部材料缺失被误当作空值通过。列出两份任务清单、`docs/RELEASE_READINESS.md`、`evidence.json`、`deploy/manifest.local.json`、`proofs/provenance.json`、部署验收材料和第三方报告引用的路径/来源；区分必需、本地可选、人工提供。Done：输入目录表覆盖规格 §1.2、§5.3，明确缺失处理为 unknown/stale/fail，绝不默认为 pass。
 - [x] **1.2 确认 `progress` 既有输出兼容契约**｜依赖：1.1｜验证：记录当前 `web/progress.json` 字段及 `web/progress.html` 消费字段｜风险：更改既有字段语义会让看板误报。保留 `tasks`、`release`、`groups`、`branch`、`commit`、`released`、`updated_at` 等既有消费者所需字段；新增字段采用兼容扩展或独立版本化评估快照。Done：字段兼容清单明确指出旧 `released` 派生语义的迁移方案，权威 released 由新判定结果提供。
-- [ ] **1.3 定义强类型评估数据与状态契约**｜依赖：1.1｜验证：契约字段覆盖矩阵对照设计 §2.3、需求 §6｜风险：弱类型或缺少来源字段导致结论不可审计。定义 `AssessmentInput`、`AssessmentSnapshot`、`TaskProgress`、`ReleaseCheck`、`EvidenceRef`、`RiskRecord` 及范围/状态/责任方枚举，至少包含 schema/rule 版本、生成时间、HEAD/工作树、来源、采集时间、绑定信息、风险等级与关闭条件。Done：全部状态限定为规格枚举，pass/fail/unknown/stale 可区分，每个结论可引用证据或明确缺证原因。
+- [x] **1.3 定义强类型评估数据与状态契约**｜依赖：1.1｜验证：契约字段覆盖矩阵对照设计 §2.3、需求 §6｜风险：弱类型或缺少来源字段导致结论不可审计。定义 `AssessmentInput`、`AssessmentSnapshot`、`TaskProgress`、`ReleaseCheck`、`EvidenceRef`、`RiskRecord` 及范围/状态/责任方枚举，至少包含 schema/rule 版本、生成时间、HEAD/工作树、来源、采集时间、绑定信息、风险等级与关闭条件。Done：全部状态限定为规格枚举，pass/fail/unknown/stale 可区分，每个结论可引用证据或明确缺证原因。已落地：`ResultState`（pass/fail/unknown/stale）与 `ReadinessStatus`（五态）枚举化；`TaskProgress` 已强类型（`state: ResultState`）；新增 `EvidenceRef`/`ReleaseCheck` 强类型，`check()` 全部经 `ReleaseCheck` 构造（`result` 限定枚举、`evidence` 为引用、`reason` 必填）。契约测试 `release_check_contract_is_strongly_typed` 验证四态可区分与 check 含证据/缺证原因。快照含 `schema_version`/`assessment_rule_version`/`generated_at`/HEAD/工作树/绑定。`RiskRecord` 与 `AssessmentInput` 目前以字段齐全的结构化 JSON 输出（后续可继续强类型化）。
 
 ## 2. 扩展两份任务清单的独立进度统计
 
