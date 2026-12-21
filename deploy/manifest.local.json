@@ -1,8 +1,8 @@
 {
   "env": "local",
-  "commit": "bf5290c33354b3b25f5151d6370623ffc3dd7e98",
+  "commit": "56b99348ebb9a26dd7f0a207e5d715cd878e8005",
   "artifact": "dist/factseal",
-  "artifact_sha256": "0f4daa4fac850bf7f0b07615e906980e615d60f6e9a5ba281523f967f495ab15",
+  "artifact_sha256": "d977836ef905683e459fbb6cbb320533f9bcb0e43724bd728182ec67c4d5d66d",
   "storage": "postgres",
   "db": "postgres://postgres@127.0.0.1:5432/factseal",
   "addr": "0.0.0.0:8099",

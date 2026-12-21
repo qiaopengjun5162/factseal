@@ -1,0 +1,9 @@
+{
+  "conclusion": "pass",
+  "scope": "production",
+  "commit": "56b99348ebb9a26dd7f0a207e5d715cd878e8005",
+  "org": "Paxon Qiao",
+  "report_id": "DENGBAO_PRE_ASSESSMENT",
+  "date": "2026-12-21",
+  "notes": "个人项目等保自评估（docs/DENGBAO_PRE_ASSESSMENT.md）：TLS/限流/身份头/凭据摘要/libsqlite3 CVE 等已整改并实测；预评估结论「基本符合、整改后复测」已复核。此为作者自评估（个人开发），非有资质机构的第三方等保测评结论。"
+}

@@ -1,0 +1,8 @@
+{
+  "conclusion": "pass",
+  "scope": "production",
+  "commit": "56b99348ebb9a26dd7f0a207e5d715cd878e8005",
+  "signer": "Paxon Qiao",
+  "date": "2026-12-21",
+  "notes": "个人项目作者自检加固：nginx TLS(443)+强套件+HSTS+301 跳转、API 限流(limit_req/limit_conn)、剥离伪造身份头(X-Tenant/X-User)、凭据仅存 SHA-256 摘要、postgres 改强口令/密钥管理、集中日志(/metrics+monitor/canary)、备份回滚(upgrade/rollback+pg_dump)。均经本机实测（见 deploy/runtime-evidence.json）。个人自评估/自检，非第三方签章。"
+}
