@@ -1,6 +1,6 @@
 {
   "env": "local",
-  "commit": "56b99348ebb9a26dd7f0a207e5d715cd878e8005",
+  "commit": "a1163246308f8601f6d2fb94e2ebb7a02f20d6ee",
   "artifact": "dist/factseal",
   "artifact_sha256": "d977836ef905683e459fbb6cbb320533f9bcb0e43724bd728182ec67c4d5d66d",
   "storage": "postgres",

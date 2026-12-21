@@ -548,8 +548,24 @@ fn file_hash(path: &Path) -> Option<String> {
     )
 }
 
+// 生成证据/绑定/看板快照及未跟踪资料目录会在评估/发布时反复生成，不应算作「源码脏」。
+const GENERATED_PATHS: &[&str] = &[
+    "evidence.json",
+    "web/evidence.json",
+    "web/release-assessment.json",
+    "web/progress.json",
+    "proofs/provenance.json",
+    "deploy/manifest.local.json",
+    "deploy/runtime-evidence.json",
+    "deploy/deployer-signoff.json",
+    "third-party/assessment.json",
+];
+
 fn worktree_dirty() -> bool {
-    !git(&["status", "--porcelain"]).is_empty()
+    git(&["status", "--porcelain"]).lines().any(|line| {
+        let path = line.get(3..).unwrap_or("").trim().trim_matches('"');
+        !path.is_empty() && !GENERATED_PATHS.contains(&path) && !path.starts_with("docs/OPC")
+    })
 }
 
 fn origin_repo() -> Option<String> {
