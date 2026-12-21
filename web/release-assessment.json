@@ -163,150 +163,158 @@
     "check_runs": {
       "jobs": [
         {
-          "check_run_url": "https://api.github.com/repos/qiaopengjun5162/factseal/check-runs/156501858549",
-          "completed_at": "2026-12-21T02:56:52Z",
+          "check_run_url": "https://api.github.com/repos/qiaopengjun5162/factseal/check-runs/156506127745",
+          "completed_at": "2026-12-21T03:08:47Z",
           "conclusion": "success",
-          "created_at": "2026-12-21T02:54:49Z",
+          "created_at": "2026-12-21T03:06:48Z",
           "head_branch": "main",
-          "head_sha": "fd2d50725c6441491491c945d0ec48a22624b3a1",
-          "html_url": "https://github.com/qiaopengjun5162/factseal/actions/runs/50717485084/job/156501858549",
-          "id": 156501858549,
+          "head_sha": "69b0a4a5ad942b8cc587d1b3e9d597da5876dc92",
+          "html_url": "https://github.com/qiaopengjun5162/factseal/actions/runs/50718830941/job/156506127745",
+          "id": 156506127745,
           "labels": [
             "ubuntu-latest"
           ],
           "name": "gates",
-          "node_id": "CR_kwDOWZZII88AAAAkcDzY9Q",
+          "node_id": "CR_kwDOWZZII88AAAAkcH39gQ",
           "run_attempt": 1,
-          "run_id": 50717485084,
-          "run_url": "https://api.github.com/repos/qiaopengjun5162/factseal/actions/runs/50717485084",
+          "run_id": 50718830941,
+          "run_url": "https://api.github.com/repos/qiaopengjun5162/factseal/actions/runs/50718830941",
           "runner_group_id": 0,
           "runner_group_name": "GitHub Actions",
-          "runner_id": 1000036059,
-          "runner_name": "GitHub Actions 1000036059",
-          "started_at": "2026-12-21T02:54:55Z",
+          "runner_id": 1000036063,
+          "runner_name": "GitHub Actions 1000036063",
+          "started_at": "2026-12-21T03:07:05Z",
           "status": "completed",
           "steps": [
             {
-              "completed_at": "2026-12-21T02:54:58Z",
+              "completed_at": "2026-12-21T03:07:08Z",
               "conclusion": "success",
               "name": "Set up job",
               "number": 1,
-              "started_at": "2026-12-21T02:54:56Z",
+              "started_at": "2026-12-21T03:07:05Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:55:18Z",
+              "completed_at": "2026-12-21T03:07:23Z",
               "conclusion": "success",
               "name": "Build EmbarkStudios/cargo-deny-action@v2",
               "number": 2,
-              "started_at": "2026-12-21T02:54:58Z",
+              "started_at": "2026-12-21T03:07:08Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:55:32Z",
+              "completed_at": "2026-12-21T03:07:34Z",
               "conclusion": "success",
               "name": "Initialize containers",
               "number": 3,
-              "started_at": "2026-12-21T02:55:18Z",
+              "started_at": "2026-12-21T03:07:23Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:55:33Z",
+              "completed_at": "2026-12-21T03:07:36Z",
               "conclusion": "success",
               "name": "Run actions/checkout@v4",
               "number": 4,
-              "started_at": "2026-12-21T02:55:32Z",
+              "started_at": "2026-12-21T03:07:34Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:55:33Z",
+              "completed_at": "2026-12-21T03:07:40Z",
               "conclusion": "success",
               "name": "Run dtolnay/rust-toolchain@stable",
               "number": 5,
-              "started_at": "2026-12-21T02:55:33Z",
+              "started_at": "2026-12-21T03:07:36Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:55:37Z",
+              "completed_at": "2026-12-21T03:07:43Z",
               "conclusion": "success",
               "name": "Run actions/setup-node@v4",
               "number": 6,
-              "started_at": "2026-12-21T02:55:33Z",
+              "started_at": "2026-12-21T03:07:40Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:56:34Z",
+              "completed_at": "2026-12-21T03:08:33Z",
               "conclusion": "success",
               "name": "gates-single-source",
               "number": 7,
-              "started_at": "2026-12-21T02:55:37Z",
+              "started_at": "2026-12-21T03:07:43Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:56:37Z",
+              "completed_at": "2026-12-21T03:08:38Z",
               "conclusion": "success",
               "name": "gitleaks (secret scan)",
               "number": 8,
-              "started_at": "2026-12-21T02:56:34Z",
+              "started_at": "2026-12-21T03:08:33Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:56:48Z",
+              "completed_at": "2026-12-21T03:08:43Z",
               "conclusion": "success",
               "name": "cargo deny (依赖/许可/advisory 审计)",
               "number": 9,
-              "started_at": "2026-12-21T02:56:37Z",
+              "started_at": "2026-12-21T03:08:38Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:56:48Z",
+              "completed_at": "2026-12-21T03:08:43Z",
               "conclusion": "success",
               "name": "Post Run actions/setup-node@v4",
               "number": 16,
-              "started_at": "2026-12-21T02:56:48Z",
+              "started_at": "2026-12-21T03:08:43Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:56:48Z",
+              "completed_at": "2026-12-21T03:08:44Z",
               "conclusion": "success",
               "name": "Post Run actions/checkout@v4",
               "number": 17,
-              "started_at": "2026-12-21T02:56:48Z",
+              "started_at": "2026-12-21T03:08:43Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:56:48Z",
+              "completed_at": "2026-12-21T03:08:44Z",
               "conclusion": "success",
               "name": "Stop containers",
               "number": 18,
-              "started_at": "2026-12-21T02:56:48Z",
+              "started_at": "2026-12-21T03:08:44Z",
               "status": "completed"
             },
             {
-              "completed_at": "2026-12-21T02:56:48Z",
+              "completed_at": "2026-12-21T03:08:44Z",
               "conclusion": "success",
               "name": "Complete job",
               "number": 19,
-              "started_at": "2026-12-21T02:56:48Z",
+              "started_at": "2026-12-21T03:08:44Z",
               "status": "completed"
             }
           ],
-          "url": "https://api.github.com/repos/qiaopengjun5162/factseal/actions/jobs/156501858549",
+          "url": "https://api.github.com/repos/qiaopengjun5162/factseal/actions/jobs/156506127745",
           "workflow_name": "ci"
         }
       ],
       "total_count": 1
     },
     "enforce_admins": true,
-    "head": "fd2d50725c6441491491c945d0ec48a22624b3a1",
+    "head": "69b0a4a5ad942b8cc587d1b3e9d597da5876dc92",
     "recent_runs": [
       {
         "conclusion": "success",
-        "created_at": "2026-12-21T02:54:48Z",
-        "head_sha": "fd2d50725c6441491491c945d0ec48a22624b3a1",
-        "id": 50717485254,
+        "created_at": "2026-12-21T03:06:47Z",
+        "head_sha": "69b0a4a5ad942b8cc587d1b3e9d597da5876dc92",
+        "id": 50718830970,
         "status": "completed",
         "workflow": "release-please"
+      },
+      {
+        "conclusion": "success",
+        "created_at": "2026-12-21T03:06:47Z",
+        "head_sha": "69b0a4a5ad942b8cc587d1b3e9d597da5876dc92",
+        "id": 50718830941,
+        "status": "completed",
+        "workflow": "ci"
       },
       {
         "conclusion": "success",
@@ -318,9 +326,9 @@
       },
       {
         "conclusion": "success",
-        "created_at": "2026-12-21T02:32:26Z",
-        "head_sha": "72587eba1c40e77abea87b760d0a86632ffac973",
-        "id": 50714968948,
+        "created_at": "2026-12-21T02:54:48Z",
+        "head_sha": "fd2d50725c6441491491c945d0ec48a22624b3a1",
+        "id": 50717485254,
         "status": "completed",
         "workflow": "release-please"
       },
@@ -328,17 +336,9 @@
         "conclusion": "success",
         "created_at": "2026-12-21T02:32:26Z",
         "head_sha": "72587eba1c40e77abea87b760d0a86632ffac973",
-        "id": 50714968878,
+        "id": 50714968948,
         "status": "completed",
-        "workflow": "ci"
-      },
-      {
-        "conclusion": "success",
-        "created_at": "2026-12-21T02:24:32Z",
-        "head_sha": "0fe6711ce0330ddf82e605ac8e34bb40fe102eee",
-        "id": 50714053600,
-        "status": "completed",
-        "workflow": "ci"
+        "workflow": "release-please"
       }
     ],
     "repository": "qiaopengjun5162/factseal",
@@ -347,17 +347,17 @@
     ],
     "run": {
       "conclusion": "success",
-      "created_at": "2026-12-21T02:54:48Z",
-      "head_sha": "fd2d50725c6441491491c945d0ec48a22624b3a1",
-      "id": 50717485084,
+      "created_at": "2026-12-21T03:06:47Z",
+      "head_sha": "69b0a4a5ad942b8cc587d1b3e9d597da5876dc92",
+      "id": 50718830941,
       "status": "completed",
       "workflow": "ci"
     },
-    "run_id": 50717485084,
+    "run_id": 50718830941,
     "source": "GitHub REST API via gh",
     "strict": true
   },
-  "generated_at": "2026-12-21T03:04:07Z",
+  "generated_at": "2026-12-21T03:16:31Z",
   "input_fingerprints": {
     ".codeartsdoer/specs/compliance_gate/tasks.md": "f9ac5e2f02247181bf9140b30d1bf304a91d258f6025b3ec559ac837992aabd5",
     ".codeartsdoer/specs/product_experience/tasks.md": "a59407241f5336a9019aa13db5e5052ed39eb432aa5633b21bc77352117f4657",
@@ -366,7 +366,7 @@
     "deploy/manifest.local.json": "2ed513762b441fe6448297776e5b2d6cec319089c483c687e8cb99ee1f0d083c",
     "docs/RELEASE_READINESS.md": "df4b68ae40a29e5ed575c11c34ad4288c056d5bc848c232f37c238eebe9749bb",
     "evidence.json": "68be2b8ad2dc3dd91d1fedaf7cb9eae61375af182ee035aa32c0eceb47ae42e7",
-    "proofs/provenance.json": "7e6490bada83e765028ed8fb5e382e554e941ec168e95decc013ee48d14fe992"
+    "proofs/provenance.json": "4bd9cb6be2670907ab776e28e0704b50dfa27099dda5af247eb4930b8445d4b1"
   },
   "limitations": [
     "CI/分支保护、部署方签字和第三方测评未被本地文件自动证明",
@@ -455,9 +455,9 @@
     "branch": "main",
     "changelog_entry": true,
     "dirty": true,
-    "head": "fd2d50725c6441491491c945d0ec48a22624b3a1",
+    "head": "69b0a4a5ad942b8cc587d1b3e9d597da5876dc92",
     "start_dirty": true,
-    "start_head": "fd2d50725c6441491491c945d0ec48a22624b3a1",
+    "start_head": "69b0a4a5ad942b8cc587d1b3e9d597da5876dc92",
     "version": "0.1.0"
   },
   "risks": [
@@ -569,12 +569,33 @@
       "level": "P0 阻断",
       "owner": "第三方",
       "risk_id": "RR-P0-AUDIT-001"
+    },
+    {
+      "category": "回滚失败",
+      "close_condition": "运行期 upgrade_rollback/failure_drill 实测通过",
+      "evidence": [
+        {
+          "locator": "production-runtime-readiness",
+          "source": "evidence.json:gates / ci / runtime"
+        }
+      ],
+      "impact_scope": [
+        "部署",
+        "数据"
+      ],
+      "level": "P1 高",
+      "owner": "项目方",
+      "risk_id": "RR-P1-ROLLBACK-001",
+      "trigger": {
+        "gate": "production-runtime-readiness",
+        "status": "unknown"
+      }
     }
   ],
   "schema_version": "1",
   "scope": "production",
   "snapshot_consistent": true,
-  "started_at": "2026-12-21T03:04:03Z",
+  "started_at": "2026-12-21T03:16:21Z",
   "status": "未就绪",
   "tasks": [
     {

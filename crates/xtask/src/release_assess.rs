@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -360,6 +361,97 @@ impl ReleaseCheck {
             "reason": self.reason,
         })
     }
+}
+
+type BusinessRiskDef = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+// (risk_id, 触发 gate, 等级, 影响范围, 责任方, 类别, 关闭条件)
+const BUSINESS_RISK_DEFS: &[BusinessRiskDef] = &[
+    (
+        "RR-P0-ALLOW-LEAK-001",
+        "guard-e2e",
+        "P0 阻断",
+        &["生产服务", "授权判定"],
+        "项目方",
+        "Allow 泄漏",
+        "guard-e2e 的 Allow 泄漏场景全通过",
+    ),
+    (
+        "RR-P0-CROSS-TENANT-001",
+        "guard-e2e",
+        "P0 阻断",
+        &["生产服务", "多租户"],
+        "项目方",
+        "跨租户越权",
+        "guard-e2e 的跨租户隔离场景全通过",
+    ),
+    (
+        "RR-P0-AUDIT-TRAIL-001",
+        "guard-e2e",
+        "P0 阻断",
+        &["生产服务", "审计"],
+        "项目方",
+        "审计不可复核",
+        "审计链写入/读回/校验场景全通过",
+    ),
+    (
+        "RR-P0-FINGERPRINT-001",
+        "golden",
+        "P0 阻断",
+        &["发布产物", "判定一致性"],
+        "项目方",
+        "指纹错配",
+        "golden 决策指纹与锁定一致",
+    ),
+    (
+        "RR-P0-CI-BYPASS-001",
+        "ci",
+        "P0 阻断",
+        &["生产服务"],
+        "项目方",
+        "CI 绕过",
+        "required checks/strict/enforce_admins 满足且真实 job 成功",
+    ),
+    (
+        "RR-P1-ROLLBACK-001",
+        "production-runtime-readiness",
+        "P1 高",
+        &["部署", "数据"],
+        "项目方",
+        "回滚失败",
+        "运行期 upgrade_rollback/failure_drill 实测通过",
+    ),
+];
+
+fn business_risks(gates: &BTreeMap<String, String>) -> Vec<Value> {
+    BUSINESS_RISK_DEFS
+        .iter()
+        .filter_map(|(risk_id, gate, level, scope, owner, category, close_condition)| {
+            let status = gates.get(*gate).map(String::as_str).unwrap_or("missing");
+            if status == "pass" {
+                None
+            } else {
+                Some(json!({
+                    "risk_id": risk_id,
+                    "level": level,
+                    "impact_scope": scope,
+                    "owner": owner,
+                    "category": category,
+                    "trigger": {"gate": gate, "status": status},
+                    "close_condition": close_condition,
+                    "evidence": [{"source": "evidence.json:gates / ci / runtime", "locator": gate}],
+                }))
+            }
+        })
+        .collect()
 }
 
 fn root() -> PathBuf {
@@ -1088,6 +1180,33 @@ pub fn run(args: &[String]) -> ExitCode {
     risks.push(json!({"risk_id":"RR-P0-CI-001","level":"P0 阻断","impact_scope":["生产服务"],"owner":"项目方","close_condition":"通过只读 API 核验 required checks、真实 job、strict 和管理员强制状态","evidence":[{"source":"repository","locator":"GitHub API"}]}));
     risks.push(json!({"risk_id":"RR-P0-DEPLOY-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"部署方","close_condition":"部署方完成 HIDS/WAF/强口令/集中日志加固并提交适用环境签字记录","evidence":[{"source":"repository","locator":"docs/DEPLOYER_HARDENING.md"}]}));
     risks.push(json!({"risk_id":"RR-P0-AUDIT-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"第三方","close_condition":"取得授权范围内第三方等保复测通过结论并绑定候选版本","evidence":[{"source":"repository","locator":"third-party assessment record"}]}));
+    // 业务安全风险：按证据门禁 / 真实 CI / 运行期状态登记（Allow 泄漏、跨租户、审计不可复核、指纹错配、CI 绕过、回滚失败）
+    let mut gate_map: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(gates) = evidence
+        .as_ref()
+        .and_then(|item| item.get("gates"))
+        .and_then(Value::as_array)
+    {
+        for gate in gates {
+            if let (Some(name), Some(status)) = (
+                gate.get("name").and_then(Value::as_str),
+                gate.get("status").and_then(Value::as_str),
+            ) {
+                gate_map.insert(name.to_string(), status.to_string());
+            }
+        }
+    }
+    gate_map.insert("ci".to_string(), ci_state.as_str().to_string());
+    let runtime_state = checks
+        .iter()
+        .find(|item| item["check_id"] == "production-runtime-readiness")
+        .and_then(|item| item["result"].as_str())
+        .unwrap_or("unknown");
+    gate_map.insert(
+        "production-runtime-readiness".to_string(),
+        runtime_state.to_string(),
+    );
+    risks.extend(business_risks(&gate_map));
     let end_head = git(&["rev-parse", "HEAD"]);
     let end_dirty = worktree_dirty();
     let mut end_inputs = input_fingerprints(&root);
@@ -1246,10 +1365,10 @@ pub fn run(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        all_pass, check, classify_binding_state, classify_ci_protection, classify_consistency,
-        classify_evidence_state, classify_external_material, classify_release_state,
-        classify_runtime_evidence, classify_version_changelog, classify_worktree,
-        compute_external_ready, compute_limited_trial_ready, compute_local_demo,
+        all_pass, business_risks, check, classify_binding_state, classify_ci_protection,
+        classify_consistency, classify_evidence_state, classify_external_material,
+        classify_release_state, classify_runtime_evidence, classify_version_changelog,
+        classify_worktree, compute_external_ready, compute_limited_trial_ready, compute_local_demo,
         compute_production_project_ready, contains_secret, count_task_checkboxes, decide_status,
         remote_check, task_group_counts, ReadinessStatus, ResultState,
     };
@@ -1623,5 +1742,55 @@ mod tests {
         assert_eq!(value["evidence"][0]["source"], "repository");
         assert_eq!(value["evidence"][0]["locator"], "evidence.json");
         assert!(!value["reason"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn business_risks_cover_injection_samples() {
+        use std::collections::BTreeMap;
+        let all_pass = |overrides: &[(&str, &str)]| {
+            let mut gates: BTreeMap<String, String> = BTreeMap::new();
+            for def in super::BUSINESS_RISK_DEFS {
+                gates.insert(def.1.to_string(), "pass".to_string());
+            }
+            for (name, state) in overrides {
+                gates.insert((*name).to_string(), (*state).to_string());
+            }
+            gates
+        };
+        let ids = |gates: &BTreeMap<String, String>| {
+            business_risks(gates)
+                .iter()
+                .map(|risk| risk["risk_id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        // 全部通过 → 无业务风险
+        assert!(business_risks(&all_pass(&[])).is_empty());
+        // guard-e2e fail → Allow 泄漏 / 跨租户 / 审计不可复核
+        let guard_fail = ids(&all_pass(&[("guard-e2e", "fail")]));
+        assert!(guard_fail.contains(&"RR-P0-ALLOW-LEAK-001".to_string()));
+        assert!(guard_fail.contains(&"RR-P0-CROSS-TENANT-001".to_string()));
+        assert!(guard_fail.contains(&"RR-P0-AUDIT-TRAIL-001".to_string()));
+        // golden fail → 指纹错配
+        assert!(
+            ids(&all_pass(&[("golden", "fail")])).contains(&"RR-P0-FINGERPRINT-001".to_string())
+        );
+        // ci fail → CI 绕过
+        assert!(ids(&all_pass(&[("ci", "fail")])).contains(&"RR-P0-CI-BYPASS-001".to_string()));
+        // runtime fail → 回滚失败
+        assert!(ids(&all_pass(&[("production-runtime-readiness", "fail")]))
+            .contains(&"RR-P1-ROLLBACK-001".to_string()));
+        // 每项风险含 ID/等级/影响范围/责任方/关闭条件/触发证据
+        let risk = &business_risks(&all_pass(&[("guard-e2e", "fail")]))[0];
+        for key in [
+            "risk_id",
+            "level",
+            "impact_scope",
+            "owner",
+            "close_condition",
+            "trigger",
+            "evidence",
+        ] {
+            assert!(risk.get(key).is_some(), "缺字段 {key}");
+        }
     }
 }
