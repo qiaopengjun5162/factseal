@@ -52,3 +52,69 @@ test("前端纯壳：index.html 无业务算法、只 import WASM", () => {
   assert.ok(!html.includes("analytics"), "不得引入分析埋点");
   assert.ok(html.includes("no credentials/PII/request body included"), "诊断信息必须声明脱敏边界");
 });
+// ---- 发布看板风险状态纯逻辑（dashboard-risk-consistency 5.4）----
+import {
+  STATUS_META,
+  classifyStatus,
+  groupRisks,
+  consistencyViolations,
+  riskBlockTitle,
+} from "./progress_risk.mjs";
+
+test("风险状态 classifyStatus fail-closed：非法/缺失→unknown", () => {
+  assert.equal(classifyStatus("open"), "open");
+  assert.equal(classifyStatus("pending_external"), "pending_external");
+  assert.equal(classifyStatus(undefined), "unknown");
+  assert.equal(classifyStatus("widget"), "unknown");
+  assert.equal(STATUS_META.unknown.cls, "unknown");
+});
+
+test("groupRisks：open 置顶、unknown 次之、closed 末尾", () => {
+  const g = groupRisks([
+    { risk_id: "c", status: "closed" },
+    { risk_id: "o", status: "open" },
+    { risk_id: "p", status: "pending_external" },
+    { risk_id: "u", status: "widget" },
+  ]);
+  assert.deepEqual(g.map((x) => x.risk.risk_id), ["o", "u", "p", "c"]);
+});
+
+test("consistencyViolations：released+生产 open 报，仅个人试用不报", () => {
+  const prodOpen = [{ risk_id: "RR-P0-CI-001", status: "open", impact_scope: ["生产服务"] }];
+  assert.deepEqual(consistencyViolations(true, prodOpen), ["RR-P0-CI-001"]);
+  const trialOpen = [
+    { risk_id: "RR-P0-TRIAL-CLOSURE-001", status: "open", impact_scope: ["个人试用"] },
+  ];
+  assert.deepEqual(consistencyViolations(true, trialOpen), []);
+  assert.deepEqual(consistencyViolations(false, prodOpen), []);
+  const pend = [
+    { risk_id: "RR-P0-DEPLOY-001", status: "pending_external", impact_scope: ["生产服务"] },
+  ];
+  assert.deepEqual(consistencyViolations(true, pend), []);
+});
+
+test("riskBlockTitle：四场景自洽", () => {
+  assert.match(
+    riskBlockTitle(true, [{ status: "open", impact_scope: ["个人试用"] }]),
+    /仅影响个人试用.*不阻断/
+  );
+  assert.match(riskBlockTitle(true, []), /全部已满足/);
+  assert.match(
+    riskBlockTitle(false, [{ status: "open", impact_scope: ["生产服务"] }]),
+    /未达成 released/
+  );
+  assert.match(riskBlockTitle(undefined, []), /未核实/);
+  assert.match(
+    riskBlockTitle(true, [{ status: "open", impact_scope: ["生产服务"] }]),
+    /快照不一致/
+  );
+});
+
+test("progress.html 风险区块静态断言", () => {
+  const html = readFileSync(new URL("./progress.html", import.meta.url), "utf8");
+  assert.ok(html.includes("progress_risk.mjs"), "应引入风险状态纯模块");
+  assert.ok(html.includes("快照不一致"), "应含快照不一致告警文案");
+  assert.ok(html.includes("须解除"), "开放项应标须解除");
+  assert.ok(html.includes("仅影响个人试用"), "个人试用 open 应显式不阻断");
+  assert.ok(!html.includes('fetch("https://'), "不得向外部发送数据");
+});

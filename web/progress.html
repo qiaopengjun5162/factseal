@@ -134,12 +134,27 @@ async function loadAssessment(){
         '<div class="why">'+esc(c.reason||"")+' <span style="color:var(--mut)">· 责任：'+esc(c.owner||"—")+'</span></div>';
       cb.appendChild(row);
     });
+    // 风险与关闭条件：按真实状态分组渲染 + 动态自洽标题 + 快照不一致告警（fail-closed）
+    const released = a.status === "released";
+    el("risk-head").textContent = riskBlockTitle(released, risks);
+    const viol = consistencyViolations(released, risks);
+    el("risk-alert").innerHTML = viol.length
+      ? '<div class="badge fail" style="display:block;padding:8px 12px;margin-bottom:8px">快照不一致，禁止据此宣称已发布：released 但存在生产/外部范围开放项（'+esc(viol.join(", "))+'）</div>'
+      : "";
     const rb=el("risks"); rb.innerHTML="";
     if(!risks.length){ rb.innerHTML='<div class="why" style="color:var(--mut);font-size:12px">无记录风险</div>'; }
-    risks.forEach(k=>{
+    groupRisks(risks).forEach(({risk:k, status})=>{
+      const meta = STATUS_META[status] || STATUS_META.unknown;
+      const scopes = Array.isArray(k.impact_scope) ? k.impact_scope.join(" / ") : "—";
+      const blocking = status === "open";
+      const trialOnly = blocking && !(scopes.includes("生产服务") || scopes.includes("外部合规结论"));
       const row=document.createElement("div"); row.className="rk";
-      row.innerHTML='<span class="lv">'+esc(k.risk_id)+' · '+esc(k.level||"")+'</span>'+
-        ' <span style="color:var(--mut)">· 责任：'+esc(k.owner||"—")+'</span>'+
+      row.innerHTML='<div><span class="badge '+esc(meta.cls)+'">'+esc(meta.label)+'</span> '+
+        '<span class="lv">'+esc(k.risk_id)+' · '+esc(k.level||"")+'</span>'+
+        '<span style="color:var(--mut)"> · 影响：'+esc(scopes)+' · 责任：'+esc(k.owner||"—")+'</span>'+
+        (blocking ? ' <span style="color:#F87171">须解除/阻断</span>' : ' <span style="color:var(--mut)">不阻断</span>')+
+        (trialOnly ? ' <span style="color:var(--warn)">仅影响个人试用，不阻断生产发布</span>' : '')+
+        '</div>'+
         '<div class="cc">关闭条件：'+esc(k.close_condition||"—")+'</div>';
       rb.appendChild(row);
     });
