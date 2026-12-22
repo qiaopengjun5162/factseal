@@ -38,6 +38,12 @@ h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bot
 .rk .lv{color:var(--bad);font-weight:600}.rk .cc{color:var(--mut)}
 .sum{display:flex;gap:14px;flex-wrap:wrap;margin:2px 0 8px;font-size:12px}
 .sum span b{font-variant-numeric:tabular-nums}
+.riskbadge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line)}
+.riskbadge.open{color:var(--bad);border-color:rgba(248,113,113,.5)}
+.riskbadge.closed{color:var(--ok);border-color:rgba(34,197,94,.4)}
+.riskbadge.pending{color:var(--warn);border-color:rgba(245,158,11,.4)}
+.riskbadge.unknown{color:var(--mut)}
+.rk .ext{color:var(--warn)}
 </style></head><body><div class="wrap">
 <h1>鉴真 · 合规闸门 — 生产就绪度（实时）</h1>
 <div class="sub" id="sub">加载 progress.json…（数据源：docs/RELEASE_READINESS.md，以主分支/发布为准）</div>
@@ -60,12 +66,13 @@ h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px;margin-bot
  <div id="checks" style="margin-top:8px"></div>
 </div>
 
-<div class="panel"><h2>风险与关闭条件（P0 阻断须解除才可发布）</h2><div id="risks"></div></div>
+<div class="panel"><h2 id="risk-head">风险与关闭条件</h2><div id="risk-alert"></div><div id="risks"></div></div>
 
 <div class="panel"><h2>任务清单分组（tasks.md 勾选）</h2><div class="note" style="color:var(--mut);font-size:12px;margin-bottom:6px">说明：分项 100% 仅表示任务清单已勾，**不代表生产就绪**。</div></div>
 <div class="groups" id="groups"></div>
 </div>
-<script>
+<script type="module">
+import { STATUS_META, classifyStatus, groupRisks, consistencyViolations, riskBlockTitle } from "./progress_risk.mjs";
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 async function load(){
   const el=id=>document.getElementById(id);
@@ -74,7 +81,7 @@ async function load(){
     const d=await r.json();
     const rel=d.release||{done:0,total:0,pct:0,items:[]}, tk=d.tasks||{done:0,total:0,pct:0};
     const readiness=d.readiness||{status:"未核实",schema_version:""};
-    const readinessSupported=readiness.schema_version==="1";
+    const readinessSupported=["1","2"].includes(readiness.schema_version);
     const lists=d.task_lists||{};
     el("rpct").innerHTML=esc(rel.pct)+"<small>%</small>"; el("ring").style.setProperty("--p",rel.pct);
     if(rel.total>0 && rel.done===rel.total) el("ring").classList.add("ok");
