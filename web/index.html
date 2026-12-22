@@ -272,29 +272,33 @@ function policyCapCents() {
 
 async function runScenario(i) {
   const s = SCEN[i];
-  if (serverMode) {
-    let j;
-    try {
-      const r = await fetch(SRV + "/decide", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-tenant": "default", "x-user": "alice" },
-        body: JSON.stringify({ op_type: s.op, amount_cents: s.amt * 100, contains_pii: s.pii }),
-      });
-      if (r.status === 403) { showResult("block", "403 — 服务端鉴权拒绝（fail-closed）", "未授权：用户不是该租户成员"); return "BLOCK"; }
-      if (!r.ok) { lastError = "服务端错误 " + r.status; showResult("review", "REVIEW — 服务端错误 " + r.status); return "REVIEW"; }
-      j = await r.json();
-    } catch (e) {
-      lastError = "服务端不可用: " + e;
-      showResult("review", "REVIEW — 服务端不可用", String(e)); return "REVIEW";
-    }
-    const tag = (j.verdict || "review").toUpperCase();
-    showResult(clsTag(tag), tag, j.decision);
-    renderInvoice(j.seal, j.receipt);
-    bump(clsTag(tag).toLowerCase());
-    await refreshAudit();
-    return tag;
+  return serverMode ? runViaServer(s) : runViaWASM(s);
+}
+// 服务端引擎适配：把 HTTP 判定封装为独立函数，与本地 WASM 引擎解耦
+async function runViaServer(s) {
+  let j;
+  try {
+    const r = await fetch(SRV + "/decide", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tenant": "default", "x-user": "alice" },
+      body: JSON.stringify({ op_type: s.op, amount_cents: s.amt * 100, contains_pii: s.pii }),
+    });
+    if (r.status === 403) { showResult("block", "403 — 服务端鉴权拒绝（fail-closed）", "未授权：用户不是该租户成员"); return "BLOCK"; }
+    if (!r.ok) { lastError = "服务端错误 " + r.status; showResult("review", "REVIEW — 服务端错误 " + r.status); return "REVIEW"; }
+    j = await r.json();
+  } catch (e) {
+    lastError = "服务端不可用: " + e;
+    showResult("review", "REVIEW — 服务端不可用", String(e)); return "REVIEW";
   }
-  // 本地 WASM 模式
+  const tag = (j.verdict || "review").toUpperCase();
+  showResult(clsTag(tag), tag, j.decision);
+  renderInvoice(j.seal, j.receipt);
+  bump(clsTag(tag).toLowerCase());
+  await refreshAudit();
+  return tag;
+}
+// 本地 WASM 引擎适配：纯前端调用同一 Rust/WASM 内核
+function runViaWASM(s) {
   const cents = BigInt(s.amt) * 100n;
   const cap = policyCapCents();
   const code = gate_decide_cap(s.op, cents, s.pii, cap);
