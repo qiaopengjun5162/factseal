@@ -1,0 +1,8 @@
+# 门禁「单一事实源」与执行器：这些文件的改动必须经维护者 review，
+# 防止有人在同一个 PR 里偷偷改 gates.toml 的 cmd（并重签 gates.lock）来借门禁执行任意命令。
+# 配合 crates/xtask 中的危险命令模式拒绝（fail-closed）形成双层防护。
+gates.toml            @qiaopengjun5162
+gates.lock            @qiaopengjun5162
+scripts/              @qiaopengjun5162
+crates/xtask/         @qiaopengjun5162
+.github/workflows/    @qiaopengjun5162
