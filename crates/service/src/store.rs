@@ -10,6 +10,22 @@ use rusqlite::{params, Connection};
 
 use crate::storage::{StoreError, WorkflowRunRow};
 
+/// i64 → u32 的 fail-closed 转换：负值或越界直接报错，避免 SQLite 数据损坏/被篡改时
+/// 用 `as u32` 静默回绕（与 PG 侧 `u32_of` 语义一致）。返回 `rusqlite::Result`，
+/// 函数体与 `query_map` 闭包内都能用 `?`。
+fn u32_of(v: i64) -> rusqlite::Result<u32> {
+    u32::try_from(v).map_err(|_| {
+        rusqlite::Error::FromSqlConversionFailure(
+            0,
+            rusqlite::types::Type::Integer,
+            Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("数据库整型 {v} 超出 u32 范围（fail-closed）"),
+            )),
+        )
+    })
+}
+
 /// 审计库：追加式哈希链落 SQLite（底层同步实现，供 `storage::sqlite::SqliteStore` 阻塞桥接）。
 pub struct AuditStore {
     conn: Connection,
@@ -227,7 +243,7 @@ impl AuditStore {
         )?;
         let mut rows = st.query(params![tenant])?;
         if let Some(r) = rows.next()? {
-            Ok(Some((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?)))
+            Ok(Some((u32_of(r.get::<_, i64>(0)?)?, r.get(1)?, r.get(2)?)))
         } else {
             Ok(None)
         }
@@ -238,7 +254,7 @@ impl AuditStore {
             "SELECT version,created_at,proof_ref FROM policy WHERE tenant=?1 ORDER BY version DESC",
         )?;
         let it = st.query_map(params![tenant], |r| {
-            Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?))
+            Ok((u32_of(r.get::<_, i64>(0)?)?, r.get(1)?, r.get(2)?))
         })?;
         let mut v = Vec::new();
         for e in it {
@@ -307,7 +323,7 @@ impl AuditStore {
                 receipt_json: r.get(3)?,
                 workflow_seal: r.get(4)?,
                 steps_fingerprint: r.get(5)?,
-                anchor_len: r.get::<_, i64>(6)? as u32,
+                anchor_len: u32_of(r.get::<_, i64>(6)?)?,
                 anchor_head: r.get(7)?,
                 created_at: r.get(8)?,
             }))
@@ -348,7 +364,7 @@ impl AuditStore {
         )?;
         let mut rows = st.query(params![tenant, key])?;
         if let Some(r) = rows.next()? {
-            Ok(Some((r.get::<_, i64>(0)? as u32, r.get(1)?)))
+            Ok(Some((u32_of(r.get::<_, i64>(0)?)?, r.get(1)?)))
         } else {
             Ok(None)
         }
@@ -363,7 +379,12 @@ impl AuditStore {
             "SELECT version,value,updated_by,created_at FROM config WHERE tenant=?1 AND key=?2 ORDER BY version DESC",
         )?;
         let it = st.query_map(params![tenant, key], |r| {
-            Ok((r.get::<_, i64>(0)? as u32, r.get(1)?, r.get(2)?, r.get(3)?))
+            Ok((
+                u32_of(r.get::<_, i64>(0)?)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+            ))
         })?;
         let mut v = Vec::new();
         for e in it {
@@ -404,7 +425,7 @@ impl AuditStore {
         )?;
         let it = st.query_map(params![tenant, after_seq as i64, limit as i64], |r| {
             Ok(AuditEntry {
-                seq: r.get::<_, i64>(0)? as u32,
+                seq: u32_of(r.get::<_, i64>(0)?)?,
                 prev_seal: r.get(1)?,
                 action: r.get(2)?,
                 seal: r.get(3)?,
@@ -504,5 +525,20 @@ mod query_tests {
         assert_eq!(seqs(&s.query_page("t", 2, 2).unwrap()), vec![3, 4]);
         assert_eq!(seqs(&s.query_page("t", 4, 2).unwrap()), vec![5]);
         assert!(s.query_page("t", 5, 2).unwrap().is_empty());
+    }
+}
+#[cfg(test)]
+mod u32_of_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::u32_of;
+
+    #[test]
+    fn converts_in_range_rejects_negative_and_overflow() {
+        assert_eq!(u32_of(0).unwrap(), 0);
+        assert_eq!(u32_of(42).unwrap(), 42);
+        assert_eq!(u32_of(u32::MAX as i64).unwrap(), u32::MAX);
+        // fail-closed：负值与越界必须报错，而非静默回绕
+        assert!(u32_of(-1).is_err());
+        assert!(u32_of(u32::MAX as i64 + 1).is_err());
     }
 }
