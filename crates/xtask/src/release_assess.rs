@@ -6,7 +6,7 @@ use std::process::{Command, ExitCode};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-const SCHEMA_VERSION: &str = "1";
+const SCHEMA_VERSION: &str = "2";
 const RULE_VERSION: &str = "release-readiness-v2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +15,24 @@ enum ResultState {
     Fail,
     Unknown,
     Stale,
+}
+
+/// 风险状态机读值（与看板 STATUS_META 共用同一字符串约定，单一事实源）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RiskStatus {
+    Open,
+    Closed,
+    PendingExternal,
+}
+
+impl RiskStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Closed => "closed",
+            Self::PendingExternal => "pending_external",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -324,6 +342,66 @@ impl ResultState {
     }
 }
 
+/// 固定 P0 组（CI/DEPLOY/AUDIT）状态映射：pass + 无外部依赖 → closed；pass + 外部依赖 → pending_external；非 pass → open。
+fn fixed_p0_status(check_pass: bool, external: bool) -> RiskStatus {
+    if check_pass {
+        if external {
+            RiskStatus::PendingExternal
+        } else {
+            RiskStatus::Closed
+        }
+    } else {
+        RiskStatus::Open
+    }
+}
+
+fn trial_status(pass: bool) -> RiskStatus {
+    if pass {
+        RiskStatus::Closed
+    } else {
+        RiskStatus::Open
+    }
+}
+
+fn check_result_str<'a>(checks: &'a [Value], id: &str) -> &'a str {
+    checks
+        .iter()
+        .find(|item| item["check_id"] == id)
+        .and_then(|item| item["result"].as_str())
+        .unwrap_or("unknown")
+}
+
+/// 一致性不变量（纯函数、无副作用）：released 且存在"生产服务/外部合规结论"范围的 open 风险 → 返回其 risk_id。
+fn consistency_violations(status: &str, risks: &[Value]) -> Vec<String> {
+    if status != "released" {
+        return Vec::new();
+    }
+    risks
+        .iter()
+        .filter_map(|risk| {
+            if risk.get("status").and_then(Value::as_str) != Some("open") {
+                return None;
+            }
+            let blocking = risk
+                .get("impact_scope")
+                .and_then(Value::as_array)
+                .is_some_and(|scopes| {
+                    scopes
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .any(|scope| scope == "生产服务" || scope == "外部合规结论")
+                });
+            if blocking {
+                risk.get("risk_id")
+                    .and_then(Value::as_str)
+                    .map(String::from)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 #[derive(Clone)]
 struct TaskProgress {
     source: String,
@@ -446,6 +524,9 @@ fn business_risks(gates: &BTreeMap<String, String>) -> Vec<Value> {
                     "owner": owner,
                     "category": category,
                     "trigger": {"gate": gate, "status": status},
+                    "status": "open",
+                    "status_reason": format!("门禁 {gate} 当前状态为 {status}，未通过触发该业务风险"),
+                    "external_dependency": false,
                     "close_condition": close_condition,
                     "evidence": [{"source": "evidence.json:gates / ci / runtime", "locator": gate}],
                 }))
@@ -1174,18 +1255,21 @@ pub fn run(args: &[String]) -> ExitCode {
             "读取目标环境运行期实测记录（生产环境 + 绑定当前提交 + PostgreSQL fail-closed/credential/TLS/租户隔离/探针/审计/回滚/备份恢复/告警/故障演练 全 pass）；缺失则为 unknown",
         ),
     ];
+    let ci_pass = ci_state == ResultState::Pass;
+    let deploy_pass = check_result_str(&checks, "deployer-signoff") == "pass";
+    let third_pass = check_result_str(&checks, "third-party-assessment") == "pass";
     let mut risks = Vec::new();
     if binding_state != ResultState::Pass {
-        risks.push(json!({"risk_id":"RR-P0-BIND-001","level":"P0 阻断","impact_scope":["生产服务","发布产物"],"owner":"项目方","close_condition":"使用同一候选提交重新生成 evidence、manifest 与 provenance，并核验产物 SHA-256 三方一致","evidence":[{"source":"repository","locator":"evidence.json + deploy/manifest.local.json + proofs/provenance.json"}]}));
+        risks.push(json!({"risk_id":"RR-P0-BIND-001","level":"P0 阻断","impact_scope":["生产服务","发布产物"],"owner":"项目方","status":"open","status_reason":"manifest/provenance/evidence 与当前 HEAD 绑定不一致或产物 SHA-256 不统一","external_dependency":false,"close_condition":"使用同一候选提交重新生成 evidence、manifest 与 provenance，并核验产物 SHA-256 三方一致","evidence":[{"source":"repository","locator":"evidence.json + deploy/manifest.local.json + proofs/provenance.json"}]}));
     }
     if start_dirty {
-        risks.push(json!({"risk_id":"RR-P0-WORKTREE-001","level":"P0 阻断","impact_scope":["发布产物"],"owner":"项目方","close_condition":"在干净工作树和确定的候选提交上重新生成评估快照","evidence":[{"source":"repository","locator":"git status --porcelain"}]}));
+        risks.push(json!({"risk_id":"RR-P0-WORKTREE-001","level":"P0 阻断","impact_scope":["发布产物"],"owner":"项目方","status":"open","status_reason":"候选工作树存在未提交变更","external_dependency":false,"close_condition":"在干净工作树和确定的候选提交上重新生成评估快照","evidence":[{"source":"repository","locator":"git status --porcelain"}]}));
     }
     if local_demo_state != ResultState::Pass {
-        risks.push(json!({"risk_id":"RR-P0-LOCAL-DEMO-001","level":"P0 阻断","impact_scope":["本地演示","个人试用"],"owner":"项目方","close_condition":"在 evidence.json 中提供当前候选提交绑定的 tests、golden、three-way-e2e、guard-e2e、web-test、pure-shell、proof-honesty 全部通过记录","evidence":[{"source":"repository","locator":"evidence.json:gates"}]}));
+        risks.push(json!({"risk_id":"RR-P0-LOCAL-DEMO-001","level":"P0 阻断","impact_scope":["本地演示","个人试用"],"owner":"项目方","status":"open","status_reason":"本地演示门禁（tests/golden/three-way-e2e/guard-e2e/web-test/pure-shell/proof-honesty）未全绿","external_dependency":false,"close_condition":"在 evidence.json 中提供当前候选提交绑定的 tests、golden、three-way-e2e、guard-e2e、web-test、pure-shell、proof-honesty 全部通过记录","evidence":[{"source":"repository","locator":"evidence.json:gates"}]}));
     }
     if trial_evidence_state != ResultState::Pass {
-        risks.push(json!({"risk_id":"RR-P0-TRIAL-CLOSURE-001","level":"P0 阻断","impact_scope":["个人试用"],"owner":"项目方","close_condition":"登记当前候选绑定的隐私审查、反馈路径、失败降级态和独立用户验收证据","evidence":[{"source":"repository","locator":"evidence.json:gates[privacy-review,feedback-flow,failure-fallback,user-acceptance]"}]}));
+        risks.push(json!({"risk_id":"RR-P0-TRIAL-CLOSURE-001","level":"P0 阻断","impact_scope":["个人试用"],"owner":"项目方","status":trial_status(trial_evidence_state == ResultState::Pass).as_str(),"status_reason":"缺隐私审查/反馈路径/失败降级/独立用户验收证据（仅影响个人试用，不阻断生产发布）","external_dependency":false,"close_condition":"登记当前候选绑定的隐私审查、反馈路径、失败降级态和独立用户验收证据","evidence":[{"source":"repository","locator":"evidence.json:gates[privacy-review,feedback-flow,failure-fallback,user-acceptance]"}]}));
     }
     let release_please_failed = ci_details
         .get("recent_runs")
@@ -1197,11 +1281,14 @@ pub fn run(args: &[String]) -> ExitCode {
             })
         });
     if release_please_failed {
-        risks.push(json!({"risk_id":"RR-P1-RELEASE-AUTOMATION-001","level":"P1 高","impact_scope":["发布材料"],"owner":"项目方","close_condition":"修复 release-please workflow 最近失败并确认新运行成功，或记录经审查的人工发布替代流程","evidence":[{"source":"GitHub Actions API","locator":"recent release-please workflow run"}]}));
+        risks.push(json!({"risk_id":"RR-P1-RELEASE-AUTOMATION-001","level":"P1 高","impact_scope":["发布材料"],"owner":"项目方","status":"open","status_reason":"recent release-please workflow 运行失败","external_dependency":false,"close_condition":"修复 release-please workflow 最近失败并确认新运行成功，或记录经审查的人工发布替代流程","evidence":[{"source":"GitHub Actions API","locator":"recent release-please workflow run"}]}));
     }
-    risks.push(json!({"risk_id":"RR-P0-CI-001","level":"P0 阻断","impact_scope":["生产服务"],"owner":"项目方","close_condition":"通过只读 API 核验 required checks、真实 job、strict 和管理员强制状态","evidence":[{"source":"repository","locator":"GitHub API"}]}));
-    risks.push(json!({"risk_id":"RR-P0-DEPLOY-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"部署方","close_condition":"部署方完成 HIDS/WAF/强口令/集中日志加固并提交适用环境签字记录","evidence":[{"source":"repository","locator":"docs/DEPLOYER_HARDENING.md"}]}));
-    risks.push(json!({"risk_id":"RR-P0-AUDIT-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"第三方","close_condition":"取得授权范围内第三方等保复测通过结论并绑定候选版本","evidence":[{"source":"repository","locator":"third-party assessment record"}]}));
+    let ci_risk_status = fixed_p0_status(ci_pass, false);
+    risks.push(json!({"risk_id":"RR-P0-CI-001","level":"P0 阻断","impact_scope":["生产服务"],"owner":"项目方","status":ci_risk_status.as_str(),"status_reason":if ci_pass {"ci-branch-protection 已通过（required checks/strict/enforce_admins 满足）"} else {"ci-branch-protection 未通过或未核实"},"external_dependency":false,"satisfied_by":if ci_pass {"ci-branch-protection"} else {""},"close_condition":"通过只读 API 核验 required checks、真实 job、strict 和管理员强制状态","evidence":[{"source":"repository","locator":"GitHub API"}]}));
+    let deploy_risk_status = fixed_p0_status(deploy_pass, true);
+    risks.push(json!({"risk_id":"RR-P0-DEPLOY-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"部署方","status":deploy_risk_status.as_str(),"status_reason":if deploy_pass {"deployer-signoff 机读 pass，但为作者自评估占位，真实部署方签字未取得（外部待取得）"} else {"部署方签字材料缺失或未通过"},"external_dependency":true,"satisfied_by":if deploy_pass {"deployer-signoff"} else {""},"close_condition":"部署方完成 HIDS/WAF/强口令/集中日志加固并提交适用环境签字记录","evidence":[{"source":"repository","locator":"docs/DEPLOYER_HARDENING.md"}]}));
+    let audit_risk_status = fixed_p0_status(third_pass, true);
+    risks.push(json!({"risk_id":"RR-P0-AUDIT-001","level":"P0 阻断","impact_scope":["生产服务","外部合规结论"],"owner":"第三方","status":audit_risk_status.as_str(),"status_reason":if third_pass {"third-party-assessment 机读 pass，但为作者自评估占位，真实第三方等保复测未取得（外部待取得）"} else {"第三方等保复测材料缺失或未通过"},"external_dependency":true,"satisfied_by":if third_pass {"third-party-assessment"} else {""},"close_condition":"取得授权范围内第三方等保复测通过结论并绑定候选版本","evidence":[{"source":"repository","locator":"third-party assessment record"}]}));
     // 业务安全风险：按证据门禁 / 真实 CI / 运行期状态登记（Allow 泄漏、跨租户、审计不可复核、指纹错配、CI 绕过、回滚失败）
     let mut gate_map: BTreeMap<String, String> = BTreeMap::new();
     if let Some(gates) = evidence
@@ -1330,6 +1417,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "repository": {"head": end_head, "start_head": start_head, "branch": branch, "dirty": dirty, "start_dirty": start_dirty, "version": version, "changelog_entry": changelog_entry},
         "input_fingerprints": end_inputs,
         "snapshot_consistent": consistent,
+        "consistency_violations": consistency_violations(status, &risks),
         "scope": scope.unwrap_or_else(|| "overview".into()),
         "status": status,
         "ci": ci_details,
@@ -1814,5 +1902,54 @@ mod tests {
         ] {
             assert!(risk.get(key).is_some(), "缺字段 {key}");
         }
+        // 业务风险补状态字段（保持 pass→不登记不变）
+        for key in ["status", "status_reason", "external_dependency"] {
+            assert!(risk.get(key).is_some(), "业务风险缺字段 {key}");
+        }
+        assert_eq!(risk["status"], "open");
+        assert!(!risk["status_reason"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn risk_status_as_str_values() {
+        assert_eq!(super::RiskStatus::Open.as_str(), "open");
+        assert_eq!(super::RiskStatus::Closed.as_str(), "closed");
+        assert_eq!(
+            super::RiskStatus::PendingExternal.as_str(),
+            "pending_external"
+        );
+    }
+
+    #[test]
+    fn fixed_p0_status_and_trial_mapping() {
+        assert_eq!(super::fixed_p0_status(true, false).as_str(), "closed");
+        assert_eq!(super::fixed_p0_status(false, false).as_str(), "open");
+        assert_eq!(
+            super::fixed_p0_status(true, true).as_str(),
+            "pending_external"
+        );
+        assert_eq!(super::fixed_p0_status(false, true).as_str(), "open");
+        assert_eq!(super::trial_status(true).as_str(), "closed");
+        assert_eq!(super::trial_status(false).as_str(), "open");
+    }
+
+    #[test]
+    fn consistency_violations_cover_released_and_scope() {
+        use serde_json::json;
+        let prod_open =
+            vec![json!({"risk_id":"RR-P0-X","status":"open","impact_scope":["生产服务"]})];
+        assert_eq!(
+            super::consistency_violations("released", &prod_open),
+            vec!["RR-P0-X".to_string()]
+        );
+        let personal_open =
+            vec![json!({"risk_id":"RR-P0-T","status":"open","impact_scope":["个人试用"]})];
+        assert!(super::consistency_violations("released", &personal_open).is_empty());
+        assert!(super::consistency_violations("未就绪", &prod_open).is_empty());
+        let satisfied = vec![
+            json!({"risk_id":"RR-P0-C","status":"closed","impact_scope":["生产服务"]}),
+            json!({"risk_id":"RR-P0-D","status":"pending_external","impact_scope":["生产服务","外部合规结论"]}),
+        ];
+        assert!(super::consistency_violations("released", &satisfied).is_empty());
     }
 }
