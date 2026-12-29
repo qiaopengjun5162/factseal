@@ -7,6 +7,6 @@
   "registry_digest": "8e8b8d735281eaa57e8c0b39c55da178e489a083fd23ca7347213b21e3a4e86d",
   "toolchain": {
     "lean": "leanprover/lean4:v4.27.0",
-    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+    "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)"
   }
 }
