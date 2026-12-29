@@ -565,6 +565,15 @@ fn blast_radius() -> ExitCode {
     }
 }
 
+/// CI 可观测性：GitHub Actions 下把失败原因发成 annotation，
+/// 只读 API 即可看到是哪道门禁红，不必下载日志。本地运行不输出。
+/// 只增加可见性，不改变任何判定与退出码（不放宽闸门）。
+fn gh_error(msg: &str) {
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        println!("::error::{msg}");
+    }
+}
+
 // ---------- provenance ----------
 fn provenance_build() -> Value {
     let r = root();
@@ -664,6 +673,14 @@ fn provenance_cmd(sub: &[String]) -> ExitCode {
                 .collect();
             if !stale.is_empty() {
                 println!("[prov][FAIL] provenance 陈旧（需重写）：{stale:?}");
+                for k in &stale {
+                    println!(
+                        "[prov][FAIL] {k}: 存档={} 当前={}",
+                        old.get(*k).cloned().unwrap_or(Value::Null),
+                        new.get(*k).cloned().unwrap_or(Value::Null)
+                    );
+                }
+                gh_error(&format!("provenance 陈旧（需重写）：{stale:?}"));
                 return ExitCode::FAILURE;
             }
             println!("[prov][ok] provenance 与 lock/toolchain/registry/receipt 一致");
@@ -850,6 +867,7 @@ fn gates_cmd(sub: &[String]) -> ExitCode {
             .collect::<Vec<_>>()
             .join(", ");
         println!("FAILED: [{list}]");
+        gh_error(&format!("gates FAILED: [{list}]"));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
