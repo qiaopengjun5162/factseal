@@ -9,6 +9,7 @@
 
 pub mod chain;
 pub mod lineage;
+pub mod provenance_audit;
 
 /// 一个封签（64 位小写十六进制字符串）。
 #[derive(Debug, Clone, PartialEq, Eq)]
