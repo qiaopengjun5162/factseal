@@ -28,9 +28,7 @@ impl PgStore {
             // 语句级超时（18.2 E2）：每条语句上限 3s，超时由 PG 中止 → sqlx 错误 → fail-closed。
             .after_connect(|conn, _meta| {
                 Box::pin(async move {
-                    query("SET statement_timeout = 3000")
-                        .execute(conn)
-                        .await?;
+                    query("SET statement_timeout = 3000").execute(conn).await?;
                     Ok(())
                 })
             })
