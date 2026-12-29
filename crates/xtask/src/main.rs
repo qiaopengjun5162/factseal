@@ -565,6 +565,30 @@ fn blast_radius() -> ExitCode {
     }
 }
 
+/// CI 可观测性：GitHub Actions 下把失败原因发成 annotation，
+/// 只读 API 即可看到是哪道门禁红，不必下载日志。本地运行不输出。
+/// 只增加可见性，不改变任何判定与退出码（不放宽闸门）。
+/// 取输出尾部并转义成 annotation 单行（% 先转义，换行用 %0A）。
+fn annotation_tail(text: &str) -> String {
+    let tail: String = text
+        .chars()
+        .rev()
+        .take(1500)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    tail.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+fn gh_error(msg: &str) {
+    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        println!("::error::{msg}");
+    }
+}
+
 // ---------- provenance ----------
 fn provenance_build() -> Value {
     let r = root();
@@ -664,6 +688,18 @@ fn provenance_cmd(sub: &[String]) -> ExitCode {
                 .collect();
             if !stale.is_empty() {
                 println!("[prov][FAIL] provenance 陈旧（需重写）：{stale:?}");
+                for k in &stale {
+                    println!(
+                        "[prov][FAIL] {k}: 存档={} 当前={}",
+                        old.get(*k).cloned().unwrap_or(Value::Null),
+                        new.get(*k).cloned().unwrap_or(Value::Null)
+                    );
+                }
+                gh_error(&format!(
+                    "provenance 陈旧（需重写）：{stale:?} 存档toolchain={} 当前toolchain={}",
+                    old.get("toolchain").cloned().unwrap_or(Value::Null),
+                    new.get("toolchain").cloned().unwrap_or(Value::Null)
+                ));
                 return ExitCode::FAILURE;
             }
             println!("[prov][ok] provenance 与 lock/toolchain/registry/receipt 一致");
@@ -824,19 +860,37 @@ fn gates_cmd(sub: &[String]) -> ExitCode {
             }
             continue;
         }
-        let rc = Command::new("sh")
+        let out = Command::new("sh")
             .arg("-c")
             .arg(&g.cmd)
             .current_dir(&r)
             .env("GATES_SCOPE", scope_env)
-            .status()
-            .map(|s| s.code().unwrap_or(-1))
-            .unwrap_or(-1);
+            .output();
+        let (rc, text) = match &out {
+            Ok(o) => {
+                print!("{}", String::from_utf8_lossy(&o.stdout));
+                eprint!("{}", String::from_utf8_lossy(&o.stderr));
+                (
+                    o.status.code().unwrap_or(-1),
+                    format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&o.stdout),
+                        String::from_utf8_lossy(&o.stderr)
+                    ),
+                )
+            }
+            Err(_) => (-1, String::new()),
+        };
         ran += 1;
         if rc != 0 {
             if g.required {
                 failed.push(g.name.clone());
                 println!("[FAIL] {}", g.name);
+                gh_error(&format!(
+                    "gate {} FAILED rc={rc} 输出尾部: {}",
+                    g.name,
+                    annotation_tail(&text)
+                ));
             } else {
                 println!("[warn] {}（非必需，不阻断）", g.name);
             }
@@ -850,6 +904,7 @@ fn gates_cmd(sub: &[String]) -> ExitCode {
             .collect::<Vec<_>>()
             .join(", ");
         println!("FAILED: [{list}]");
+        gh_error(&format!("gates FAILED: [{list}]"));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
