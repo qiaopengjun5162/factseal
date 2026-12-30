@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod chain;
+pub mod check_states;
 pub mod lineage;
 pub mod provenance_audit;
 pub mod provenance_status;

@@ -3,7 +3,7 @@
   "artifact_sha256": "d977836ef905683e459fbb6cbb320533f9bcb0e43724bd728182ec67c4d5d66d",
   "cargo_lock": "1710af6b6fc3301a23735cc24294f6f168dfd39292d768f09cad00043ae5bfaf",
   "commit": "59585e8945112e9789b2ea8213bf89ab87901f71",
-  "receipt_source_hash": "ee01cd255585dd74e52d69b0f0876f334a6f122824e197d7990cea558bf0670c",
+  "receipt_source_hash": "88077a8b85d9a3dd4d11abd752601668b8edb032ae39232b24fc0ef8f6e3ff7a",
   "registry_digest": "8e8b8d735281eaa57e8c0b39c55da178e489a083fd23ca7347213b21e3a4e86d",
   "toolchain": {
     "lean": "leanprover/lean4:v4.27.0",
