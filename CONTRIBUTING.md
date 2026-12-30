@@ -34,6 +34,16 @@
 - 合并前 `evidence` 门禁必须全绿；TCB 面（判定内核/封签/Lean 规格/Kani/门禁脚本）改动需显式人工确认。
 - 核心 crate 零依赖、三端一致、封签唯一权威、前端纯壳、生产代码零 panic/unwrap（见 DEV_PRINCIPLES）。
 
+## 6. 提交前格式化（shared-hooks）
+
+格式化配置不在本仓各写一份：`hk.pkl` 引用共享仓
+[qiaopengjun5162/shared-hooks](https://github.com/qiaopengjun5162/shared-hooks)
+的 tag（当前 v0.1.0），只格式化本次提交的暂存文件，未暂存改动原样保留。
+首次克隆：`mise install`（hk 版本见 `mise.toml`）+ `just install-hooks`。
+本仓用原生 `.githooks`（core.hooksPath），pre-commit 先跑 `hk run pre-commit`
+再跑 gates；不要再 `hk install`，会被 hooksPath 遮蔽。CI required checks 不撤：
+云端 API 推送不跑本地钩子。
+
 ## 8. 反馈渠道与处理流程
 
 - **主渠道**：GitHub Issues（`bug` / `feature` / `question` 三类模板；见 `.github/ISSUE_TEMPLATE/`）。
