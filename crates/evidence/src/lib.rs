@@ -11,6 +11,7 @@ pub mod chain;
 pub mod check_states;
 pub mod claim_binding;
 pub mod lineage;
+pub mod offline_quote_audit;
 pub mod provenance_audit;
 pub mod provenance_status;
 pub mod trust_report;
