@@ -110,10 +110,7 @@ pub fn audit_trust_report(claims: &[TrustReportClaim]) -> TrustReportAudit {
             problems.push(format!("{} 未声明所选 policy，结论不可复现", c.id));
         }
         if c.max_snapshot_age_days <= 0 {
-            problems.push(format!(
-                "{} max_snapshot_age_days 必须显式声明为正数",
-                c.id
-            ));
+            problems.push(format!("{} max_snapshot_age_days 必须显式声明为正数", c.id));
         }
         let snapshot = parse_date(&c.trust_snapshot_date);
         let evaluated = parse_date(&c.evaluated_on);
@@ -161,10 +158,7 @@ pub fn audit_trust_report(claims: &[TrustReportClaim]) -> TrustReportAudit {
             }
             "stale_trust_snapshot" => {
                 if !stale {
-                    problems.push(format!(
-                        "{} 宣称按旧名单判定但快照未过期，降级无据",
-                        c.id
-                    ));
+                    problems.push(format!("{} 宣称按旧名单判定但快照未过期，降级无据", c.id));
                 }
             }
             "integrity_only" => {
