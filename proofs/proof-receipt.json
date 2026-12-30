@@ -246,5 +246,5 @@
     "L4/L5 为 golden/样例级验证，非穷举全称",
     "SHA-256 实现与 DB 引擎语义作为 trusted base"
   ],
-  "source_hash": "a16f36b3f8dfdb75a8429632a6f5ee2aa8c18057d33f986ddf4e4cfbc4f43dc7"
+  "source_hash": "ee01cd255585dd74e52d69b0f0876f334a6f122824e197d7990cea558bf0670c"
 }
