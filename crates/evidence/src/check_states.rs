@@ -113,7 +113,10 @@ mod tests {
     #[test]
     fn four_states_counted_separately() {
         let c = validate(&mit_like()).unwrap();
-        assert_eq!((c.passed, c.running, c.inconclusive, c.rejected), (5, 1, 2, 0));
+        assert_eq!(
+            (c.passed, c.running, c.inconclusive, c.rejected),
+            (5, 1, 2, 0)
+        );
     }
     #[test]
     fn inconclusive_blocks_trusted() {
